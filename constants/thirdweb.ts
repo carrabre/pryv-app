@@ -1,5 +1,5 @@
 import { createThirdwebClient, getContract } from "thirdweb";
-import { baseSepolia } from "thirdweb/chains";
+import { base, baseSepolia } from "thirdweb/chains";
 
 const clientId = process.env.EXPO_PUBLIC_THIRDWEB_CLIENT_ID!;
 
@@ -19,4 +19,10 @@ export const contract = getContract({
 	client,
 	address: "0x0000000000000000000000000000000000000006",
 	chain,
+});
+
+export const usdcContract = getContract({
+	address: "0x0000000000000000000000000000000000000007",
+	chain: base,
+	client,
 });
