@@ -1,89 +1,294 @@
-![Banner](https://github.com/thirdweb-example/thirdweb-auth-express/assets/17715009/06383e68-9c65-4265-8505-e88e573443f9)
-# thirdweb expo starter
+# Pryv Chat Mobile Client
 
-Starter template to build an onchain react native app with [thirdweb](https://thirdweb.com/) and [expo](https://expo.dev/).
+A React Native mobile application built with Expo that replicates the Pryv web chat interface. Features secure wallet-based authentication, AI-powered chat with multiple models, file attachments, and subscription management.
 
-### Features
+## Features
 
-- in-app wallets using phone number, email or social logins to create a wallet for the user
-- smart accounts to sponsor gas
-- connecting to external wallets like MetaMask via WalletConnect
-- autoconnecting to the last connected wallet on launch
-- reading contract state and events
-- writing to the blockchain
+- 🔐 **Wallet Authentication** - Secure login with Thirdweb in-app wallets (Google, email, passkey)
+- 💬 **AI Chat** - Real-time streaming chat with multiple AI models (GPT-5, Gemini, Claude, Grok)
+- 📎 **File Attachments** - Support for images and PDF documents
+- 🌐 **Web Search** - Enable web search for more informed responses
+- 💳 **Subscription Management** - Track usage and manage subscription tiers
+- 🎨 **Dark Mode** - Full light/dark theme support matching the web app
+- ⚡ **Haptic Feedback** - Enhanced UX with tactile feedback
+- 🔔 **Toast Notifications** - User-friendly error and success messages
+
+## Tech Stack
+
+- **Framework**: Expo (React Native)
+- **Authentication**: Thirdweb v5
+- **Navigation**: Expo Router
+- **UI Components**: Custom components matching Pryv design system
+- **State Management**: React hooks + Context API
+- **Streaming**: NDJSON for real-time AI responses
+- **Storage**: AsyncStorage for persistence
+
+## Prerequisites
+
+- Node.js 18+ and npm/yarn
+- Expo CLI (`npm install -g expo-cli`)
+- iOS Simulator (macOS) or Android Studio with emulator
+- Thirdweb Client ID
+- Access to Pryv TEE backend
 
 ## Installation
 
-Install the template using [thirdweb create](https://portal.thirdweb.com/cli/create)
+1. **Clone the repository**
+   ```bash
+   cd expo-starter
+   ```
 
-```bash
-  npx thirdweb create app --react-native
+2. **Install dependencies**
+   ```bash
+   npm install
+   # or
+   yarn install
+   ```
+
+3. **Configure environment variables**
+   
+   Create a `.env` file in the root directory (use `.env.example` as template):
+   ```env
+   EXPO_PUBLIC_THIRDWEB_CLIENT_ID=your_thirdweb_client_id
+   EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend-url.com
+   ```
+
+4. **Build the development client (ONE TIME ONLY)**
+   ```bash
+   npm run ios:dev    # For iOS
+   # or
+   npm run android:dev  # For Android
+   ```
+
+5. **Start the development server (daily use - no rebuild needed!)**
+   ```bash
+   npm start
+   ```
+
+6. **Run on device/simulator**
+   - Press `i` for iOS simulator
+   - Press `a` for Android emulator
+   - Scan QR code for physical device
+
+> **💡 Pro Tip**: After the initial build, you can make JavaScript changes and see them instantly without rebuilding! See [DEVELOPMENT.md](./DEVELOPMENT.md) for details.
+
+## Project Structure
+
+```
+expo-starter/
+├── app/                      # Expo Router screens
+│   ├── _layout.tsx          # Root layout with providers
+│   ├── index.tsx            # Entry point (redirects to login)
+│   ├── login.tsx            # Wallet authentication screen
+│   ├── chat.tsx             # Main chat interface
+│   └── manage.tsx           # Settings and subscription
+├── components/
+│   ├── ui/                  # Reusable UI components
+│   │   ├── Button.tsx
+│   │   ├── Input.tsx
+│   │   ├── Textarea.tsx
+│   │   ├── Dropdown.tsx
+│   │   └── Avatar.tsx
+│   ├── chat/                # Chat-specific components
+│   │   ├── Message.tsx
+│   │   ├── ThinkingMessage.tsx
+│   │   ├── MessageActions.tsx
+│   │   ├── MultimodalInput.tsx
+│   │   ├── Greeting.tsx
+│   │   └── ModelSelector.tsx
+│   └── icons.tsx            # SVG icon components
+├── providers/
+│   └── AccountProvider.tsx  # Authentication and user state
+├── hooks/
+│   ├── useChat.ts           # Chat logic and streaming
+│   └── useSubscription.ts   # Subscription status
+├── utils/
+│   ├── api.ts               # API client utilities
+│   ├── ndjson.ts            # NDJSON streaming
+│   ├── attachments.ts       # File picker utilities
+│   └── haptics.ts           # Haptic feedback
+├── constants/
+│   ├── api.ts               # API endpoints and limits
+│   ├── models.ts            # AI model configurations
+│   ├── Colors.ts            # Theme colors
+│   └── thirdweb.ts          # Thirdweb configuration
+└── assets/                  # Images and fonts
 ```
 
-## Get started
+## Configuration
 
-1. Install dependencies
+### Backend API
 
-```bash
-yarn install
+The app requires a Pryv TEE backend. Configure the URL in `.env`:
+
+```env
+EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend.com
 ```
 
-2. Get your thirdweb client id
+**Required endpoints:**
+- `POST /prompt` - Chat message submission (NDJSON streaming)
+- `GET /user-hash` - User hash generation from wallet signature
+- `GET /user` - User data retrieval
+- `GET /subscription-status` - Subscription status
 
-Rename the `.env.example` file to `.env` and paste in your thirdweb client id.
+### Thirdweb
 
-You can obtain a free client id from the [thirdweb dashboard](https://thirdweb.com/dashboard/settings).
+1. Create a project at [thirdweb.com](https://thirdweb.com)
+2. Enable in-app wallets with desired auth methods (Google, email, passkey)
+3. Copy your Client ID to `.env`
 
-3. Prebuild the ios and android directories
+### File Size Limits
 
+Configured in `constants/api.ts`:
+- Images: 1.5 MB max
+- PDFs: 32 MB max
+- Max images per message: 5
 
-> [!IMPORTANT]  
-> The thirdweb SDK uses native modules, which means it cannot run on expo GO. You must build the ios and android apps to link the native modules.
+## Usage
 
-```bash
-npx expo prebuild
-```
+### Authentication Flow
 
-This will create the `ios` and `android` directories.
+1. User opens app → redirected to login screen
+2. Connect wallet via Google, email, or passkey
+3. App generates user hash via wallet signature
+4. User data fetched from backend
+5. Redirected to chat screen
 
-4. Start the app
+### Chat Interface
 
-```bash
-yarn ios
-```
+- **Send messages**: Type and press send button
+- **Attach files**: Tap paperclip icon to add images/PDFs
+- **Web search**: Toggle globe icon to enable web search
+- **Select model**: Use dropdown in header to switch AI models
+- **Streaming**: Messages stream in real-time token by token
+- **Actions**: Copy, thumbs up/down on assistant messages
 
-or
+### Subscription Management
 
-```bash
-yarn android
-```
+Navigate to Settings (gear icon) to:
+- View current plan (Free/Basic/Pro)
+- Check remaining balance
+- Upgrade subscription (coming soon)
 
-To run this app, you'll need either:
+## Development
 
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
+### Code Style
+
+- TypeScript strict mode enabled
+- React functional components with hooks
+- Consistent naming: PascalCase for components, camelCase for functions
+- Props interfaces defined for all components
+
+### Theme System
+
+Colors defined in `constants/Colors.ts` support light/dark modes:
+- Use `useThemeColor` hook to access theme-aware colors
+- Brand colors (Pryv blue) remain consistent across themes
+
+### Adding New Features
+
+1. Create component in appropriate directory
+2. Update types if needed
+3. Import and use in screens
+4. Test on both iOS and Android
+5. Verify dark mode support
 
 ## Troubleshooting
 
-### OpenSSL Error on Xcode 16
+### Build Issues
 
-If using xcode 16, you may encounter a OpenSSL error when trying to build the app. This is because xcode 16 requires a newer version of OpenSSL than the one specified in the current app.json.
+```bash
+# Clear cache and reinstall
+rm -rf node_modules package-lock.json
+npm install
 
-To fix this, change the version of OpenSSL specified in the `app.json` file to `3.3.2000`.
+# Clear Expo cache
+expo start -c
+```
 
-- Open the `app.json` file
-- Find the `ios` > `extraPods` section
-- Set `"version": "3.3.2000"` for the `OpenSSL-Universal` pod
-- Save the file
+### Thirdweb Issues
 
-Then run `npx expo prebuild` to update the native modules with the new OpenSSL version and run the app again.
+- Verify Client ID is correct
+- Check wallet configuration in Thirdweb dashboard
+- Ensure in-app wallets are enabled
 
-## Additional Resources
+### Backend Connection
 
-- [Documentation](https://portal.thirdweb.com/typescript/v5)
-- [Templates](https://thirdweb.com/templates)
-- [YouTube](https://www.youtube.com/c/thirdweb)
+- Verify TEE_ENCLAVE_URL is accessible
+- Check CORS settings on backend
+- Test endpoints with curl/Postman
+
+### Image/Document Picker
+
+- Ensure permissions are granted (iOS: Info.plist)
+- Check file size doesn't exceed limits
+- Verify MIME types are supported
+
+## Building for Production
+
+### iOS
+
+```bash
+# Install EAS CLI
+npm install -g eas-cli
+
+# Configure EAS
+eas build:configure
+
+# Build for iOS
+eas build --platform ios
+```
+
+### Android
+
+```bash
+# Build for Android
+eas build --platform android
+```
+
+## API Reference
+
+### AccountProvider
+
+```tsx
+const { account, user, userHash, isAuthenticated, refreshUser } = useAccount();
+```
+
+### useChat Hook
+
+```tsx
+const { messages, status, dataStream, askAi, stop } = useChat({
+  userId: account?.address,
+});
+```
+
+### useSubscription Hook
+
+```tsx
+const { status, isLoading, error, refresh } = useSubscription({
+  userId: account?.address,
+});
+```
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Test thoroughly on iOS and Android
+5. Submit a pull request
+
+## License
+
+[Your License Here]
 
 ## Support
 
-For help or feedback, please [visit our support site](https://thirdweb.com/support)
+For issues and questions:
+- GitHub Issues: [repository-url]
+- Documentation: [docs-url]
+- Discord: [discord-url]
+
+---
+
+Built with ❤️ using Expo and Thirdweb

@@ -1,20 +1,20 @@
 {
   "expo": {
-    "name": "thirdweb playground",
-    "slug": "thirdweb-playground",
+    "name": "Pryv Chat",
+    "slug": "pryv-chat",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "com.thirdweb.demo",
+    "icon": "./assets/images/pryv-logo-blue-hd.png",
+    "scheme": "com.pryv.xyz",
     "userInterfaceStyle": "automatic",
     "splash": {
-      "image": "./assets/images/splash.png",
+      "image": "./assets/images/pryv-logo-blue-hd.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#f8fafc"
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.thirdweb.demo",
+      "bundleIdentifier": "com.pryv.xyz",
       "associatedDomains": [
         "webcredentials:thirdweb.com",
         "applinks:thirdweb.com"
@@ -22,10 +22,10 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "foregroundImage": "./assets/images/pryv-logo-blue-hd.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.thirdweb.demo",
+      "package": "com.pryv.xyz",
       "intentFilters": [
         {
           "autoVerify": true,
