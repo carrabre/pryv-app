@@ -1,0 +1,206 @@
+/**
+ * Dropdown Component
+ * Native modal-based dropdown menu
+ */
+
+import React, { useState } from 'react';
+import {
+  Modal,
+  TouchableOpacity,
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableWithoutFeedback,
+} from 'react-native';
+import { useThemeColor } from '@/hooks/useThemeColor';
+import { ChevronDownIcon, CheckIcon } from '../icons';
+
+export interface DropdownItem {
+  label: string;
+  value: string;
+  description?: string;
+}
+
+export interface DropdownProps {
+  items: DropdownItem[];
+  selectedValue: string;
+  onSelect: (value: string) => void;
+  placeholder?: string;
+  disabled?: boolean;
+}
+
+export function Dropdown({
+  items,
+  selectedValue,
+  onSelect,
+  placeholder = 'Select...',
+  disabled = false,
+}: DropdownProps) {
+  const [visible, setVisible] = useState(false);
+
+  const background = useThemeColor({}, 'background');
+  const text = useThemeColor({}, 'text');
+  const border = useThemeColor({}, 'border');
+  const popover = useThemeColor({}, 'popover');
+  const popoverForeground = useThemeColor({}, 'popoverForeground');
+  const accent = useThemeColor({}, 'accent');
+  const accentForeground = useThemeColor({}, 'accentForeground');
+  const mutedForeground = useThemeColor({}, 'mutedForeground');
+  const brandBlue = useThemeColor({}, 'brandBlue');
+
+  const selectedItem = items.find((item) => item.value === selectedValue);
+
+  const handleSelect = (value: string) => {
+    onSelect(value);
+    setVisible(false);
+  };
+
+  return (
+    <>
+      <TouchableOpacity
+        onPress={() => !disabled && setVisible(true)}
+        disabled={disabled}
+        style={[
+          styles.trigger,
+          {
+            backgroundColor: background,
+            borderColor: border,
+            opacity: disabled ? 0.5 : 1,
+          },
+        ]}
+      >
+        <Text style={[styles.triggerText, { color: text }]}>
+          {selectedItem?.label || placeholder}
+        </Text>
+        <ChevronDownIcon size={16} color={mutedForeground} />
+      </TouchableOpacity>
+
+      <Modal
+        visible={visible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setVisible(false)}
+      >
+        <TouchableWithoutFeedback onPress={() => setVisible(false)}>
+          <View style={styles.overlay}>
+            <TouchableWithoutFeedback>
+              <View
+                style={[
+                  styles.dropdown,
+                  {
+                    backgroundColor: popover,
+                    borderColor: border,
+                  },
+                ]}
+              >
+                <ScrollView style={styles.scrollView}>
+                  {items.map((item) => {
+                    const isSelected = item.value === selectedValue;
+                    return (
+                      <TouchableOpacity
+                        key={item.value}
+                        onPress={() => handleSelect(item.value)}
+                        style={[
+                          styles.item,
+                          isSelected && {
+                            backgroundColor: accent,
+                          },
+                        ]}
+                      >
+                        <View style={styles.itemContent}>
+                          <Text
+                            style={[
+                              styles.itemLabel,
+                              {
+                                color: isSelected ? accentForeground : popoverForeground,
+                              },
+                            ]}
+                          >
+                            {item.label}
+                          </Text>
+                          {item.description && (
+                            <Text
+                              style={[
+                                styles.itemDescription,
+                                { color: mutedForeground },
+                              ]}
+                            >
+                              {item.description}
+                            </Text>
+                          )}
+                        </View>
+                        {isSelected && (
+                          <CheckIcon size={16} color={brandBlue} />
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  trigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 40,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderRadius: 8,
+    gap: 8,
+  },
+  triggerText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  dropdown: {
+    width: '100%',
+    maxWidth: 400,
+    maxHeight: 400,
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  scrollView: {
+    maxHeight: 400,
+  },
+  item: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    gap: 8,
+  },
+  itemContent: {
+    flex: 1,
+  },
+  itemLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  itemDescription: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+});
+

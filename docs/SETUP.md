@@ -1,0 +1,106 @@
+# Quick Setup Guide
+
+Follow these steps to get the Pryv Chat mobile app running.
+
+## 1. Environment Setup
+
+Create a `.env` file in the project root:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and add your values:
+
+```env
+# Get this from thirdweb.com dashboard
+EXPO_PUBLIC_THIRDWEB_CLIENT_ID=your_actual_client_id
+
+# Your Pryv backend URL
+EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend.com
+```
+
+## 2. Install Dependencies
+
+```bash
+npm install --legacy-peer-deps
+```
+
+Note: We use `--legacy-peer-deps` due to some dependency version conflicts.
+
+## 3. Run the App
+
+### Start Metro bundler:
+```bash
+npm start
+```
+
+### Run on iOS:
+```bash
+npm run ios
+# or press 'i' in the terminal after npm start
+```
+
+### Run on Android:
+```bash
+npm run android
+# or press 'a' in the terminal after npm start
+```
+
+## 4. Test the App
+
+1. **Login**: App opens to login screen
+2. **Connect Wallet**: Choose Google, email, or passkey
+3. **Chat**: Once authenticated, you'll see the chat interface
+4. **Send Message**: Type a message and press send
+5. **Settings**: Tap gear icon to view settings/subscription
+
+## Common Issues
+
+### Issue: "Missing EXPO_PUBLIC_THIRDWEB_CLIENT_ID"
+**Solution**: Make sure you created `.env` file with valid Thirdweb Client ID
+
+### Issue: "Network request failed"
+**Solution**: 
+- Check your TEE_ENCLAVE_URL is correct and accessible
+- Make sure you're connected to the internet
+- Verify backend CORS settings allow your app
+
+### Issue: Build errors
+**Solution**: Clear cache and reinstall
+```bash
+rm -rf node_modules package-lock.json
+npm install --legacy-peer-deps
+expo start -c
+```
+
+### Issue: iOS simulator not opening
+**Solution**: 
+- Make sure Xcode is installed
+- Run: `sudo xcode-select --switch /Applications/Xcode.app`
+- Open simulator manually and retry
+
+### Issue: Android emulator not opening
+**Solution**:
+- Ensure Android Studio is installed
+- Create an AVD in Android Studio
+- Start emulator before running `npm run android`
+
+## Next Steps
+
+- Read the main [README.md](./README.md) for full documentation
+- Customize colors in `constants/Colors.ts`
+- Add your own branding/logo
+- Configure additional AI models in `constants/models.ts`
+
+## Getting Help
+
+If you encounter issues:
+1. Check the [README.md](./README.md) troubleshooting section
+2. Review Expo documentation: https://docs.expo.dev
+3. Check Thirdweb docs: https://portal.thirdweb.com
+
+---
+
+Happy coding! 🚀
+
