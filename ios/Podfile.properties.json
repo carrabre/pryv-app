@@ -1,0 +1,6 @@
+{
+  "expo.jsEngine": "hermes",
+  "EX_DEV_CLIENT_NETWORK_INSPECTOR": "true",
+  "apple.extraPods": "[{\"name\":\"OpenSSL-Universal\",\"configurations\":[\"Release\",\"Debug\"],\"modular_headers\":true,\"version\":\"3.3.2000\"}]",
+  "apple.privacyManifestAggregationEnabled": "true"
+}
