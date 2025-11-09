@@ -3,9 +3,9 @@ import {
 	type PressableProps,
 	StyleSheet,
 	TouchableOpacity,
-	ActivityIndicator,
 } from "react-native";
 import { ThemedText } from "./ThemedText";
+import { LottieLoading } from "@/components/LottieLoading";
 
 export type ThemedButtonProps = {
 	lightColor?: string;
@@ -49,7 +49,7 @@ export function ThemedButton(props: ThemedButtonProps) {
 			}}
 		>
 			{props.loading && (
-				<ActivityIndicator animating={props.loading} color={textColor} />
+				<LottieLoading size={20} />
 			)}
 			<ThemedText type="defaultSemiBold" style={{ color: textColor }}>
 				{props.loading ? props.loadingTitle : props.title}

@@ -336,3 +336,15 @@ export const SearchIcon = ({ size = 16, color = 'currentColor' }: IconProps) => 
   </Svg>
 );
 
+export const RefreshIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
+  <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
+    <Path
+      d="M14 8C14 11.3137 11.3137 14 8 14C4.68629 14 2 11.3137 2 8C2 4.68629 4.68629 2 8 2C10.0504 2 11.8592 3.03648 13 4.5M13 4.5V2M13 4.5H10.5"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+

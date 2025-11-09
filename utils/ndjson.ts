@@ -14,6 +14,7 @@ export async function* streamNdjson(
   const queue: Array<{ [key: string]: any } | Error | null> = [];
   let resolveNext: (() => void) | null = null;
   let buffer = '';
+  let multiLineBuffer = ''; // Buffer for multi-line JSON objects
   let requestStarted = false;
 
   const xhr = new XMLHttpRequest();
@@ -29,6 +30,40 @@ export async function* streamNdjson(
   }
 
   let lastProcessedIndex = 0;
+  let lastDataTime = Date.now();
+  let timeoutCheckInterval: NodeJS.Timeout | null = null;
+  let streamEnded = false;
+  let dataStarted = false; // Track if we've received any data yet
+
+  // Inactivity timeout - only applies AFTER data starts flowing
+  // This allows unlimited time for backend processing (web search, etc.)
+  // but detects streams that start then stall
+  // Increased to 90s to handle web searches that can take 30-60s
+  const INACTIVITY_TIMEOUT = 90000;
+  
+  const startInactivityTimer = () => {
+    if (timeoutCheckInterval) return; // Already started
+    
+    console.log('⏱️ [NDJSON] Starting inactivity timer (90s)');
+    timeoutCheckInterval = setInterval(() => {
+      if (streamEnded) return;
+      
+      const timeSinceLastData = Date.now() - lastDataTime;
+      if (timeSinceLastData >= INACTIVITY_TIMEOUT) {
+        console.log('⏱️ [NDJSON] Inactivity timeout - ending stream after', timeSinceLastData, 'ms (90s limit)');
+        streamEnded = true;
+        if (timeoutCheckInterval) {
+          clearInterval(timeoutCheckInterval);
+          timeoutCheckInterval = null;
+        }
+        queue.push(null); // Signal end of stream
+        if (resolveNext) {
+          resolveNext();
+          resolveNext = null;
+        }
+      }
+    }, 500);
+  };
 
   xhr.onprogress = () => {
     const newText = xhr.responseText.substring(lastProcessedIndex);
@@ -36,25 +71,65 @@ export async function* streamNdjson(
     
     if (!newText) return;
 
+    // Start the inactivity timer on first data received
+    if (!dataStarted) {
+      dataStarted = true;
+      startInactivityTimer();
+    }
+
+    // Reset inactivity timer
+    lastDataTime = Date.now();
+
     console.log(`📦 [NDJSON] Chunk received, size: ${newText.length} bytes`);
     buffer += newText;
     
+    // Split by newlines to get individual JSON lines
     const lines = buffer.split('\n');
-    // Keep the last incomplete line in buffer
+    
+    // Keep the last incomplete line in the buffer
     buffer = lines.pop() || '';
 
+    // Process each complete line
     for (const line of lines) {
-      if (line.trim()) {
+      if (!line.trim()) continue; // Skip empty lines
+
+      try {
+        // Try to parse the line as a single-line JSON object
+        const parsed = JSON.parse(line);
+        console.log('📝 [NDJSON] Parsed object:', parsed);
+        
+        // If we had accumulated multi-line buffer, it was incomplete
+        if (multiLineBuffer) {
+          console.warn('⚠️ [NDJSON] Discarding incomplete multi-line buffer');
+          multiLineBuffer = '';
+        }
+        
+        queue.push(parsed);
+        if (resolveNext) {
+          resolveNext();
+          resolveNext = null;
+        }
+      } catch (e) {
+        // Failed to parse as single-line JSON, might be part of multi-line JSON
+        multiLineBuffer += (multiLineBuffer ? '\n' : '') + line;
+        
+        // Try to parse the accumulated multi-line buffer
         try {
-          const parsed = JSON.parse(line);
-          console.log('📝 [NDJSON] Parsed line:', parsed);
+          const parsed = JSON.parse(multiLineBuffer);
+          console.log('📝 [NDJSON] Parsed multi-line object:', parsed);
+          multiLineBuffer = ''; // Clear buffer on success
           queue.push(parsed);
           if (resolveNext) {
             resolveNext();
             resolveNext = null;
           }
-        } catch (e) {
-          console.error('❌ [NDJSON] Failed to parse line:', line, e);
+        } catch (multiLineError) {
+          // Still incomplete, keep accumulating
+          // Only log if buffer is getting suspiciously large (>10KB)
+          if (multiLineBuffer.length > 10000) {
+            console.error('❌ [NDJSON] Multi-line buffer too large, likely invalid JSON:', multiLineBuffer.substring(0, 100));
+            multiLineBuffer = ''; // Reset to prevent memory issues
+          }
         }
       }
     }
@@ -67,6 +142,13 @@ export async function* streamNdjson(
       responseLength: xhr.responseText.length,
     });
 
+    // Clear timeout interval
+    if (timeoutCheckInterval) {
+      clearInterval(timeoutCheckInterval);
+      timeoutCheckInterval = null;
+    }
+    streamEnded = true;
+
     if (xhr.status < 200 || xhr.status >= 300) {
       const error = new Error(`HTTP ${xhr.status}: ${xhr.statusText}`);
       console.error('❌ [NDJSON] HTTP Error:', xhr.status, xhr.statusText);
@@ -78,13 +160,38 @@ export async function* streamNdjson(
       return;
     }
 
+    // Check if we actually received any data
+    if (xhr.responseText.length === 0 && lastProcessedIndex === 0) {
+      const error = new Error('Empty response from server');
+      console.error('❌ [NDJSON] Empty response: Backend returned 200 but no data was received');
+      console.error('❌ [NDJSON] This may indicate a backend error or connection issue');
+      queue.push(error);
+      if (resolveNext) {
+        resolveNext();
+        resolveNext = null;
+      }
+      return;
+    }
+
     // Process any remaining buffer
     if (buffer.trim()) {
       try {
-        const parsed = JSON.parse(buffer);
+        const parsed = JSON.parse(buffer.trim());
+        console.log('📝 [NDJSON] Parsed final object:', parsed);
         queue.push(parsed);
       } catch (e) {
-        console.error('Failed to parse final NDJSON:', buffer, e);
+        console.warn('⚠️ [NDJSON] Incomplete JSON data in buffer:', buffer.substring(0, 100), e);
+      }
+    }
+
+    // Process any remaining multi-line buffer
+    if (multiLineBuffer.trim()) {
+      try {
+        const parsed = JSON.parse(multiLineBuffer.trim());
+        console.log('📝 [NDJSON] Parsed final multi-line object:', parsed);
+        queue.push(parsed);
+      } catch (e) {
+        console.warn('⚠️ [NDJSON] Incomplete multi-line JSON data:', multiLineBuffer.substring(0, 100), e);
       }
     }
 
@@ -99,6 +206,14 @@ export async function* streamNdjson(
   xhr.onerror = () => {
     const error = new Error('Network request failed');
     console.error('❌ [NDJSON] Network error');
+    
+    // Clear timeout interval
+    if (timeoutCheckInterval) {
+      clearInterval(timeoutCheckInterval);
+      timeoutCheckInterval = null;
+    }
+    streamEnded = true;
+    
     queue.push(error);
     if (resolveNext) {
       resolveNext();
@@ -109,6 +224,14 @@ export async function* streamNdjson(
   xhr.ontimeout = () => {
     const error = new Error('Request timeout');
     console.error('❌ [NDJSON] Timeout');
+    
+    // Clear timeout interval
+    if (timeoutCheckInterval) {
+      clearInterval(timeoutCheckInterval);
+      timeoutCheckInterval = null;
+    }
+    streamEnded = true;
+    
     queue.push(error);
     if (resolveNext) {
       resolveNext();
@@ -120,6 +243,14 @@ export async function* streamNdjson(
   if (init?.signal) {
     init.signal.addEventListener('abort', () => {
       xhr.abort();
+      
+      // Clear timeout interval
+      if (timeoutCheckInterval) {
+        clearInterval(timeoutCheckInterval);
+        timeoutCheckInterval = null;
+      }
+      streamEnded = true;
+      
       queue.push(null);
       if (resolveNext) {
         resolveNext();

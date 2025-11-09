@@ -9,13 +9,17 @@ export type ModelId =
   | 'gemini-2.5-flash'
   | 'claude-sonnet-4-5'
   | 'gpt-5-pro'
-  | 'grok-4';
+  | 'grok-4'
+  | 'grok-4-fast-reasoning';
 
 export interface Model {
   id: ModelId;
   name: string;
   provider: 'openai' | 'google' | 'anthropic' | 'xai';
   supportsVision: boolean;
+  supportsPdf: boolean;
+  supportsWebSearch: boolean;
+  devOnly?: boolean;
   description?: string;
 }
 
@@ -25,6 +29,8 @@ export const Models: Record<ModelId, Model> = {
     name: 'GPT 5',
     provider: 'openai',
     supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
     description: 'Most capable GPT model',
   },
   'gemini-2.5-pro': {
@@ -32,6 +38,8 @@ export const Models: Record<ModelId, Model> = {
     name: 'Gemini 2.5 Pro',
     provider: 'google',
     supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
     description: 'Google\'s most advanced model',
   },
   'gemini-2.5-flash': {
@@ -39,6 +47,8 @@ export const Models: Record<ModelId, Model> = {
     name: 'Gemini 2.5 Flash',
     provider: 'google',
     supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
     description: 'Fast and efficient',
   },
   'claude-sonnet-4-5': {
@@ -46,6 +56,8 @@ export const Models: Record<ModelId, Model> = {
     name: 'Claude Sonnet 4.5',
     provider: 'anthropic',
     supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: false,
     description: 'Anthropic\'s latest model',
   },
   'gpt-5-pro': {
@@ -53,14 +65,27 @@ export const Models: Record<ModelId, Model> = {
     name: 'GPT 5 Pro',
     provider: 'openai',
     supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
     description: 'Premium GPT model',
   },
   'grok-4': {
     id: 'grok-4',
     name: 'Grok 4',
     provider: 'xai',
-    supportsVision: false,
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
     description: 'xAI\'s Grok model',
+  },
+  'grok-4-fast-reasoning': {
+    id: 'grok-4-fast-reasoning',
+    name: 'Grok 4 Fast Reasoning',
+    provider: 'xai',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    description: 'Fast reasoning variant of Grok 4',
   },
 };
 
@@ -68,5 +93,40 @@ export const chatModels: Model[] = Object.values(Models);
 
 export function getModel(id: ModelId): Model {
   return Models[id] || Models['gpt-5'];
+}
+
+/**
+ * Check if a model supports vision (image input)
+ */
+export function isVisionModel(id: ModelId): boolean {
+  const model = getModel(id);
+  return model.supportsVision;
+}
+
+/**
+ * Check if a model supports PDF reading
+ */
+export function supportsPdf(id: ModelId): boolean {
+  const model = getModel(id);
+  return model.supportsPdf;
+}
+
+/**
+ * Check if a model supports web search
+ */
+export function supportsWebSearch(id: ModelId): boolean {
+  const model = getModel(id);
+  return model.supportsWebSearch;
+}
+
+/**
+ * Ensure the model has vision support, fallback to default vision model if not
+ */
+export function ensureVisionModel(id: ModelId): ModelId {
+  if (isVisionModel(id)) {
+    return id;
+  }
+  // Default fallback to GPT-5 for vision
+  return 'gpt-5';
 }
 

@@ -123,3 +123,13 @@ export function debugUserHash(hash: string): void {
   });
 }
 
+/**
+ * Calculate usage percentage from spent and max values
+ * Returns a formatted percentage string (e.g., "45%")
+ */
+export function calculateUsagePercentage(spent: number, max: number): string {
+  if (!max || max <= 0) return '0%';
+  const percentage = Math.min(100, Math.max(0, (spent / max) * 100));
+  return `${Math.round(percentage)}%`;
+}
+
