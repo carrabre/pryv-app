@@ -25,7 +25,11 @@ biome.json
 .yalc/
 yalc.lock
 android/
-ios/
+# iOS - exclude build artifacts and dependencies, but keep project files
+ios/Pods/
+ios/build/
+ios/*.xcworkspace/xcuserdata/
+ios/*.xcodeproj/xcuserdata/
 eas/
 credentials.json
 public/.well-known/apple-app-site-association
