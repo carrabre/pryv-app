@@ -3,7 +3,7 @@
  * Account settings, subscription, and preferences
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -18,21 +18,53 @@ import {
 import { useRouter } from 'expo-router';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
-import { useSubscription } from '@/hooks/useSubscription';
+import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useDisconnect } from 'thirdweb/react';
 import { useTheme, ThemeMode } from '@/providers/ThemeProvider';
 import { Button } from '@/components/ui/Button';
-import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon } from '@/components/icons';
+import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon, RefreshIcon } from '@/components/icons';
+import { calculateUsagePercentage } from '@/utils/api';
+import { LottieLoading } from '@/components/LottieLoading';
 
 export default function ManageScreen() {
   const router = useRouter();
-  const { account, wallet, user, walletAddressDisplayString } = useAccount();
+  const { account, wallet, user, userHash, walletAddressDisplayString, refreshUser } = useAccount();
   const { disconnect } = useDisconnect();
-  const { status: subscriptionStatus } = useSubscription({
-    userId: account?.address,
-  });
+  // Use global subscription context - data is already prefetched at app level
+  const { status: subscriptionStatus, refresh, checking, manageSubscription } = useSubscriptionContext();
   const { themeMode, setThemeMode } = useTheme();
   const [showThemeModal, setShowThemeModal] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Refresh user data on mount (subscription data is already loaded via context)
+  useEffect(() => {
+    if (account && userHash) {
+      console.log('📊 [MANAGE] Component mounted, refreshing user data');
+      refreshUser().catch(error => {
+        console.error('❌ [MANAGE] Error refreshing user data:', error);
+      });
+    }
+  }, []); // Only run on mount
+
+  // Merge subscription status with user data (user data takes precedence)
+  const usageData = React.useMemo(() => ({
+    tier: subscriptionStatus.tier,
+    isActive: subscriptionStatus.isActive,
+    usdLeftInPeriod: user?.usdLeftInPeriod ?? subscriptionStatus.usdLeftInPeriod,
+    usdSpentInPeriod: user?.usdSpentInPeriod ?? subscriptionStatus.usdSpentInPeriod,
+    maxUsdSpent: user?.maxUsdSpent ?? subscriptionStatus.maxUsdSpent,
+  }), [subscriptionStatus, user]);
+
+  // Debug logging for usage data
+  React.useEffect(() => {
+    console.log('📊 [SETTINGS] Usage Data:', {
+      tier: usageData.tier,
+      usdLeftInPeriod: usageData.usdLeftInPeriod,
+      usdSpentInPeriod: usageData.usdSpentInPeriod,
+      maxUsdSpent: usageData.maxUsdSpent,
+      hasMaxLimit: typeof usageData.maxUsdSpent === 'number' && usageData.maxUsdSpent > 0,
+    });
+  }, [usageData]);
 
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -88,6 +120,33 @@ export default function ManageScreen() {
     }
   };
 
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      console.log('🔄 [MANAGE] Refreshing subscription and user data');
+      // Refresh both subscription status and user data
+      await Promise.all([
+        refresh(), // Refresh Stripe subscription status
+        refreshUser(), // Refresh user data from /user endpoint
+      ]);
+      console.log('✅ [MANAGE] Refresh complete');
+    } catch (error) {
+      console.error('❌ [MANAGE] Error refreshing:', error);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const handleManageSubscription = async () => {
+    try {
+      console.log('🔧 [MANAGE] Opening subscription management');
+      await manageSubscription();
+    } catch (error) {
+      console.error('Error managing subscription:', error);
+      Alert.alert('Error', 'Failed to open subscription management');
+    }
+  };
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
       {/* Header */}
@@ -130,52 +189,73 @@ export default function ManageScreen() {
               <Text style={[styles.cardLabel, { color: subtext }]}>Current Plan</Text>
               <View style={styles.tierBadge}>
                 <Text style={[styles.tierText, { color: brandBlue }]}>
-                  {subscriptionStatus.tier.toUpperCase()}
+                  {usageData.tier.toUpperCase()}
                 </Text>
               </View>
             </View>
 
+            {/* Usage Display - Shows as percentage when limit is available */}
             <View style={styles.cardRow}>
-              <Text style={[styles.cardLabel, { color: subtext }]}>Status</Text>
+              <Text style={[styles.cardLabel, { color: subtext }]}>Used</Text>
               <Text style={[styles.cardValue, { color: text }]}>
-                {subscriptionStatus.isActive ? 'Active' : 'Inactive'}
-              </Text>
-            </View>
-
-            <View style={styles.cardRow}>
-              <Text style={[styles.cardLabel, { color: subtext }]}>Balance</Text>
-              <Text style={[styles.cardValue, { color: text }]}>
-                ${subscriptionStatus.usdLeftInPeriod.toFixed(2)}
+                {typeof usageData.maxUsdSpent === 'number' && usageData.maxUsdSpent > 0
+                  ? calculateUsagePercentage(
+                      usageData.usdSpentInPeriod ?? 0,
+                      usageData.maxUsdSpent
+                    )
+                  : `$${(usageData.usdSpentInPeriod ?? 0).toFixed(2)}`}
               </Text>
             </View>
           </View>
 
-          {subscriptionStatus.tier === 'free' && (
-            <Button
-              title="Upgrade to Pro"
-              variant="default"
-              style={[styles.upgradeButton, { backgroundColor: brandBlue }]}
-              onPress={() => {
-                Alert.alert('Coming Soon', 'Subscription upgrades are coming soon!');
-              }}
-            />
-          )}
+          <View style={styles.buttonRow}>
+            {usageData.tier === 'free' ? (
+              <Button
+                title="Upgrade to Pro"
+                variant="default"
+                style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
+                onPress={() => {
+                  console.log('📱 [MANAGE] Navigating to subscription screen');
+                  router.push('/subscription');
+                }}
+              />
+            ) : (
+              <Button
+                title="Manage Subscription"
+                variant="default"
+                style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
+                onPress={handleManageSubscription}
+              />
+            )}
+            <TouchableOpacity
+              style={[
+                styles.refreshButton,
+                { 
+                  borderColor: border, 
+                  backgroundColor: card,
+                },
+              ]}
+              onPress={handleRefresh}
+              disabled={isRefreshing || checking}
+            >
+              {isRefreshing || checking ? (
+                <LottieLoading size={24} />
+              ) : (
+                <>
+                  <RefreshIcon size={16} color={brandBlue} />
+                  <Text style={[styles.refreshButtonText, { color: brandBlue }]}>
+                    Refresh
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Preferences Section */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: text }]}>Preferences</Text>
           
-          <TouchableOpacity
-            style={[styles.preferenceRow, { borderBottomColor: border }]}
-          >
-            <Text style={[styles.preferenceLabel, { color: text }]}>PII Redaction</Text>
-            <View style={styles.preferenceRight}>
-              <Text style={[styles.preferenceValue, { color: subtext }]}>Off</Text>
-              <ChevronDownIcon size={16} color={subtext} />
-            </View>
-          </TouchableOpacity>
-
           <TouchableOpacity
             style={[styles.preferenceRow, { borderBottomColor: border }]}
             onPress={() => setShowThemeModal(true)}
@@ -304,8 +384,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  upgradeButton: {
+  buttonRow: {
+    flexDirection: 'row',
+    gap: 12,
     marginTop: 12,
+  },
+  upgradeButton: {
+    marginTop: 0,
+  },
+  refreshButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 8,
+    minWidth: 100,
+  },
+  refreshButtonText: {
+    fontSize: 14,
+    fontWeight: '500',
   },
   preferenceRow: {
     flexDirection: 'row',

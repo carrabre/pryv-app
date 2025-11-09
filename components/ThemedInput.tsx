@@ -5,10 +5,10 @@ import {
 	TextInputProps,
 	TextInput,
 	TouchableOpacity,
-	ActivityIndicator,
 } from "react-native";
 import { ThemedView } from "./ThemedView";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { LottieLoading } from "@/components/LottieLoading";
 
 export type ThemedInputProps = {
 	lightColor?: string;
@@ -61,7 +61,7 @@ export function ThemedInput(props: ThemedInputProps) {
 					}}
 				>
 					{props.isSubmitting ? (
-						<ActivityIndicator size={32} />
+						<LottieLoading size={32} />
 					) : (
 						<Ionicons
 							name="arrow-forward-circle-outline"

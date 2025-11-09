@@ -200,7 +200,7 @@ const styles = StyleSheet.create({
   },
   itemDescription: {
     fontSize: 12,
-    marginTop: 2,
+    marginTop: 4,
   },
 });
 

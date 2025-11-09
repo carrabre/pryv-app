@@ -25,7 +25,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { useChatHistory } from '@/hooks/useChatHistory';
+import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { ChatHistoryItem } from '@/components/chat/ChatHistoryItem';
 import { PlusIcon, SearchIcon, XIcon } from '@/components/icons';
 import type { ChatSummary } from '@/hooks/useChatHistory';
@@ -54,7 +54,8 @@ export function ChatDrawer({
 }: ChatDrawerProps) {
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
-  const { chatHistory, isLoading, fetchChatHistory } = useChatHistory(userId);
+  // Use global chat history context - data is already prefetched at app level
+  const { chatHistory, isLoading, refreshHistory } = useChatHistoryContext();
 
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -66,13 +67,13 @@ export function ChatDrawer({
   const translateX = useSharedValue(-FINAL_DRAWER_WIDTH);
   const backdropOpacity = useSharedValue(0);
 
-  // Fetch chat history when drawer opens
+  // Refresh chat history when drawer opens (data is already prefetched)
   useEffect(() => {
     if (isOpen && userId) {
-      console.log('📂 [DRAWER] Opening, fetching chat history for:', userId);
-      fetchChatHistory(userId);
+      console.log('📂 [DRAWER] Opening, refreshing chat history');
+      refreshHistory();
     }
-  }, [isOpen, userId]);
+  }, [isOpen, userId, refreshHistory]);
 
   // Animate drawer open/close
   useEffect(() => {
@@ -270,11 +271,17 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-    shadowColor: '#000',
-    shadowOffset: { width: 2, height: 0 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 5,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 2, height: 0 },
+        shadowOpacity: 0.25,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 8,
+      },
+    }),
   },
   header: {
     paddingHorizontal: 16,
@@ -290,10 +297,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 10,
+    paddingVertical: 12,
     paddingHorizontal: 16,
     borderRadius: 8,
-    borderWidth: 1.5,
+    borderWidth: 1,
+    minHeight: 44,  // Touch target size
   },
   newChatText: {
     fontSize: 14,
@@ -301,32 +309,35 @@ const styles = StyleSheet.create({
   },
   searchContainer: {
     paddingHorizontal: 16,
-    paddingBottom: 8,
+    paddingBottom: 12,
   },
   searchInputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: Platform.OS === 'ios' ? 11 : 8,
-    borderRadius: 10,
-    borderWidth: 1.5,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: Platform.OS === 'ios' ? 12 : 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    minHeight: 44,  // Touch target size
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 16,
     padding: 0,
     fontWeight: '400',
   },
   clearButton: {
-    padding: 4,
+    padding: 8,
     justifyContent: 'center',
     alignItems: 'center',
+    minHeight: 32,  // Adequate touch target
+    minWidth: 32,
   },
   searchResults: {
     fontSize: 12,
     marginTop: 8,
-    marginLeft: 4,
+    marginLeft: 0,
     fontWeight: '500',
   },
   emptyContainer: {

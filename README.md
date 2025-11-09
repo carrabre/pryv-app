@@ -47,11 +47,16 @@ A React Native mobile application built with Expo that replicates the Pryv web c
 
 3. **Configure environment variables**
    
-   Create a `.env` file in the root directory (use `.env.example` as template):
+   Create a `.env` file in the root directory:
    ```env
    EXPO_PUBLIC_THIRDWEB_CLIENT_ID=your_thirdweb_client_id
    EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend-url.com
+   EXPO_PUBLIC_PASSWORD_GATE_ENABLED=false
+   EXPO_PUBLIC_APP_PASSWORD=pryv2024
+   EXPO_PUBLIC_TELEGRAM_URL=https://t.me/your_telegram_group
    ```
+   
+   See [ENVIRONMENT_VARIABLES.md](./docs/ENVIRONMENT_VARIABLES.md) for detailed documentation.
 
 4. **Build the development client (ONE TIME ONLY)**
    ```bash

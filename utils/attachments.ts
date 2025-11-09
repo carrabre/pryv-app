@@ -18,6 +18,7 @@ export interface Attachment {
   type: AttachmentType;
   dataUrl: string;
   mimeType: string;
+  size?: number; // Optional, for UI display
 }
 
 /**

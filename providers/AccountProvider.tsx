@@ -48,6 +48,8 @@ export interface User {
   walletAddress: string;
   tier: 'free' | 'basic' | 'pro';
   usdLeftInPeriod: number;
+  usdSpentInPeriod?: number;
+  maxUsdSpent?: number;
   email?: string;
   createdAt: number;
 }
@@ -71,6 +73,23 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [userHash, setUserHash] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Clear user data when account changes or disconnects
+  useEffect(() => {
+    if (!account) {
+      console.log('🔄 [AUTH] Account disconnected, clearing user data');
+      setUserHash(null);
+      setUser(null);
+      return;
+    }
+    
+    // If account changed (different address), clear previous user data
+    if (userHash && user && user.walletAddress !== account.address) {
+      console.log('🔄 [AUTH] Account changed, clearing previous user data');
+      setUserHash(null);
+      setUser(null);
+    }
+  }, [account?.address]);
 
   // Generate user hash from wallet signature
   useEffect(() => {
@@ -282,12 +301,22 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     fetchUser();
   }, [userHash]);
 
-  // Persist wallet address in AsyncStorage
+  // Persist wallet address in AsyncStorage and clear password verification on logout
   useEffect(() => {
     if (account?.address) {
       AsyncStorage.setItem('walletAddress', account.address);
     } else {
+      // User logged out - clear wallet address and password verification
       AsyncStorage.removeItem('walletAddress');
+      
+      // Clear all password verifications (in case user had multiple wallets)
+      AsyncStorage.getAllKeys().then(keys => {
+        const passwordKeys = keys.filter(key => key.startsWith('pryv_password_verified_'));
+        if (passwordKeys.length > 0) {
+          console.log('🔒 [AUTH] Clearing password verifications on logout:', passwordKeys.length);
+          AsyncStorage.multiRemove(passwordKeys);
+        }
+      });
     }
   }, [account?.address]);
 
@@ -300,11 +329,21 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     wallet,
     user,
     userHash,
-    isAuthenticated: !!account,
+    isAuthenticated: !!account && !!userHash,
     isLoading,
     walletAddressDisplayString,
     refreshUser: fetchUser,
   };
+
+  // Log authentication state changes
+  useEffect(() => {
+    console.log('🔐 [AUTH] Authentication state:', {
+      hasAccount: !!account,
+      hasUserHash: !!userHash,
+      userHashLength: userHash?.length || 0,
+      isAuthenticated: !!account && !!userHash,
+    });
+  }, [account, userHash]);
 
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
 }

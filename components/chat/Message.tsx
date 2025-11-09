@@ -4,10 +4,9 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { View, Text, StyleSheet, Image, Linking, Alert } from 'react-native';
 import Markdown from 'react-native-markdown-display';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { Avatar } from '@/components/ui/Avatar';
 import type { ChatMessage, StreamData } from '@/hooks/useChat';
 
 export interface MessageProps {
@@ -25,9 +24,27 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
   const primary = useThemeColor({}, 'primary');
   const primaryForeground = useThemeColor({}, 'primaryForeground');
   const background = useThemeColor({}, 'background');
+  const brandBlue = useThemeColor({}, 'brandBlue');
 
   const isUser = messageRole === 'user';
   const displayContent = dataStream ? streamContent : messageContent;
+
+  const handleLinkPress = async (url: string) => {
+    console.log('🔗 [MESSAGE] Link pressed:', url);
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+        console.log('✅ [MESSAGE] Opened URL:', url);
+      } else {
+        console.warn('⚠️ [MESSAGE] Cannot open URL:', url);
+        Alert.alert('Cannot open link', `Unable to open: ${url}`);
+      }
+    } catch (error) {
+      console.error('❌ [MESSAGE] Error opening URL:', error);
+      Alert.alert('Error', 'Failed to open link');
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -37,13 +54,6 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
           isUser && styles.userMessageWrapper,
         ]}
       >
-        {/* Avatar for assistant */}
-        {!isUser && (
-          <View style={styles.avatarContainer}>
-            <Avatar type="assistant" size={28} />
-          </View>
-        )}
-
         {/* Message content */}
         <View
           style={[
@@ -99,6 +109,10 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
                   marginTop: 0, 
                   marginBottom: 8,
                 },
+                link: {
+                  color: brandBlue,
+                  textDecorationLine: 'underline',
+                },
                 code_inline: {
                   backgroundColor: background,
                   borderRadius: 4,
@@ -118,6 +132,7 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
                   marginVertical: 8,
                 },
               }}
+              onLinkPress={handleLinkPress}
             >
               {displayContent}
             </Markdown>
@@ -144,10 +159,6 @@ const styles = StyleSheet.create({
     maxWidth: '85%',
     marginLeft: 'auto',
   },
-  avatarContainer: {
-    width: 28,
-    height: 28,
-  },
   contentContainer: {
     flex: 1,
     gap: 12,
@@ -156,7 +167,7 @@ const styles = StyleSheet.create({
   userBubble: {
     borderRadius: 16,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   userText: {
     fontSize: 16,

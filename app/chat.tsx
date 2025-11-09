@@ -13,12 +13,15 @@ import {
   Platform,
   TouchableOpacity,
   Text,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useChat } from '@/hooks/useChat';
 import { useTheme } from '@/providers/ThemeProvider';
+import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { Message } from '@/components/chat/Message';
 import { ThinkingMessage } from '@/components/chat/ThinkingMessage';
 import { MessageActions } from '@/components/chat/MessageActions';
@@ -26,9 +29,9 @@ import { MultimodalInput } from '@/components/chat/MultimodalInput';
 import { Greeting } from '@/components/chat/Greeting';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { PryvLogo } from '@/components/PryvLogo';
+import { ThemedButton } from '@/components/ThemedButton';
 import { ChatDrawer } from '@/components/ChatDrawer';
 import { SettingsIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
-import { useChatHistory } from '@/hooks/useChatHistory';
 import type { ModelId } from '@/constants/models';
 import type { Attachment } from '@/utils/attachments';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
@@ -41,16 +44,20 @@ export default function ChatScreen() {
   const [input, setInput] = useState('');
   const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-5');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [showLimitModal, setShowLimitModal] = useState(false);
 
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const border = useThemeColor({}, 'border');
+  const card = useThemeColor({}, 'card');
+  const subtleText = useThemeColor({}, 'textSecondary');
 
-  const { messages, status, dataStream, chatId, askAi, stop, loadChat, startNewChat } = useChat({
+  const { messages, status, dataStream, chatId, askAi, stop, loadChat, startNewChat, limitInfo, clearLimitInfo } = useChat({
     userId: userHash || undefined,
   });
 
-  const { fetchChat } = useChatHistory(userHash || undefined);
+  // Use global chat history context for fetching individual chats
+  const { fetchChat } = useChatHistoryContext();
 
   // Log chat status changes
   useEffect(() => {
@@ -67,8 +74,18 @@ export default function ChatScreen() {
 
   // Log dataStream changes
   useEffect(() => {
-    console.log('📊 [CHAT SCREEN] DataStream updated:', dataStream);
+    console.log('📊 [CHAT SCREEN] DataStream updated:', dataStream ? `Content length: ${dataStream.content.length}` : 'null');
+    if (dataStream) {
+      console.log('💫 [CHAT SCREEN] First data received - ThinkingMessage should hide now');
+    }
   }, [dataStream]);
+
+  useEffect(() => {
+    if (limitInfo?.limitReached) {
+      console.log('🚫 [CHAT SCREEN] Usage limit reached, showing upgrade modal');
+      setShowLimitModal(true);
+    }
+  }, [limitInfo]);
 
   // Redirect to login if not authenticated
   useEffect(() => {
@@ -95,6 +112,19 @@ export default function ChatScreen() {
       return;
     }
 
+    if (limitInfo?.limitReached) {
+      console.warn('🚫 [CHAT SCREEN] Usage limit reached - blocking submission');
+      setShowLimitModal(true);
+      return;
+    }
+
+    // CRITICAL: Don't allow sending prompts until you have a valid userId
+    if (!userHash || userHash.length < 10) {
+      console.error('❌ [CHAT SCREEN] Cannot send prompt: userId not ready', userHash);
+      console.error('❌ [CHAT SCREEN] userId length:', userHash?.length || 0);
+      return;
+    }
+
     const prompt = input;
     setInput('');
 
@@ -103,8 +133,27 @@ export default function ChatScreen() {
       model: selectedModel,
       attachments: attachments.length,
       webSearch,
-      userId: account?.address,
+      userHash: userHash,
     });
+
+    // Log web search details
+    if (webSearch) {
+      console.log('🌐 [CHAT SCREEN] Web search ENABLED for this query');
+    }
+
+    // Log attachment details
+    if (attachments.length > 0) {
+      console.log('📎 [CHAT SCREEN] Sending attachments:', attachments.length);
+      attachments.forEach((attachment, index) => {
+        console.log(`  📎 Attachment ${index + 1}:`, {
+          name: attachment.name,
+          type: attachment.type,
+          mimeType: attachment.mimeType,
+          dataUrlLength: attachment.dataUrl?.length || 0,
+          dataUrlPreview: attachment.dataUrl?.substring(0, 100) + '...',
+        });
+      });
+    }
 
     try {
       await askAi(prompt, {
@@ -144,6 +193,21 @@ export default function ChatScreen() {
     console.log('✨ [CHAT SCREEN] Creating new chat');
     startNewChat();
   };
+
+  const handleCloseLimitModal = () => {
+    setShowLimitModal(false);
+  };
+
+  const handleUpgrade = () => {
+    setShowLimitModal(false);
+    clearLimitInfo();
+    router.push('/manage');
+  };
+
+  const daysUntilReset =
+    typeof limitInfo?.daysUntilReset === 'number'
+      ? Math.ceil(limitInfo.daysUntilReset)
+      : null;
 
   // Edge swipe gesture to open drawer
   const edgeSwipeGesture = Gesture.Pan()
@@ -222,8 +286,10 @@ export default function ChatScreen() {
             </View>
           ))}
 
-          {status === 'submitted' && <ThinkingMessage />}
+          {/* Show loading animation when submitted OR when streaming but no data yet */}
+          {(status === 'submitted' || (status === 'streaming' && !dataStream)) && <ThinkingMessage />}
           
+          {/* Show streaming message once we have data */}
           {status === 'streaming' && dataStream && (
             <Message dataStream={dataStream} isLoading />
           )}
@@ -237,6 +303,7 @@ export default function ChatScreen() {
               onSubmit={handleSubmit}
               onStop={stop}
               status={status}
+              disabled={!isAuthenticated || !userHash || userHash.length < 10}
             />
           </View>
         </KeyboardAvoidingView>
@@ -250,6 +317,40 @@ export default function ChatScreen() {
           userId={userHash || undefined}
           currentChatId={chatId}
         />
+
+        {/* Usage Limit Modal */}
+        <Modal
+          visible={showLimitModal}
+          transparent
+          animationType="fade"
+          onRequestClose={handleCloseLimitModal}
+        >
+          <Pressable style={styles.modalOverlay} onPress={handleCloseLimitModal}>
+            <Pressable
+              style={[
+                styles.limitModalContent,
+                { backgroundColor: card, borderColor: border },
+              ]}
+              onPress={(event) => event.stopPropagation()}
+            >
+              <Text style={[styles.limitModalTitle, { color: text }]}>
+                Usage Limit Reached
+              </Text>
+              <Text style={[styles.limitModalSubtitle, { color: subtleText }]}>
+                You’ve used all available requests on your current plan. Upgrade to continue the conversation.
+              </Text>
+              {daysUntilReset !== null && (
+                <Text style={[styles.limitModalInfo, { color: subtleText }]}>
+                  Resets in about {daysUntilReset} day{daysUntilReset === 1 ? '' : 's'}.
+                </Text>
+              )}
+              <View style={styles.limitModalActions}>
+                <ThemedButton title="Later" variant="secondary" onPress={handleCloseLimitModal} />
+                <ThemedButton title="Upgrade" onPress={handleUpgrade} />
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
       </SafeAreaView>
     </GestureDetector>
   );
@@ -310,5 +411,34 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: Platform.OS === 'ios' ? 8 : 16,
   },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  limitModalContent: {
+    width: '100%',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    gap: 16,
+  },
+  limitModalTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  limitModalSubtitle: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  limitModalInfo: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  limitModalActions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
 });
-

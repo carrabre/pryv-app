@@ -61,6 +61,27 @@ export function MultimodalInput({
       hapticLight();
       const files = await pickFiles();
       if (files.length > 0) {
+        console.log('📎 [INPUT] Files picked:', files.length);
+        files.forEach((file, index) => {
+          console.log(`📎 [INPUT] File ${index + 1}:`, {
+            name: file.name,
+            type: file.type,
+            mimeType: file.mimeType,
+            size: file.size,
+            dataUrlLength: file.dataUrl?.length || 0,
+          });
+          
+          // For images, log additional details
+          if (file.type === 'image') {
+            console.log(`🖼️ [INPUT] Image ${index + 1} details:`, {
+              name: file.name,
+              mimeType: file.mimeType,
+              dataUrlHeader: file.dataUrl?.split(',')[0],
+              base64DataLength: file.dataUrl?.split(',')[1]?.length || 0,
+            });
+          }
+        });
+        
         setAttachments((prev) => [...prev, ...files]);
         hapticSuccess();
         Toast.show({
@@ -69,7 +90,7 @@ export function MultimodalInput({
         });
       }
     } catch (error) {
-      console.error('Error picking files:', error);
+      console.error('❌ [INPUT] Error picking files:', error);
       Toast.show({
         type: 'error',
         text1: 'Failed to pick files',
@@ -85,6 +106,25 @@ export function MultimodalInput({
 
   const handleSubmit = () => {
     if (!canSend || isStreaming) return;
+    
+    console.log('📤 [INPUT] Submitting message with:', {
+      hasText: value.trim().length > 0,
+      textLength: value.trim().length,
+      attachmentCount: attachments.length,
+      webSearchEnabled: webSearch,
+    });
+    
+    if (webSearch) {
+      console.log('🌐 [INPUT] Web search toggle is ON - backend will search the web');
+    }
+    
+    if (attachments.length > 0) {
+      console.log('📎 [INPUT] Submitting with attachments:');
+      attachments.forEach((attachment, index) => {
+        console.log(`  📎 ${index + 1}. ${attachment.name} (${attachment.type})`);
+      });
+    }
+    
     hapticLight();
     onSubmit(attachments, webSearch);
     setAttachments([]);

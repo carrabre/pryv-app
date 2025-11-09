@@ -5,8 +5,9 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/pryv-logo-blue-hd.png",
-    "scheme": "com.pryv.xyz",
+    "scheme": "pryvapp",
     "userInterfaceStyle": "automatic",
+    "description": "AI-powered chat application with Stripe subscription support. Deep links: pryvapp://payment/success, pryvapp://payment/cancel for payment redirects.",
     "splash": {
       "image": "./assets/images/pryv-logo-blue-hd.png",
       "resizeMode": "contain",

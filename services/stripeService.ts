@@ -1,0 +1,299 @@
+/**
+ * Stripe Service
+ * Handles Stripe checkout sessions, subscription status, and customer portal
+ * Uses wallet signature authentication for mobile apps
+ */
+
+import * as WebBrowser from 'expo-web-browser';
+
+const API_BASE_URL = process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '';
+const DEEP_LINK_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
+
+export interface CreateCheckoutParams {
+  walletAddress: string;
+  signMessage: (message: string) => Promise<string>;
+  priceId?: string;
+  tier?: 'basic' | 'pro';
+}
+
+export interface CheckoutResponse {
+  sessionId: string;
+  url: string;
+}
+
+export interface SubscriptionStatus {
+  hasSubscription: boolean;
+  status?: 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete';
+  periodEnd?: number;
+  tier?: 'free' | 'basic' | 'pro';
+  priceId?: string;
+  isActive?: boolean;
+  usdLeftInPeriod?: number;
+  usdSpentInPeriod?: number;
+  maxUsdSpent?: number;
+}
+
+/**
+ * Signs an authentication message for API requests
+ * Returns signature and timestamp for auth headers
+ * 
+ * Message format: `pryv-auth:${walletAddress}:${timestamp}`
+ * This matches the EIP-191 authentication used elsewhere in the app
+ */
+async function signAuthMessage(
+  walletAddress: string,
+  signMessageFn: (message: string) => Promise<string>
+): Promise<{ signature: string; timestamp: number }> {
+  const timestamp = Date.now();
+  const message = `pryv-auth:${walletAddress.toLowerCase()}:${timestamp}`;
+  
+  console.log('🔐 [STRIPE] Signing auth message:', message);
+  
+  const signature = await signMessageFn(message);
+  
+  console.log('✅ [STRIPE] Message signed successfully');
+  
+  return { signature, timestamp };
+}
+
+/**
+ * Creates a Stripe checkout session for the user
+ * 
+ * @param params.walletAddress - User's wallet address
+ * @param params.signMessage - Function to sign messages with wallet
+ * @param params.priceId - Optional Stripe price ID
+ * @param params.tier - Optional tier ('basic' or 'pro')
+ * @returns Session ID and checkout URL
+ */
+export async function createCheckoutSession(
+  params: CreateCheckoutParams
+): Promise<CheckoutResponse> {
+  const { walletAddress, signMessage, priceId, tier } = params;
+  
+  console.log('💳 [STRIPE] Creating checkout session:', { 
+    walletAddress, 
+    priceId, 
+    tier 
+  });
+  
+  // Sign authentication message
+  const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
+  
+  // Prepare request body
+  const body: any = {
+    walletAddress: walletAddress.toLowerCase(),
+    // Add deep link redirects for mobile payment flow
+    successRedirect: `${DEEP_LINK_SCHEME}://payment/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancelRedirect: `${DEEP_LINK_SCHEME}://payment/cancel`,
+  };
+  
+  if (priceId) {
+    body.priceId = priceId;
+  }
+  
+  if (tier) {
+    body.tier = tier;
+  }
+  
+  // Make API request
+  const url = `${API_BASE_URL}/api/mobile/subscribe-simple`;
+  console.log('🌐 [STRIPE] POST', url);
+  
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-wallet-address': walletAddress.toLowerCase(),
+      'x-auth-sig': signature,
+      'x-auth-ts': timestamp.toString(),
+    },
+    body: JSON.stringify(body),
+  });
+  
+  console.log('📡 [STRIPE] Response status:', response.status);
+  
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+    console.error('❌ [STRIPE] Checkout session creation failed:', errorData);
+    throw new Error(errorData.error || `HTTP ${response.status}: Failed to create checkout session`);
+  }
+  
+  const data = await response.json();
+  
+  if (!data.sessionId || !data.url) {
+    console.error('❌ [STRIPE] Invalid response:', data);
+    throw new Error('Invalid response from server: missing sessionId or url');
+  }
+  
+  console.log('✅ [STRIPE] Checkout session created:', data.sessionId);
+  
+  return data;
+}
+
+/**
+ * Opens the Stripe checkout page in browser
+ * Returns to app via deep link on completion
+ * 
+ * @param params - Same params as createCheckoutSession
+ * @returns 'success', 'cancelled', or 'error'
+ */
+export async function openStripeCheckout(
+  params: CreateCheckoutParams
+): Promise<'success' | 'cancelled' | 'error'> {
+  try {
+    console.log('🚀 [STRIPE] Opening checkout flow');
+    
+    // Create checkout session
+    const { url } = await createCheckoutSession(params);
+    
+    if (!url) {
+      throw new Error('No checkout URL returned');
+    }
+    
+    console.log('🌐 [STRIPE] Opening browser:', url);
+    
+    // Open in-app browser
+    const result = await WebBrowser.openBrowserAsync(url, {
+      // iOS options
+      controlsColor: '#000000',
+      dismissButtonStyle: 'close',
+      readerMode: false,
+      
+      // Android options
+      showTitle: true,
+      enableBarCollapsing: false,
+      
+      // Common options
+      toolbarColor: '#ffffff',
+      enableDefaultShareMenuItem: false,
+    });
+    
+    console.log('📱 [STRIPE] Browser result:', result.type);
+    
+    // Browser was closed
+    if (result.type === 'cancel') {
+      console.log('⚠️ [STRIPE] User cancelled checkout');
+      return 'cancelled';
+    }
+    
+    // Browser was dismissed (user might have completed or cancelled)
+    if (result.type === 'dismiss') {
+      console.log('✅ [STRIPE] Browser dismissed (likely completed)');
+      return 'success';
+    }
+    
+    return 'success';
+  } catch (error: any) {
+    console.error('❌ [STRIPE] Error opening checkout:', error);
+    return 'error';
+  }
+}
+
+/**
+ * Gets the current subscription status for a wallet
+ * 
+ * @param walletAddress - User's wallet address
+ * @param signMessage - Function to sign messages with wallet
+ * @returns Subscription status or null if none found
+ */
+export async function getSubscriptionStatus(
+  walletAddress: string,
+  signMessage: (message: string) => Promise<string>
+): Promise<SubscriptionStatus | null> {
+  try {
+    console.log('📊 [STRIPE] Fetching subscription status for:', walletAddress);
+    
+    const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
+    
+    const url = `${API_BASE_URL}/api/mobile/subscription-status?walletAddress=${walletAddress}`;
+    console.log('🌐 [STRIPE] GET', url);
+    
+    const response = await fetch(url, {
+      headers: {
+        'x-wallet-address': walletAddress.toLowerCase(),
+        'x-auth-sig': signature,
+        'x-auth-ts': timestamp.toString(),
+      },
+    });
+    
+    console.log('📡 [STRIPE] Subscription status response:', response.status);
+    
+    if (!response.ok) {
+      console.warn('⚠️ [STRIPE] Subscription status check failed:', response.status);
+      return null;
+    }
+    
+    const data = await response.json();
+    console.log('✅ [STRIPE] Subscription status:', data);
+    
+    return data;
+  } catch (error) {
+    console.error('❌ [STRIPE] Error getting subscription status:', error);
+    return null;
+  }
+}
+
+/**
+ * Opens the Stripe Customer Portal for subscription management
+ * User can update payment method, cancel subscription, etc.
+ * 
+ * @param walletAddress - User's wallet address
+ * @param signMessage - Function to sign messages with wallet
+ * @param userId - User's hash identifier (64-character hex hash)
+ */
+export async function openCustomerPortal(
+  walletAddress: string,
+  signMessage: (message: string) => Promise<string>,
+  userId: string
+): Promise<void> {
+  try {
+    console.log('🔧 [STRIPE] Opening customer portal for user:', userId);
+    
+    const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
+    
+    const url = `${API_BASE_URL}/stripe/create-portal-session`;
+    console.log('🌐 [STRIPE] POST', url);
+    
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-wallet-address': walletAddress.toLowerCase(),
+        'x-auth-sig': signature,
+        'x-auth-ts': timestamp.toString(),
+      },
+      body: JSON.stringify({
+        userId: userId,
+        returnUrl: `${DEEP_LINK_SCHEME}://manage`,
+      }),
+    });
+    
+    console.log('📡 [STRIPE] Portal response:', response.status);
+    
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+      console.error('❌ [STRIPE] Portal creation failed:', errorData);
+      throw new Error(errorData.error || 'Failed to create portal session');
+    }
+    
+    const { url: portalUrl } = await response.json();
+    
+    if (!portalUrl) {
+      throw new Error('No portal URL returned');
+    }
+    
+    console.log('🌐 [STRIPE] Opening portal:', portalUrl);
+    
+    await WebBrowser.openBrowserAsync(portalUrl, {
+      controlsColor: '#000000',
+      dismissButtonStyle: 'close',
+      toolbarColor: '#ffffff',
+    });
+    
+    console.log('✅ [STRIPE] Customer portal opened');
+  } catch (error: any) {
+    console.error('❌ [STRIPE] Error opening customer portal:', error);
+    throw error;
+  }
+}
+
