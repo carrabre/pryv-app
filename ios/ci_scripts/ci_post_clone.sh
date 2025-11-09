@@ -28,7 +28,7 @@ echo "✅ npm version: $(npm --version)"
 
 # Install npm dependencies
 echo "📦 Installing npm dependencies..."
-npm ci
+npm ci --legacy-peer-deps
 
 echo "✅ npm dependencies installed"
 
