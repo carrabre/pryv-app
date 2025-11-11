@@ -21,10 +21,7 @@ export function MessageActions({ message }: MessageActionsProps) {
   const mutedForeground = useThemeColor({}, 'mutedForeground');
   const brandBlue = useThemeColor({}, 'brandBlue');
 
-  // Only show actions for assistant messages
-  if (message.role !== 'assistant') {
-    return null;
-  }
+  const isUser = message.role === 'user';
 
   const handleCopy = async () => {
     await Clipboard.setStringAsync(message.content);
@@ -41,6 +38,25 @@ export function MessageActions({ message }: MessageActionsProps) {
     }
   };
 
+  // For user messages, only show copy button
+  if (isUser) {
+    return (
+      <View style={[styles.container, styles.userActionsContainer]}>
+        <TouchableOpacity
+          onPress={handleCopy}
+          style={styles.button}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <CopyIcon
+            size={16}
+            color={copied ? brandBlue : mutedForeground}
+          />
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // For assistant messages, show all actions
   return (
     <View style={styles.container}>
       <TouchableOpacity
@@ -85,6 +101,11 @@ const styles = StyleSheet.create({
     gap: 8,
     marginLeft: 40,
     marginTop: 4,
+  },
+  userActionsContainer: {
+    marginLeft: 0,
+    marginRight: 12,
+    justifyContent: 'flex-end',
   },
   button: {
     padding: 4,

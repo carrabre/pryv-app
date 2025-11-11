@@ -5,7 +5,6 @@
 
 import React from 'react';
 import { View, Text, StyleSheet, Image, Linking, Alert } from 'react-native';
-import Markdown from 'react-native-markdown-display';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import type { ChatMessage, StreamData } from '@/hooks/useChat';
 
@@ -13,6 +12,58 @@ export interface MessageProps {
   message?: ChatMessage;
   dataStream?: StreamData | null;
   isLoading?: boolean;
+}
+
+// URL regex pattern that matches http(s) URLs including Twitter/X links
+const URL_REGEX = /(https?:\/\/[^\s]+)/g;
+
+interface TextPart {
+  text: string;
+  isUrl: boolean;
+}
+
+function parseTextWithUrls(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let lastIndex = 0;
+  let match;
+
+  const regex = new RegExp(URL_REGEX);
+  
+  while ((match = regex.exec(text)) !== null) {
+    // Add text before the URL
+    if (match.index > lastIndex) {
+      parts.push({
+        text: text.substring(lastIndex, match.index),
+        isUrl: false,
+      });
+    }
+    
+    // Add the URL
+    parts.push({
+      text: match[0],
+      isUrl: true,
+    });
+    
+    lastIndex = regex.lastIndex;
+  }
+  
+  // Add remaining text after last URL
+  if (lastIndex < text.length) {
+    parts.push({
+      text: text.substring(lastIndex),
+      isUrl: false,
+    });
+  }
+  
+  // If no URLs found, return the whole text as one part
+  if (parts.length === 0) {
+    parts.push({
+      text: text,
+      isUrl: false,
+    });
+  }
+  
+  return parts;
 }
 
 export function Message({ message, dataStream, isLoading = false }: MessageProps) {
@@ -23,7 +74,6 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
   const text = useThemeColor({}, 'text');
   const primary = useThemeColor({}, 'primary');
   const primaryForeground = useThemeColor({}, 'primaryForeground');
-  const background = useThemeColor({}, 'background');
   const brandBlue = useThemeColor({}, 'brandBlue');
 
   const isUser = messageRole === 'user';
@@ -44,6 +94,37 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
       console.error('❌ [MESSAGE] Error opening URL:', error);
       Alert.alert('Error', 'Failed to open link');
     }
+  };
+
+  const renderTextWithLinks = (content: string, isUserMessage: boolean = false) => {
+    const parts = parseTextWithUrls(content);
+    
+    const baseTextStyle = isUserMessage 
+      ? [styles.userText, { color: primaryForeground }]
+      : [styles.assistantText, { color: text }];
+    
+    const linkStyle = isUserMessage
+      ? styles.linkText
+      : [styles.linkText, { color: brandBlue }];
+    
+    return (
+      <Text style={baseTextStyle}>
+        {parts.map((part, index) => {
+          if (part.isUrl) {
+            return (
+              <Text
+                key={index}
+                style={linkStyle}
+                onPress={() => handleLinkPress(part.text)}
+              >
+                {part.text}
+              </Text>
+            );
+          }
+          return <Text key={index}>{part.text}</Text>;
+        })}
+      </Text>
+    );
   };
 
   return (
@@ -89,53 +170,9 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
 
           {/* Text content */}
           {isUser ? (
-            <Text
-              style={[
-                styles.userText,
-                { color: primaryForeground },
-              ]}
-            >
-              {displayContent}
-            </Text>
+            renderTextWithLinks(displayContent, true)
           ) : (
-            <Markdown
-              style={{
-                body: { 
-                  color: text, 
-                  fontSize: 16, 
-                  lineHeight: 24,
-                },
-                paragraph: { 
-                  marginTop: 0, 
-                  marginBottom: 8,
-                },
-                link: {
-                  color: brandBlue,
-                  textDecorationLine: 'underline',
-                },
-                code_inline: {
-                  backgroundColor: background,
-                  borderRadius: 4,
-                  paddingHorizontal: 4,
-                  paddingVertical: 2,
-                },
-                code_block: {
-                  backgroundColor: background,
-                  borderRadius: 8,
-                  padding: 12,
-                  marginVertical: 8,
-                },
-                fence: {
-                  backgroundColor: background,
-                  borderRadius: 8,
-                  padding: 12,
-                  marginVertical: 8,
-                },
-              }}
-              onLinkPress={handleLinkPress}
-            >
-              {displayContent}
-            </Markdown>
+            renderTextWithLinks(displayContent, false)
           )}
         </View>
       </View>
@@ -172,6 +209,14 @@ const styles = StyleSheet.create({
   userText: {
     fontSize: 16,
     lineHeight: 24,
+  },
+  assistantText: {
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  linkText: {
+    textDecorationLine: 'underline',
+    opacity: 0.9,
   },
   attachmentsContainer: {
     flexDirection: 'row',

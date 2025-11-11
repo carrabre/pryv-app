@@ -4,14 +4,14 @@
     "slug": "pryv-chat",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/pryv-logo-blue-hd.png",
+    "icon": "./assets/images/appLogo.png",
     "scheme": "pryvapp",
     "userInterfaceStyle": "automatic",
     "description": "AI-powered chat application with Stripe subscription support. Deep links: pryvapp://payment/success, pryvapp://payment/cancel for payment redirects.",
     "splash": {
-      "image": "./assets/images/pryv-logo-blue-hd.png",
+      "image": "./assets/images/loadingScreen.png",
       "resizeMode": "contain",
-      "backgroundColor": "#f8fafc"
+      "backgroundColor": "#87CEEB"
     },
     "ios": {
       "supportsTablet": true,
@@ -23,7 +23,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/pryv-logo-blue-hd.png",
+        "foregroundImage": "./assets/images/appLogo.png",
         "backgroundColor": "#ffffff"
       },
       "package": "com.pryv.xyz",
