@@ -15,7 +15,8 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.pryv.xyz"
+      "bundleIdentifier": "com.pryv.xyz",
+      "icon": "./assets/images/appLogo.png"
     },
     "android": {
       "adaptiveIcon": {
