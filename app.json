@@ -15,29 +15,14 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.pryv.xyz",
-      "associatedDomains": [
-        "webcredentials:thirdweb.com",
-        "applinks:thirdweb.com"
-      ]
+      "bundleIdentifier": "com.pryv.xyz"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/appLogo.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.pryv.xyz",
-      "intentFilters": [
-        {
-          "autoVerify": true,
-          "action": "VIEW",
-          "data": {
-            "scheme": "https",
-            "host": "thirdweb.com"
-          },
-          "category": ["BROWSABLE", "DEFAULT"]
-        }
-      ]
+      "package": "com.pryv.xyz"
     },
     "web": {
       "bundler": "metro",
@@ -78,6 +63,6 @@
         "projectId": "d1d7acaf-b44a-4425-af35-620596448499"
       }
     },
-    "owner": "thirdweb"
+    "owner": "imbue"
   }
 }
