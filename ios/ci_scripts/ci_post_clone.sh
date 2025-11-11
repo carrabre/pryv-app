@@ -2,7 +2,7 @@
 
 # Xcode Cloud Post-Clone Script
 # This script runs after Xcode Cloud clones the repository
-# It installs Node.js and npm dependencies, then CocoaPods
+# It installs npm dependencies and CocoaPods
 
 set -e
 
@@ -18,11 +18,8 @@ fi
 
 echo "📍 Repository root: $(pwd)"
 
-# Install Node.js using Homebrew (available on Xcode Cloud)
-echo "📦 Installing Node.js..."
-brew install node
-
-# Verify Node installation
+# Verify Node.js is available (pre-installed on Xcode Cloud)
+echo "📦 Using pre-installed Node.js..."
 echo "✅ Node version: $(node --version)"
 echo "✅ npm version: $(npm --version)"
 
