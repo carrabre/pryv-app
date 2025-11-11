@@ -287,10 +287,10 @@ export default function ChatScreen() {
           ))}
 
           {/* Show loading animation when submitted OR when streaming but no data yet */}
-          {(status === 'submitted' || (status === 'streaming' && !dataStream)) && <ThinkingMessage />}
+          {(status === 'submitted' || (status === 'streaming' && (!dataStream || !dataStream.content))) && <ThinkingMessage />}
           
           {/* Show streaming message once we have data */}
-          {status === 'streaming' && dataStream && (
+          {status === 'streaming' && dataStream && dataStream.content && (
             <Message dataStream={dataStream} isLoading />
           )}
         </ScrollView>

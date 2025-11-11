@@ -38,19 +38,19 @@ export async function* streamNdjson(
   // Inactivity timeout - only applies AFTER data starts flowing
   // This allows unlimited time for backend processing (web search, etc.)
   // but detects streams that start then stall
-  // Increased to 90s to handle web searches that can take 30-60s
-  const INACTIVITY_TIMEOUT = 90000;
+  // Increased to 180s to handle web searches that can take 60-120s
+  const INACTIVITY_TIMEOUT = 180000;
   
   const startInactivityTimer = () => {
     if (timeoutCheckInterval) return; // Already started
     
-    console.log('⏱️ [NDJSON] Starting inactivity timer (90s)');
+    console.log('⏱️ [NDJSON] Starting inactivity timer (180s)');
     timeoutCheckInterval = setInterval(() => {
       if (streamEnded) return;
       
       const timeSinceLastData = Date.now() - lastDataTime;
       if (timeSinceLastData >= INACTIVITY_TIMEOUT) {
-        console.log('⏱️ [NDJSON] Inactivity timeout - ending stream after', timeSinceLastData, 'ms (90s limit)');
+        console.log('⏱️ [NDJSON] Inactivity timeout - ending stream after', timeSinceLastData, 'ms (180s limit)');
         streamEnded = true;
         if (timeoutCheckInterval) {
           clearInterval(timeoutCheckInterval);
