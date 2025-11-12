@@ -10,11 +10,21 @@ set -x  # Print commands for debugging
 echo "Starting Xcode Cloud post-clone setup..."
 
 # Navigate to repository root
-cd "$CI_WORKSPACE"
+# Xcode Cloud runs this script from ios/ci_scripts directory
+cd ../..
+echo "Current directory: $(pwd)"
 
-# Use pre-installed Node.js on Xcode Cloud
-# Xcode Cloud has Node.js pre-installed, so we use it directly
-export PATH="/usr/local/bin:$PATH"
+# Install Node.js using n version manager
+# This is faster and more reliable than Homebrew on Xcode Cloud
+echo "Installing Node.js..."
+curl -L https://git.io/n-install | bash -s -- -y
+
+# Add n to PATH
+export N_PREFIX="$HOME/n"
+export PATH="$N_PREFIX/bin:$PATH"
+
+# Install Node.js LTS version
+n lts
 
 # Verify Node.js and npm are available
 echo "Node version:"
