@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/Button';
 import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon, RefreshIcon } from '@/components/icons';
 import { calculateUsagePercentage } from '@/utils/api';
 import { LottieLoading } from '@/components/LottieLoading';
+import { OnchainAssetsCard } from '@/components/OnchainAssetsCard';
 
 export default function ManageScreen() {
   const router = useRouter();
@@ -178,6 +179,11 @@ export default function ManageScreen() {
               </View>
             )}
           </View>
+        </View>
+
+        {/* On-chain Assets */}
+        <View style={styles.section}>
+          <OnchainAssetsCard />
         </View>
 
         {/* Subscription Section */}
@@ -470,4 +476,3 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
 });
-
