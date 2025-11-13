@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ConnectEmbed } from 'thirdweb/react';
-import { client } from '@/constants/thirdweb';
+import { client } from '@/lib/thirdweb';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useTheme } from '@/providers/ThemeProvider';
@@ -137,4 +137,3 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
 });
-

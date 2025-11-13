@@ -1,3 +1,5 @@
+import "react-native-get-random-values";
+import "react-native-url-polyfill/auto";
 import {
 	DarkTheme,
 	DefaultTheme,
@@ -23,6 +25,13 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
+
+const thirdwebClientId = process.env.EXPO_PUBLIC_THIRDWEB_CLIENT_ID;
+if (!thirdwebClientId) {
+	throw new Error(
+		"Missing EXPO_PUBLIC_THIRDWEB_CLIENT_ID - please add it to your .env file",
+	);
+}
 
 function RootLayoutNav() {
 	const router = useRouter();
