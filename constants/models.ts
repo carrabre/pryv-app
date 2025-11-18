@@ -5,6 +5,7 @@
 
 export type ModelId =
   | 'gpt-5'
+  | 'gpt-5.1'
   | 'gemini-2.5-pro'
   | 'gemini-2.5-flash'
   | 'claude-sonnet-4-5'
@@ -32,6 +33,15 @@ export const Models: Record<ModelId, Model> = {
     supportsPdf: true,
     supportsWebSearch: true,
     description: 'Most capable GPT model',
+  },
+  'gpt-5.1': {
+    id: 'gpt-5.1',
+    name: 'GPT 5.1',
+    provider: 'openai',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    description: 'Latest GPT model with improved reasoning',
   },
   'gemini-2.5-pro': {
     id: 'gemini-2.5-pro',
@@ -92,8 +102,12 @@ export const Models: Record<ModelId, Model> = {
 export const chatModels: Model[] = Object.values(Models);
 
 export function getModel(id: ModelId): Model {
-  return Models[id] || Models['gpt-5'];
+  return Models[id] || Models['gpt-5.1'];
 }
+
+export const DEFAULT_VISION_MODEL: ModelId = 'gpt-5.1';
+export const DEFAULT_PDF_MODEL: ModelId = 'claude-sonnet-4-5';
+export const DEFAULT_WEB_SEARCH_MODEL: ModelId = 'gpt-5.1';
 
 /**
  * Check if a model supports vision (image input)
@@ -126,7 +140,5 @@ export function ensureVisionModel(id: ModelId): ModelId {
   if (isVisionModel(id)) {
     return id;
   }
-  // Default fallback to GPT-5 for vision
-  return 'gpt-5';
+  return DEFAULT_VISION_MODEL;
 }
-

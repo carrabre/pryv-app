@@ -14,6 +14,7 @@ import {
   Alert,
   Modal,
   Pressable,
+  Linking,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useThemeColor } from '@/hooks/useThemeColor';
@@ -25,7 +26,7 @@ import { Button } from '@/components/ui/Button';
 import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon, RefreshIcon } from '@/components/icons';
 import { calculateUsagePercentage } from '@/utils/api';
 import { LottieLoading } from '@/components/LottieLoading';
-import { OnchainAssetsCard } from '@/components/OnchainAssetsCard';
+import { RewardsCard } from '@/components/RewardsCard';
 
 export default function ManageScreen() {
   const router = useRouter();
@@ -148,6 +149,24 @@ export default function ManageScreen() {
     }
   };
 
+  const handleOpenExplorer = async () => {
+    const baseUrl = 'https://explorer.appchain.xyz';
+    const address = account?.address;
+    const url = address ? `${baseUrl}/address/${address}` : baseUrl;
+
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (!supported) {
+        Alert.alert('Unavailable', 'Unable to open the block explorer.');
+        return;
+      }
+      await Linking.openURL(url);
+    } catch (error) {
+      console.error('❌ [MANAGE] Error opening block explorer:', error);
+      Alert.alert('Error', 'Failed to open the block explorer');
+    }
+  };
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
       {/* Header */}
@@ -160,32 +179,6 @@ export default function ManageScreen() {
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Account Section */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: text }]}>Account</Text>
-          
-          <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
-            <View style={styles.cardRow}>
-              <Text style={[styles.cardLabel, { color: subtext }]}>Wallet Address</Text>
-              <Text style={[styles.cardValue, { color: text }]}>
-                {walletAddressDisplayString}
-              </Text>
-            </View>
-            
-            {user?.email && (
-              <View style={styles.cardRow}>
-                <Text style={[styles.cardLabel, { color: subtext }]}>Email</Text>
-                <Text style={[styles.cardValue, { color: text }]}>{user.email}</Text>
-              </View>
-            )}
-          </View>
-        </View>
-
-        {/* On-chain Assets */}
-        <View style={styles.section}>
-          <OnchainAssetsCard />
-        </View>
-
         {/* Subscription Section */}
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: text }]}>Subscription</Text>
@@ -275,6 +268,44 @@ export default function ManageScreen() {
               <ChevronDownIcon size={16} color={subtext} />
             </View>
           </TouchableOpacity>
+        </View>
+
+        {/* Rewards */}
+        <View style={styles.section}>
+          <RewardsCard />
+        </View>
+
+        {/* Account Section */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionTitle, { color: text }]}>Account</Text>
+          
+          <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
+            <View style={styles.cardRow}>
+              <Text style={[styles.cardLabel, { color: subtext }]}>Wallet Address</Text>
+              <Text style={[styles.cardValue, { color: text }]}>
+                {walletAddressDisplayString}
+              </Text>
+            </View>
+            
+            {user?.email && (
+              <View style={styles.cardRow}>
+                <Text style={[styles.cardLabel, { color: subtext }]}>Email</Text>
+                <Text style={[styles.cardValue, { color: text }]}>{user.email}</Text>
+              </View>
+            )}
+
+            <TouchableOpacity
+              style={[
+                styles.explorerButton,
+                { borderColor: brandBlue, backgroundColor: card },
+              ]}
+              onPress={handleOpenExplorer}
+            >
+              <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
+                View account on explorer
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Sign Out */}
@@ -474,5 +505,17 @@ const styles = StyleSheet.create({
   },
   themeOptionLabel: {
     fontSize: 16,
+  },
+  explorerButton: {
+    marginTop: 4,
+    paddingVertical: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  explorerButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

@@ -11,6 +11,7 @@ export interface ChatSummary {
   title: string;
   createdAt: number;
   updatedAt: number;
+  isPlaceholder?: boolean;
 }
 
 export interface ChatMessage {
@@ -33,6 +34,49 @@ export interface UseChatHistoryReturn {
   fetchChat: (userId: string, chatId: string) => Promise<ChatPayload | null>;
   refreshHistory: () => Promise<void>;
 }
+
+const toMilliseconds = (value: number): number => {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+
+  // Backends sometimes return seconds instead of milliseconds
+  return value >= 1e12 ? value : value * 1000;
+};
+
+const pickTimestampValue = (record: any, keys: string[]): unknown => {
+  for (const key of keys) {
+    if (record && key in record) {
+      const value = record[key];
+      if (value !== null && value !== undefined) {
+        return value;
+      }
+    }
+  }
+  return undefined;
+};
+
+const normalizeTimestamp = (value: unknown): number => {
+  if (typeof value === 'number') {
+    return toMilliseconds(value);
+  }
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return 0;
+    }
+
+    if (/^\d+$/.test(trimmed)) {
+      return toMilliseconds(Number(trimmed));
+    }
+
+    const parsed = Date.parse(trimmed);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+
+  return 0;
+};
 
 export function useChatHistory(userId?: string): UseChatHistoryReturn {
   const [chatHistory, setChatHistory] = useState<ChatSummary[]>([]);
@@ -71,7 +115,38 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
       if (data.length > 0) {
         console.log('📜 [CHAT HISTORY] First chat:', data[0]);
       }
-      setChatHistory(data as ChatSummary[]);
+
+      const historyArray = Array.isArray(data) ? data : [];
+
+      const normalizedHistory: ChatSummary[] = historyArray.map((chat: any) => {
+        const createdSource = pickTimestampValue(chat, ['createdAt', 'created_at', 'created']);
+        const updatedSource = pickTimestampValue(chat, [
+          'updatedAt',
+          'updated_at',
+          'updated',
+          'lastMessageAt',
+          'last_message_at',
+        ]);
+
+        const createdAt = normalizeTimestamp(createdSource);
+        const updatedAt = normalizeTimestamp(updatedSource ?? createdSource);
+
+        return {
+          id: String(chat.id),
+          title: typeof chat.title === 'string' ? chat.title : '',
+          createdAt,
+          updatedAt,
+        };
+      });
+
+      // Ensure newest chats appear at the top
+      const sortedHistory = [...normalizedHistory].sort((a, b) => {
+        const aTimestamp = a.updatedAt || a.createdAt || 0;
+        const bTimestamp = b.updatedAt || b.createdAt || 0;
+        return bTimestamp - aTimestamp;
+      });
+
+      setChatHistory(sortedHistory);
     } catch (err: any) {
       console.error('❌ [CHAT HISTORY] Error fetching chat history:', err);
       setError(err.message || 'Failed to load chat history');
@@ -132,4 +207,3 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
     refreshHistory,
   };
 }
-

@@ -3,7 +3,7 @@
  * Main chat interface with messages and input
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
   StyleSheet,
@@ -28,13 +28,16 @@ import { MessageActions } from '@/components/chat/MessageActions';
 import { MultimodalInput } from '@/components/chat/MultimodalInput';
 import { Greeting } from '@/components/chat/Greeting';
 import { ModelSelector } from '@/components/chat/ModelSelector';
+import { PiiSettingsModal } from '@/components/chat/PiiSettingsModal';
 import { PryvLogo } from '@/components/PryvLogo';
 import { ThemedButton } from '@/components/ThemedButton';
 import { ChatDrawer } from '@/components/ChatDrawer';
 import { SettingsIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
+import { supportsWebSearch, chatModels } from '@/constants/models';
 import type { Attachment } from '@/utils/attachments';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
+import { usePiiSettings } from '@/hooks/usePiiSettings';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -42,22 +45,42 @@ export default function ChatScreen() {
   const { account, isAuthenticated, userHash } = useAccount();
   const { colorScheme, setThemeMode } = useTheme();
   const [input, setInput] = useState('');
-  const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-5');
+  const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-5.1');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showLimitModal, setShowLimitModal] = useState(false);
+  const [showPiiModal, setShowPiiModal] = useState(false);
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+
+  const modelsWithoutWebSearch = useMemo(
+    () => chatModels.filter((model) => !model.supportsWebSearch).map((model) => model.id),
+    []
+  );
+  const selectedModelSupportsWebSearch = supportsWebSearch(selectedModel);
 
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const border = useThemeColor({}, 'border');
   const card = useThemeColor({}, 'card');
   const subtleText = useThemeColor({}, 'textSecondary');
+  const brandBlue = useThemeColor({}, 'brandBlue');
+  const destructive = useThemeColor({}, 'destructive');
 
   const { messages, status, dataStream, chatId, askAi, stop, loadChat, startNewChat, limitInfo, clearLimitInfo } = useChat({
     userId: userHash || undefined,
   });
 
+  const {
+    settings: piiSettings,
+    isLoading: piiSettingsLoading,
+    toggleSkipAll,
+    toggleEntity,
+  } = usePiiSettings();
+  const piiEnabled = !piiSettings.skipAll && piiSettings.entities.length > 0;
+
   // Use global chat history context for fetching individual chats
   const { fetchChat } = useChatHistoryContext();
+
+  const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
 
   // Log chat status changes
   useEffect(() => {
@@ -86,6 +109,12 @@ export default function ChatScreen() {
       setShowLimitModal(true);
     }
   }, [limitInfo]);
+
+  useEffect(() => {
+    if (!selectedModelSupportsWebSearch && webSearchEnabled) {
+      setWebSearchEnabled(false);
+    }
+  }, [selectedModelSupportsWebSearch, webSearchEnabled]);
 
   // Redirect to login if not authenticated
   useEffect(() => {
@@ -135,6 +164,10 @@ export default function ChatScreen() {
       webSearch,
       userHash: userHash,
     });
+    setPromptStatus({
+      type: 'info',
+      message: 'Sending… keep streaming until response arrives',
+    });
 
     // Log web search details
     if (webSearch) {
@@ -160,10 +193,19 @@ export default function ChatScreen() {
         modelId: selectedModel,
         attachments,
         webSearch,
+        piiSettings,
       });
       console.log('✅ [CHAT SCREEN] Message submitted successfully');
+      setPromptStatus({
+        type: 'success',
+        message: `Chat ${chatId} stored (status: ready)`,
+      });
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
+      setPromptStatus({
+        type: 'error',
+        message: `Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      });
     }
   };
 
@@ -172,9 +214,25 @@ export default function ChatScreen() {
     setThemeMode(colorScheme === 'dark' ? 'light' : 'dark');
   };
 
+  const handleToggleWebSearch = () => {
+    if (!selectedModelSupportsWebSearch) {
+      return;
+    }
+    setWebSearchEnabled((prev) => !prev);
+  };
+
+  const handleSelectModel = (modelId: ModelId) => {
+    const modelSupportsSearch = supportsWebSearch(modelId);
+    if (webSearchEnabled && !modelSupportsSearch) {
+      return;
+    }
+    setSelectedModel(modelId);
+  };
+
   const handleSelectChat = async (selectedChatId: string) => {
     console.log('🔄 [CHAT SCREEN] Loading chat:', selectedChatId);
     if (!userHash) return;
+    setPromptStatus(null);
 
     const chatData = await fetchChat(userHash, selectedChatId);
     if (chatData && chatData.messages) {
@@ -191,6 +249,7 @@ export default function ChatScreen() {
 
   const handleNewChat = () => {
     console.log('✨ [CHAT SCREEN] Creating new chat');
+    setPromptStatus(null);
     startNewChat();
   };
 
@@ -248,8 +307,9 @@ export default function ChatScreen() {
             <View style={styles.headerRight}>
               <ModelSelector
                 selectedModel={selectedModel}
-                onSelectModel={setSelectedModel}
+                onSelectModel={handleSelectModel}
                 disabled={status === 'streaming' || status === 'submitted'}
+                disabledModels={webSearchEnabled ? modelsWithoutWebSearch : undefined}
               />
               <TouchableOpacity
                 onPress={handleThemeToggle}
@@ -304,6 +364,14 @@ export default function ChatScreen() {
               onStop={stop}
               status={status}
               disabled={!isAuthenticated || !userHash || userHash.length < 10}
+              onPressPiiSettings={() => setShowPiiModal(true)}
+              piiEnabled={piiEnabled}
+              piiCount={piiSettings.entities.length}
+              piiDisabled={piiSettingsLoading}
+              piiLoading={piiSettingsLoading}
+              webSearchEnabled={webSearchEnabled}
+              onToggleWebSearch={handleToggleWebSearch}
+              webSearchDisabled={!selectedModelSupportsWebSearch}
             />
           </View>
         </KeyboardAvoidingView>
@@ -351,6 +419,14 @@ export default function ChatScreen() {
             </Pressable>
           </Pressable>
         </Modal>
+
+        <PiiSettingsModal
+          visible={showPiiModal}
+          onClose={() => setShowPiiModal(false)}
+          settings={piiSettings}
+          toggleSkipAll={toggleSkipAll}
+          toggleEntity={toggleEntity}
+        />
       </SafeAreaView>
     </GestureDetector>
   );
@@ -440,5 +516,10 @@ const styles = StyleSheet.create({
   limitModalActions: {
     flexDirection: 'row',
     gap: 12,
+  },
+  promptStatusText: {
+    marginTop: 8,
+    fontSize: 12,
+    textAlign: 'center',
   },
 });

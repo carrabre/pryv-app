@@ -19,8 +19,13 @@ export function ChatHistoryItem({ chat, onPress, isActive = false }: ChatHistory
   const textSecondary = useThemeColor({}, 'textSecondary');
   const border = useThemeColor({}, 'border');
   const activeBackground = useThemeColor({}, 'hover');
+  const brandBlue = useThemeColor({}, 'brandBlue');
 
   const formatDate = (timestamp: number) => {
+    if (chat.isPlaceholder) {
+      return 'Just now';
+    }
+
     // Handle invalid or missing timestamps
     if (!timestamp || isNaN(timestamp)) {
       return '';
@@ -47,19 +52,34 @@ export function ChatHistoryItem({ chat, onPress, isActive = false }: ChatHistory
     }
   };
 
+  const handlePress = () => {
+    if (!chat.isPlaceholder) {
+      onPress(chat.id);
+    }
+  };
+
   return (
     <TouchableOpacity
       style={[
         styles.container,
         { borderBottomColor: border },
-        isActive && { backgroundColor: activeBackground },
+        isActive && [
+          styles.activeGlow,
+          {
+            backgroundColor: activeBackground,
+            borderColor: brandBlue,
+            borderBottomColor: brandBlue,
+            shadowColor: brandBlue,
+          },
+        ],
       ]}
-      onPress={() => onPress(chat.id)}
+      onPress={handlePress}
       activeOpacity={0.7}
+      disabled={chat.isPlaceholder}
     >
       <View style={styles.content}>
         <Text style={[styles.title, { color: text }]} numberOfLines={1}>
-          {chat.title || 'Untitled Chat'}
+          {chat.isPlaceholder ? 'New Chat' : chat.title || 'Untitled Chat'}
         </Text>
         <Text style={[styles.date, { color: textSecondary }]}>
           {formatDate(chat.updatedAt || chat.createdAt)}
@@ -74,6 +94,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
+    borderColor: 'transparent',
+    borderRadius: 12,
+    marginHorizontal: 8,
+    marginVertical: 4,
   },
   content: {
     flexDirection: 'row',
@@ -89,5 +113,12 @@ const styles = StyleSheet.create({
   date: {
     fontSize: 12,
   },
+  activeGlow: {
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 4,
+  },
 });
-

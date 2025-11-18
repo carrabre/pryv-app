@@ -5,11 +5,106 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { streamNdjson } from '@/utils/ndjson';
-import { buildTeeEnclaveUrl } from '@/constants/api';
+import { buildTeeEnclaveUrl, MAX_VISION_IMAGES } from '@/constants/api';
 import { buildApiHeaders, generateId } from '@/utils/api';
 import type { ModelId } from '@/constants/models';
-import { getModel, isVisionModel, supportsPdf, supportsWebSearch as modelSupportsWebSearch, ensureVisionModel } from '@/constants/models';
+import {
+  getModel,
+  isVisionModel,
+  supportsPdf,
+  supportsWebSearch as modelSupportsWebSearch,
+  ensureVisionModel,
+  DEFAULT_PDF_MODEL,
+  DEFAULT_WEB_SEARCH_MODEL,
+} from '@/constants/models';
 import type { Attachment } from '@/utils/attachments';
+import type { PiiSettings } from '@/constants/pii';
+import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
+
+const PLACEHOLDER_REGEX = /[.*+?^${}()|[\]\\]/g;
+
+const escapeRegExp = (value: string) => value.replace(PLACEHOLDER_REGEX, '\\$&');
+
+const applyPiiParametersToContent = (
+  content: string,
+  replacements?: Record<string, string>
+): string => {
+  if (!content || !replacements) {
+    return content;
+  }
+
+  return Object.entries(replacements).reduce((acc, [placeholder, value]) => {
+    if (!placeholder) {
+      return acc;
+    }
+
+    const matcher = new RegExp(escapeRegExp(placeholder), 'g');
+    return acc.replace(matcher, () => value ?? '');
+  }, content);
+};
+
+const extractPdfBase64 = (dataUrl: string) => {
+  const [, base64] = dataUrl.split(',');
+  return base64 || dataUrl;
+};
+
+const NO_SPACE_BEFORE_CHARS = new Set([',', '.', '!', '?', ':', ';', ')', ']', '}', '%']);
+const NO_SPACE_AFTER_CHARS = new Set(['(', '[', '{']);
+const CONTRACTION_PATTERN = /^['’](s|re|ve|d|ll|m|t)\b/i;
+
+const joinWordSegments = (segments: string[]): string => {
+  return segments.reduce((acc, segment) => {
+    if (!segment) {
+      return acc;
+    }
+
+    if (acc.length === 0) {
+      return segment;
+    }
+
+    const prevEndsWithWhitespace = /\s$/.test(acc);
+    const nextStartsWithWhitespace = /^\s/.test(segment);
+    const lastChar = acc.charAt(acc.length - 1);
+    const nextChar = segment.charAt(0);
+    const shouldInsertSpace =
+      !prevEndsWithWhitespace &&
+      !nextStartsWithWhitespace &&
+      !NO_SPACE_AFTER_CHARS.has(lastChar) &&
+      !NO_SPACE_BEFORE_CHARS.has(nextChar) &&
+      !CONTRACTION_PATTERN.test(segment);
+
+    return acc + (shouldInsertSpace ? ' ' : '') + segment;
+  }, '');
+};
+
+/**
+ * Build condensed context from previous messages
+ * Takes the last 5 messages and formats them as a readable string
+ */
+const buildCondensedContext = (messages: ChatMessage[]): string => {
+  if (!messages || messages.length === 0) {
+    return '';
+  }
+
+  // Get the last 5 messages
+  const recentMessages = messages.slice(-5);
+
+  // Format each message as "Role: content"
+  return recentMessages
+    .map((msg) => {
+      const role = msg.role === 'user' ? 'User' : 'Assistant';
+      return `${role}: ${msg.content}`;
+    })
+    .join('\n');
+};
+
+export interface ChatMessageMetadata {
+  assistantMessageId?: string;
+  piiParameters?: Record<string, string>;
+  geminiMetadata?: Record<string, any>;
+  xaiMetadata?: Record<string, any>;
+  stoppedEarly?: boolean;
+}
 
 export interface ChatMessage {
   id: string;
@@ -17,6 +112,7 @@ export interface ChatMessage {
   content: string;
   createdAt: number;
   attachments?: Attachment[];
+  metadata?: ChatMessageMetadata;
 }
 
 export type ChatStatus = 'ready' | 'submitted' | 'streaming' | 'error';
@@ -42,20 +138,20 @@ export interface UseChatOptions {
   onFinish?: (message: ChatMessage) => void;
 }
 
+export interface AskAiOptions {
+  modelId?: ModelId;
+  attachments?: Attachment[];
+  webSearch?: boolean;
+  piiSettings?: PiiSettings;
+}
+
 export interface UseChatReturn {
   messages: ChatMessage[];
   status: ChatStatus;
   dataStream: StreamData | null;
   chatId: string;
   limitInfo: UsageLimitInfo | null;
-  askAi: (
-    prompt: string,
-    options?: {
-      modelId?: ModelId;
-      attachments?: Attachment[];
-      webSearch?: boolean;
-    }
-  ) => Promise<void>;
+  askAi: (prompt: string, options?: AskAiOptions) => Promise<void>;
   stop: () => void;
   reload: () => void;
   setMessages: (messages: ChatMessage[]) => void;
@@ -82,49 +178,69 @@ export function useChat({
     setLimitInfo(null);
   }, []);
 
-  // Log userId initialization
   useEffect(() => {
     console.log('🔑 [CHAT HOOK] User ID (hashed):', userId || 'Not set');
   }, [userId]);
 
   const askAi = useCallback(
-    async (
-      prompt: string,
-      options: {
-        modelId?: ModelId;
-        attachments?: Attachment[];
-        webSearch?: boolean;
-      } = {}
-    ) => {
-      const { modelId = 'gpt-5', attachments = [], webSearch = false } = options;
+    async (prompt: string, options: AskAiOptions = {}) => {
+      const {
+        modelId = 'gpt-5.1',
+        attachments = [],
+        webSearch = false,
+        piiSettings,
+      } = options;
+
+      const sanitizedPiiSettings: PiiSettings = piiSettings
+        ? { skipAll: piiSettings.skipAll, entities: [...piiSettings.entities] }
+        : {
+            skipAll: DEFAULT_PII_SETTINGS.skipAll,
+            entities: [...DEFAULT_PII_SETTINGS.entities],
+          };
+      const piiEntities = sanitizedPiiSettings.skipAll
+        ? undefined
+        : sanitizedPiiSettings.entities;
+
+      if (sanitizedPiiSettings.skipAll) {
+        console.log('🛡️ [CHAT] User opted out of PII redaction for this request');
+      } else {
+        console.log(
+          '🛡️ [CHAT] Redacting PII entities:',
+          sanitizedPiiSettings.entities.length
+        );
+      }
 
       if (limitInfo?.limitReached) {
         console.warn('🚫 [CHAT] Usage limit reached, blocking new prompt submission');
         throw new Error('Usage limit reached');
       }
 
-      // CRITICAL: Don't allow sending prompts until you have a valid userId
       if (!userId || userId.length < 10) {
         console.error('❌ [CHAT] Cannot send prompt: userId not ready', userId);
         console.error('❌ [CHAT] userId length:', userId?.length || 0);
         throw new Error('Cannot send prompt: userId not ready');
       }
 
+      const trimmedPrompt = prompt.trim();
+      if (!trimmedPrompt && attachments.length === 0) {
+        console.warn('⚠️ [CHAT] No prompt or attachments provided');
+        return;
+      }
+
       console.log('🚀 [CHAT] Starting chat request:', {
-        prompt: prompt.substring(0, 100) + (prompt.length > 100 ? '...' : ''),
+        prompt: trimmedPrompt.substring(0, 100) + (trimmedPrompt.length > 100 ? '...' : ''),
         modelId,
         attachmentsCount: attachments.length,
         webSearch,
         userId,
+        piiRedactionEnabled: !sanitizedPiiSettings.skipAll,
+        piiEntityCount: sanitizedPiiSettings.entities.length,
       });
 
-      // Log web search configuration
       if (webSearch) {
         console.log('🌐 [CHAT] Web search is ENABLED');
-        console.log('🌐 [CHAT] Backend will search the web before responding');
       }
 
-      // Log detailed attachment information
       if (attachments.length > 0) {
         console.log('📎 [CHAT] Processing attachments:', attachments.length);
         attachments.forEach((attachment, index) => {
@@ -134,99 +250,155 @@ export function useChat({
             mimeType: attachment.mimeType,
             size: attachment.size,
             dataUrlLength: attachment.dataUrl?.length || 0,
-            isImage: attachment.type === 'image',
-            isPdf: attachment.type === 'pdf',
           });
-          
-          // For images, log the data URL structure
-          if (attachment.type === 'image' && attachment.dataUrl) {
-            const dataUrlParts = attachment.dataUrl.split(',');
-            console.log(`🖼️ [CHAT] Image ${index + 1} data URL:`, {
-              header: dataUrlParts[0],
-              dataLength: dataUrlParts[1]?.length || 0,
-              preview: dataUrlParts[1]?.substring(0, 50) + '...',
-            });
-          }
         });
       }
 
-      // Create user message
       const userMessage: ChatMessage = {
         id: generateId(),
         role: 'user',
-        content: prompt,
+        content: trimmedPrompt,
         createdAt: Date.now(),
         attachments: attachments.length > 0 ? attachments : undefined,
       };
 
-      console.log('📝 [CHAT] User message created:', userMessage.id);
-
-      // Add user message to state
       setMessages((prev) => [...prev, userMessage]);
       setStatus('submitted');
-      console.log('⏳ [CHAT] Status set to SUBMITTED - loading animation should appear');
-      lastPromptRef.current = prompt;
+      lastPromptRef.current = trimmedPrompt;
 
-      // Auto-switch model based on attachment capabilities
       const hasImages = attachments.some((a) => a.type === 'image');
       const hasPdfs = attachments.some((a) => a.type === 'pdf');
-
       let effectiveModelId = modelId;
 
-      // Auto-switch for images (vision required)
-      if (hasImages && !isVisionModel(modelId)) {
+      if (hasImages && !isVisionModel(effectiveModelId)) {
         effectiveModelId = ensureVisionModel(modelId);
         console.log(`🔄 [CHAT] Auto-switched to ${getModel(effectiveModelId).name} for image support`);
       }
 
-      // Auto-switch for PDFs (PDF support required)
       if (hasPdfs && !supportsPdf(effectiveModelId)) {
-        effectiveModelId = 'claude-sonnet-4-5'; // Best PDF support
+        effectiveModelId = DEFAULT_PDF_MODEL;
         console.log(`🔄 [CHAT] Auto-switched to ${getModel(effectiveModelId).name} for PDF support`);
       }
 
-      // Auto-switch for web search (web search support required)
       if (webSearch && !modelSupportsWebSearch(effectiveModelId)) {
-        effectiveModelId = 'gpt-5'; // Default web search model
+        effectiveModelId = DEFAULT_WEB_SEARCH_MODEL;
         console.log(`🔄 [CHAT] Auto-switched to ${getModel(effectiveModelId).name} for web search support`);
       }
 
-      // Get model information using effective model ID
       const model = getModel(effectiveModelId);
 
-      // Separate attachments by type and format correctly
       const imageAttachments = attachments
         .filter((a) => a.type === 'image')
+        .slice(0, MAX_VISION_IMAGES)
         .map((a) => ({
-          url: a.dataUrl,
+          uri: a.dataUrl,
           detail: 'auto' as const,
         }));
+
+      if (attachments.filter((a) => a.type === 'image').length > MAX_VISION_IMAGES) {
+        console.warn('⚠️ [CHAT] Too many images attached, trimming to server limit');
+      }
 
       const pdfAttachments = attachments
         .filter((a) => a.type === 'pdf')
         .map((a) => ({
-          base64: a.dataUrl.split(',')[1] || a.dataUrl, // Extract base64 only
+          base64: extractPdfBase64(a.dataUrl),
           fileName: a.name,
         }));
 
-      // Prepare payload with correct structure
+      const tools = webSearch && modelSupportsWebSearch(effectiveModelId)
+        ? [{ type: 'web_search' as const }]
+        : undefined;
+
+      // Build condensed context from previous messages (before the new user message)
+      const condensedContext = buildCondensedContext(messages);
+
       const promptPayload = {
-        context: '',
-        message: userMessage,
-        modelId: effectiveModelId, // Use effective model after auto-switching
-        provider: model.provider, // REQUIRED by backend
-        userId: userId || '',
-        chatId: chatId,
+        context: condensedContext,
+        message: {
+          id: userMessage.id,
+          content: trimmedPrompt,
+          role: 'user' as const,
+          createdAt: userMessage.createdAt,
+        },
+        modelId: effectiveModelId,
+        provider: model.provider,
+        userId,
+        chatId,
         noSave: false,
-        noPiiRedaction: false,
-        tools: webSearch ? [{ type: 'web_search' }] : undefined,
-        urls: [], // For future Gemini URL grounding
+        noPiiRedaction: sanitizedPiiSettings.skipAll,
+        piiEntities,
+        tools,
+        urls: [],
         images: imageAttachments.length > 0 ? imageAttachments : undefined,
         pdfs: pdfAttachments.length > 0 ? pdfAttachments : undefined,
       };
 
       const controller = new AbortController();
       controllerRef.current = controller;
+
+      const piiCache: Record<string, Record<string, string>> = {};
+      const registerPiiParameters = (assistantId: string, params: Record<string, string>) => {
+        piiCache[assistantId] = {
+          ...(piiCache[assistantId] || {}),
+          ...params,
+        };
+      };
+
+      const getPiiParametersForAssistant = (assistantId?: string) => {
+        if (!assistantId) return undefined;
+        return piiCache[assistantId];
+      };
+
+      let streamContent = '';
+      const fallbackStreamId = generateId();
+      let assistantMessageId: string | null = null;
+      const resolveAssistantId = (incomingId?: string) => {
+        if (incomingId) {
+          assistantMessageId = incomingId;
+        }
+        return assistantMessageId || fallbackStreamId;
+      };
+
+      let geminiMetadata: Record<string, any> | null = null;
+      let xaiMetadata: Record<string, any> | null = null;
+
+      const finalizeAssistantMessage = (
+        assistant?: { id?: string; content: string; createdAt?: number },
+        options?: { forcedStop?: boolean }
+      ) => {
+        if (!assistant && !streamContent) {
+          return;
+        }
+
+        const resolvedAssistantId = resolveAssistantId(assistant?.id);
+        const rawContent = assistant?.content ?? streamContent;
+        const finalContent = applyPiiParametersToContent(
+          rawContent,
+          getPiiParametersForAssistant(resolvedAssistantId)
+        );
+
+        const finalMessage: ChatMessage = {
+          id: resolvedAssistantId,
+          role: 'assistant',
+          content: finalContent,
+          createdAt: assistant?.createdAt || Date.now(),
+          metadata: {
+            assistantMessageId: resolvedAssistantId,
+            piiParameters: getPiiParametersForAssistant(resolvedAssistantId),
+            geminiMetadata: geminiMetadata || undefined,
+            xaiMetadata: xaiMetadata || undefined,
+            stoppedEarly: options?.forcedStop,
+          },
+        };
+
+        setMessages((prev) => [...prev, finalMessage]);
+        setDataStream(null);
+        setStatus('ready');
+        if (onFinish) {
+          onFinish(finalMessage);
+        }
+      };
 
       try {
         const promptUrl = buildTeeEnclaveUrl('/prompt');
@@ -236,43 +408,9 @@ export function useChat({
         }
 
         console.log('🌐 [CHAT] Sending request to:', promptUrl);
-        
-        // Log payload with truncated data URLs for readability
-        const payloadForLogging = {
-          ...promptPayload,
-          images: promptPayload.images?.map((img) => ({
-            urlLength: img.url?.length || 0,
-            detail: img.detail,
-          })),
-          pdfs: promptPayload.pdfs?.map((pdf) => ({
-            base64Length: pdf.base64?.length || 0,
-            fileName: pdf.fileName,
-          })),
-        };
-        console.log('📦 [CHAT] Payload structure:', JSON.stringify(payloadForLogging, null, 2));
-        
-        // Log specific flags
-        console.log('📦 [CHAT] Payload flags:', {
-          provider: promptPayload.provider,
-          hasWebSearch: !!promptPayload.tools,
-          hasImages: !!promptPayload.images && promptPayload.images.length > 0,
-          hasPdfs: !!promptPayload.pdfs && promptPayload.pdfs.length > 0,
-          imageCount: promptPayload.images?.length || 0,
-          pdfCount: promptPayload.pdfs?.length || 0,
-          noSave: promptPayload.noSave,
-          noPiiRedaction: promptPayload.noPiiRedaction,
-        });
 
-        // Small delay to ensure React renders the 'submitted' state first
-        // This shows the loading animation before streaming starts
-        await new Promise(resolve => setTimeout(resolve, 100));
-        
-        // Start streaming
-        console.log('🚀 [CHAT] Status changing to STREAMING');
+        await new Promise((resolve) => setTimeout(resolve, 100));
         setStatus('streaming');
-        const streamId = generateId();
-        let streamContent = '';
-        console.log('🔄 [CHAT] Starting stream, ID:', streamId);
 
         const ndjsonStream = streamNdjson(promptUrl, {
           method: 'POST',
@@ -282,42 +420,54 @@ export function useChat({
         });
 
         for await (const obj of ndjsonStream) {
-          console.log('🔄 [CHAT] Processing stream object:', Object.keys(obj));
-          
+          if (obj.assistantMessageId) {
+            resolveAssistantId(obj.assistantMessageId);
+          }
+
+          if (obj.piiParameters) {
+            const targetId = obj.assistantMessageId || assistantMessageId || fallbackStreamId;
+            registerPiiParameters(targetId, obj.piiParameters);
+          }
+
+          if (obj.geminiMetadata) {
+            geminiMetadata = obj.geminiMetadata;
+          }
+
+          if (obj.xaiMetadata) {
+            xaiMetadata = obj.xaiMetadata;
+          }
+
           if (obj.w) {
-            // Word tokens streaming
-            const words = obj.w.join(' ');
-            streamContent += (streamContent ? ' ' : '') + words;
-            console.log('💬 [CHAT] Streaming words:', words, '- Total length:', streamContent.length);
-            const newStream = {
-              messageId: streamId,
-              content: streamContent,
-            };
-            console.log('📊 [CHAT] Setting dataStream:', newStream);
-            setDataStream(newStream);
-          } else if (obj.complete && obj.assistantMessage) {
-            // Final complete message
-            console.log('✅ [CHAT] Stream complete! Message:', obj.assistantMessage.content.substring(0, 100) + '...');
-            const assistantMessage: ChatMessage = {
-              id: obj.assistantMessage.id || generateId(),
-              role: 'assistant',
-              content: obj.assistantMessage.content,
-              createdAt: obj.assistantMessage.createdAt || Date.now(),
-            };
+            const chunk = joinWordSegments(obj.w);
+            streamContent += chunk;
+            const liveAssistantId = resolveAssistantId();
+            const displayContent = applyPiiParametersToContent(
+              streamContent,
+              getPiiParametersForAssistant(liveAssistantId)
+            );
+            setDataStream({
+              messageId: liveAssistantId,
+              content: displayContent,
+            });
+            continue;
+          }
 
-            setMessages((prev) => [...prev, assistantMessage]);
-            setDataStream(null);
-            setStatus('ready');
-            console.log('🎉 [CHAT] Chat complete, status: ready');
-
-            if (onFinish) {
-              onFinish(assistantMessage);
-            }
+          if (obj.complete && obj.assistantMessage) {
+            finalizeAssistantMessage(obj.assistantMessage);
             return;
-          } else if (typeof obj.limit_reached !== 'undefined') {
-            // Usage limit notification
+          }
+
+          if (obj.forcestop) {
+            finalizeAssistantMessage(undefined, { forcedStop: true });
+            break;
+          }
+
+          if (
+            typeof obj.limit_reached !== 'undefined' ||
+            typeof obj.limitReached !== 'undefined'
+          ) {
             const usageLimit: UsageLimitInfo = {
-              limitReached: !!obj.limit_reached,
+              limitReached: Boolean(obj.limit_reached ?? obj.limitReached),
               daysUntilReset:
                 obj.daysUntilReset ?? obj.days_until_reset ?? undefined,
               timeUntilReset:
@@ -333,8 +483,9 @@ export function useChat({
             setDataStream(null);
             setStatus('ready');
             break;
-          } else if (obj.error) {
-            // Error handling
+          }
+
+          if (obj.error) {
             console.error('❌ [CHAT] Stream error:', obj.error);
             setStatus('error');
             setDataStream(null);
@@ -342,21 +493,11 @@ export function useChat({
           }
         }
 
-        // If we get here without a complete message, finalize the stream
         if (streamContent) {
-          const assistantMessage: ChatMessage = {
-            id: streamId,
-            role: 'assistant',
-            content: streamContent,
-            createdAt: Date.now(),
-          };
-          setMessages((prev) => [...prev, assistantMessage]);
-          setDataStream(null);
-          if (onFinish) {
-            onFinish(assistantMessage);
-          }
+          finalizeAssistantMessage();
+        } else {
+          setStatus('ready');
         }
-        setStatus('ready');
       } catch (error: any) {
         if (error.name === 'AbortError') {
           console.log('Request aborted');
@@ -366,9 +507,11 @@ export function useChat({
           setStatus('error');
         }
         setDataStream(null);
+      } finally {
+        controllerRef.current = null;
       }
     },
-    [userId, id, onFinish, limitInfo]
+    [userId, chatId, onFinish, limitInfo, messages]
   );
 
   const stop = useCallback(() => {

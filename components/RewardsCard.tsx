@@ -5,7 +5,7 @@ import { formatAddress } from "@/utils/formatAddress";
 import type { NftInfo } from "@/hooks/useOnchainAssets";
 import { getPryvToken } from "@/constants/rewards";
 
-export function OnchainAssetsCard() {
+export function RewardsCard() {
 	const card = useThemeColor({}, "card");
 	const border = useThemeColor({}, "border");
 	const text = useThemeColor({}, "text");
@@ -22,9 +22,9 @@ export function OnchainAssetsCard() {
 		<View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
 			<View style={styles.header}>
 				<View>
-					<Text style={[styles.title, { color: text }]}>On-chain Assets</Text>
+					<Text style={[styles.title, { color: text }]}>Rewards</Text>
 					<Text style={[styles.subtitle, { color: subtext }]}>
-						View PRYV points and membership NFTs
+						View your points and membership NFTs
 					</Text>
 				</View>
 				<Pressable
@@ -45,12 +45,12 @@ export function OnchainAssetsCard() {
 
 			{showConnectPrompt ? (
 				<Text style={[styles.emptyState, { color: subtext }]}>
-					Connect a wallet to read on-chain rewards.
+					Connect a wallet to load rewards.
 				</Text>
 			) : (
 				<View style={styles.grid}>
 					<AssetTile
-						label="On-chain Points"
+						label="Points"
 						value={tokenValue}
 						meta={token?.symbol}
 						footer={token?.address ? formatAddress(token.address) : undefined}

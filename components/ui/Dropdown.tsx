@@ -20,6 +20,7 @@ export interface DropdownItem {
   label: string;
   value: string;
   description?: string;
+  disabled?: boolean;
 }
 
 export interface DropdownProps {
@@ -97,23 +98,31 @@ export function Dropdown({
                 <ScrollView style={styles.scrollView}>
                   {items.map((item) => {
                     const isSelected = item.value === selectedValue;
+                    const isItemDisabled = item.disabled;
                     return (
                       <TouchableOpacity
                         key={item.value}
-                        onPress={() => handleSelect(item.value)}
+                        onPress={() => !isItemDisabled && handleSelect(item.value)}
+                        disabled={isItemDisabled}
                         style={[
                           styles.item,
                           isSelected && {
                             backgroundColor: accent,
                           },
+                          isItemDisabled && styles.disabledItem,
                         ]}
+                        activeOpacity={isItemDisabled ? 1 : 0.6}
                       >
                         <View style={styles.itemContent}>
                           <Text
                             style={[
                               styles.itemLabel,
                               {
-                                color: isSelected ? accentForeground : popoverForeground,
+                                color: isItemDisabled
+                                  ? mutedForeground
+                                  : isSelected
+                                    ? accentForeground
+                                    : popoverForeground,
                               },
                             ]}
                           >
@@ -191,6 +200,9 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 8,
   },
+  disabledItem: {
+    opacity: 0.5,
+  },
   itemContent: {
     flex: 1,
   },
@@ -203,4 +215,3 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
 });
-

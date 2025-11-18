@@ -11,6 +11,8 @@ import {
   Image,
   Text,
   ScrollView,
+  Platform,
+  ActionSheetIOS,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { useThemeColor } from '@/hooks/useThemeColor';
@@ -23,7 +25,8 @@ import {
   XCircleIcon,
   GlobeIcon,
 } from '@/components/icons';
-import { pickFiles, type Attachment } from '@/utils/attachments';
+import { PiiToggleButton } from '@/components/chat/PiiToggleButton';
+import { pickFiles, pickImages, type Attachment } from '@/utils/attachments';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import type { ChatStatus } from '@/hooks/useChat';
 
@@ -34,6 +37,14 @@ export interface MultimodalInputProps {
   onStop: () => void;
   status: ChatStatus;
   disabled?: boolean;
+  onPressPiiSettings: () => void;
+  piiEnabled: boolean;
+  piiCount: number;
+  piiDisabled?: boolean;
+  piiLoading?: boolean;
+  webSearchEnabled: boolean;
+  onToggleWebSearch: () => void;
+  webSearchDisabled?: boolean;
 }
 
 export function MultimodalInput({
@@ -43,9 +54,16 @@ export function MultimodalInput({
   onStop,
   status,
   disabled = false,
+  onPressPiiSettings,
+  piiEnabled,
+  piiCount,
+  piiDisabled = false,
+  piiLoading = false,
+  webSearchEnabled,
+  onToggleWebSearch,
+  webSearchDisabled = false,
 }: MultimodalInputProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [webSearch, setWebSearch] = useState(false);
 
   const background = useThemeColor({}, 'background');
   const muted = useThemeColor({}, 'muted');
@@ -56,11 +74,14 @@ export function MultimodalInput({
   const isStreaming = status === 'streaming' || status === 'submitted';
   const canSend = (value.trim().length > 0 || attachments.length > 0) && !disabled;
 
-  const handlePickFiles = async () => {
+  const handlePickAttachments = async () => {
     try {
       hapticLight();
-      const files = await pickFiles();
-      if (files.length > 0) {
+
+      const pickAndHandle = async (picker: () => Promise<Attachment[]>) => {
+        const files = await picker();
+        if (files.length === 0) return;
+
         console.log('📎 [INPUT] Files picked:', files.length);
         files.forEach((file, index) => {
           console.log(`📎 [INPUT] File ${index + 1}:`, {
@@ -70,8 +91,7 @@ export function MultimodalInput({
             size: file.size,
             dataUrlLength: file.dataUrl?.length || 0,
           });
-          
-          // For images, log additional details
+
           if (file.type === 'image') {
             console.log(`🖼️ [INPUT] Image ${index + 1} details:`, {
               name: file.name,
@@ -81,14 +101,43 @@ export function MultimodalInput({
             });
           }
         });
-        
+
         setAttachments((prev) => [...prev, ...files]);
         hapticSuccess();
         Toast.show({
           type: 'success',
           text1: `Added ${files.length} file${files.length > 1 ? 's' : ''}`,
         });
+      };
+
+      if (Platform.OS === 'ios') {
+        const selection = await new Promise<'photos' | 'files' | null>((resolve) => {
+          ActionSheetIOS.showActionSheetWithOptions(
+            {
+              options: ['Cancel', 'Photo Library', 'Files'],
+              cancelButtonIndex: 0,
+            },
+            (buttonIndex) => {
+              if (buttonIndex === 1) {
+                resolve('photos');
+              } else if (buttonIndex === 2) {
+                resolve('files');
+              } else {
+                resolve(null);
+              }
+            },
+          );
+        });
+
+        if (!selection) {
+          return;
+        }
+
+        await pickAndHandle(selection === 'photos' ? pickImages : pickFiles);
+        return;
       }
+
+      await pickAndHandle(pickFiles);
     } catch (error) {
       console.error('❌ [INPUT] Error picking files:', error);
       Toast.show({
@@ -106,15 +155,15 @@ export function MultimodalInput({
 
   const handleSubmit = () => {
     if (!canSend || isStreaming) return;
-    
+
     console.log('📤 [INPUT] Submitting message with:', {
       hasText: value.trim().length > 0,
       textLength: value.trim().length,
       attachmentCount: attachments.length,
-      webSearchEnabled: webSearch,
+      webSearchEnabled,
     });
-    
-    if (webSearch) {
+
+    if (webSearchEnabled) {
       console.log('🌐 [INPUT] Web search toggle is ON - backend will search the web');
     }
     
@@ -126,7 +175,7 @@ export function MultimodalInput({
     }
     
     hapticLight();
-    onSubmit(attachments, webSearch);
+    onSubmit(attachments, webSearchEnabled);
     setAttachments([]);
   };
 
@@ -198,7 +247,7 @@ export function MultimodalInput({
         <View style={styles.leftActions}>
           {/* Attachment button */}
           <TouchableOpacity
-            onPress={handlePickFiles}
+            onPress={handlePickAttachments}
             disabled={disabled || isStreaming}
             style={[
               styles.actionButton,
@@ -219,21 +268,31 @@ export function MultimodalInput({
             )}
           </TouchableOpacity>
 
+          {/* PII settings */}
+          <PiiToggleButton
+            onPress={onPressPiiSettings}
+            isEnabled={piiEnabled}
+            enabledCount={piiCount}
+            disabled={disabled || isStreaming || piiDisabled}
+            isLoading={piiLoading}
+          />
+
           {/* Web search toggle */}
           <TouchableOpacity
-            onPress={() => setWebSearch(!webSearch)}
-            disabled={disabled || isStreaming}
+            onPress={onToggleWebSearch}
+            disabled={disabled || isStreaming || webSearchDisabled}
             style={[
               styles.actionButton,
               {
-                backgroundColor: webSearch ? brandBlue : background,
+                backgroundColor: webSearchEnabled ? brandBlue : background,
                 borderColor: border,
+                opacity: disabled || isStreaming || webSearchDisabled ? 0.5 : 1,
               },
             ]}
           >
             <GlobeIcon
               size={16}
-              color={webSearch ? '#FFFFFF' : mutedForeground}
+              color={webSearchEnabled ? '#FFFFFF' : mutedForeground}
             />
           </TouchableOpacity>
         </View>
@@ -361,4 +420,3 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
 });
-

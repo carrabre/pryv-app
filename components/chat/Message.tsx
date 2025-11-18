@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { View, Text, StyleSheet, Image, Linking, Alert } from 'react-native';
+import Markdown, { MarkdownIt } from 'react-native-markdown-display';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import type { ChatMessage, StreamData } from '@/hooks/useChat';
 
@@ -14,57 +15,71 @@ export interface MessageProps {
   isLoading?: boolean;
 }
 
-// URL regex pattern that matches http(s) URLs including Twitter/X links
-const URL_REGEX = /(https?:\/\/[^\s]+)/g;
-
-interface TextPart {
-  text: string;
-  isUrl: boolean;
-}
-
-function parseTextWithUrls(text: string): TextPart[] {
-  const parts: TextPart[] = [];
-  let lastIndex = 0;
-  let match;
-
-  const regex = new RegExp(URL_REGEX);
-  
-  while ((match = regex.exec(text)) !== null) {
-    // Add text before the URL
-    if (match.index > lastIndex) {
-      parts.push({
-        text: text.substring(lastIndex, match.index),
-        isUrl: false,
-      });
-    }
-    
-    // Add the URL
-    parts.push({
-      text: match[0],
-      isUrl: true,
-    });
-    
-    lastIndex = regex.lastIndex;
-  }
-  
-  // Add remaining text after last URL
-  if (lastIndex < text.length) {
-    parts.push({
-      text: text.substring(lastIndex),
-      isUrl: false,
-    });
-  }
-  
-  // If no URLs found, return the whole text as one part
-  if (parts.length === 0) {
-    parts.push({
-      text: text,
-      isUrl: false,
-    });
-  }
-  
-  return parts;
-}
+const createMarkdownStyles = (color: string, linkColor: string) =>
+  StyleSheet.create({
+    body: {
+      width: '100%',
+    },
+    text: {
+      color,
+      fontSize: 16,
+      lineHeight: 24,
+    },
+    paragraph: {
+      marginTop: 0,
+      marginBottom: 12,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      width: '100%',
+    },
+    link: {
+      color: linkColor,
+      fontWeight: '600',
+      textDecorationLine: 'underline',
+    },
+    strong: {
+      color,
+      fontWeight: '600',
+    },
+    em: {
+      color,
+      fontStyle: 'italic',
+    },
+    bullet_list: {
+      width: '100%',
+      marginBottom: 12,
+    },
+    ordered_list: {
+      width: '100%',
+      marginBottom: 12,
+    },
+    list_item: {
+      flexDirection: 'row',
+      justifyContent: 'flex-start',
+      marginBottom: 6,
+    },
+    heading1: {
+      color,
+      fontSize: 28,
+      fontWeight: '600',
+      marginBottom: 12,
+      flexDirection: 'row',
+    },
+    heading2: {
+      color,
+      fontSize: 22,
+      fontWeight: '600',
+      marginBottom: 10,
+      flexDirection: 'row',
+    },
+    heading3: {
+      color,
+      fontSize: 18,
+      fontWeight: '600',
+      marginBottom: 8,
+      flexDirection: 'row',
+    },
+  });
 
 export function Message({ message, dataStream, isLoading = false }: MessageProps) {
   const messageRole = message?.role ?? 'assistant';
@@ -78,6 +93,28 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
 
   const isUser = messageRole === 'user';
   const displayContent = dataStream ? streamContent : messageContent;
+
+  const assistantMarkdownStyles = React.useMemo(
+    () => createMarkdownStyles(text, brandBlue),
+    [text, brandBlue]
+  );
+
+  const userMarkdownStyles = React.useMemo(
+    () => createMarkdownStyles(primaryForeground, primaryForeground),
+    [primaryForeground]
+  );
+
+  const markdownItInstance = React.useMemo(() => {
+    const instance = MarkdownIt({
+      typographer: true,
+      linkify: true,
+    });
+
+    instance.linkify.add('pryvapp:', 'http:');
+    instance.linkify.add('pryv:', 'http:');
+
+    return instance;
+  }, []);
 
   const handleLinkPress = async (url: string) => {
     console.log('🔗 [MESSAGE] Link pressed:', url);
@@ -96,34 +133,21 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
     }
   };
 
-  const renderTextWithLinks = (content: string, isUserMessage: boolean = false) => {
-    const parts = parseTextWithUrls(content);
-    
-    const baseTextStyle = isUserMessage 
-      ? [styles.userText, { color: primaryForeground }]
-      : [styles.assistantText, { color: text }];
-    
-    const linkStyle = isUserMessage
-      ? styles.linkText
-      : [styles.linkText, { color: brandBlue }];
-    
+  const renderMarkdownContent = (
+    content: string,
+    isUserMessage: boolean = false
+  ) => {
     return (
-      <Text style={baseTextStyle}>
-        {parts.map((part, index) => {
-          if (part.isUrl) {
-            return (
-              <Text
-                key={index}
-                style={linkStyle}
-                onPress={() => handleLinkPress(part.text)}
-              >
-                {part.text}
-              </Text>
-            );
-          }
-          return <Text key={index}>{part.text}</Text>;
-        })}
-      </Text>
+      <Markdown
+        markdownit={markdownItInstance}
+        style={isUserMessage ? userMarkdownStyles : assistantMarkdownStyles}
+        onLinkPress={(url) => {
+          handleLinkPress(url);
+          return false;
+        }}
+      >
+        {content || ''}
+      </Markdown>
     );
   };
 
@@ -169,11 +193,7 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
           )}
 
           {/* Text content */}
-          {isUser ? (
-            renderTextWithLinks(displayContent, true)
-          ) : (
-            renderTextWithLinks(displayContent, false)
-          )}
+          {renderMarkdownContent(displayContent, isUser)}
         </View>
       </View>
     </View>
@@ -206,18 +226,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 12,
   },
-  userText: {
-    fontSize: 16,
-    lineHeight: 24,
-  },
-  assistantText: {
-    fontSize: 16,
-    lineHeight: 24,
-  },
-  linkText: {
-    textDecorationLine: 'underline',
-    opacity: 0.9,
-  },
   attachmentsContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -242,4 +250,3 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 });
-

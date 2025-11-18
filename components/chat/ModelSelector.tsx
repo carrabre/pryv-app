@@ -5,23 +5,26 @@
 
 import React from 'react';
 import { Dropdown } from '@/components/ui/Dropdown';
-import { chatModels, getModel, type ModelId } from '@/constants/models';
+import { chatModels, type ModelId } from '@/constants/models';
 
 export interface ModelSelectorProps {
   selectedModel: ModelId;
   onSelectModel: (modelId: ModelId) => void;
   disabled?: boolean;
+  disabledModels?: ModelId[];
 }
 
 export function ModelSelector({
   selectedModel,
   onSelectModel,
   disabled = false,
+  disabledModels,
 }: ModelSelectorProps) {
   const items = chatModels.map((model) => ({
     label: model.name,
     value: model.id,
     description: model.description,
+    disabled: disabledModels?.includes(model.id),
   }));
 
   return (
@@ -33,4 +36,3 @@ export function ModelSelector({
     />
   );
 }
-
