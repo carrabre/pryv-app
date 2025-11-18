@@ -3,7 +3,7 @@
  * Sliding drawer menu with chat history, search, and new chat
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -118,8 +118,29 @@ export function ChatDrawer({
     opacity: backdropOpacity.value,
   }));
 
+  const displayChats = useMemo(() => {
+    if (!currentChatId) {
+      return chatHistory;
+    }
+
+    const isCurrentChatInHistory = chatHistory.some((chat) => chat.id === currentChatId);
+    if (isCurrentChatInHistory) {
+      return chatHistory;
+    }
+
+    const placeholderChat: ChatSummary = {
+      id: currentChatId,
+      title: 'New Chat',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      isPlaceholder: true,
+    };
+
+    return [placeholderChat, ...chatHistory];
+  }, [chatHistory, currentChatId]);
+
   // Filter chats by search query
-  const filteredChats = chatHistory.filter((chat) =>
+  const filteredChats = displayChats.filter((chat) =>
     chat.title?.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -350,4 +371,3 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
-

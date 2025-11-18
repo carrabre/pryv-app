@@ -88,6 +88,29 @@ export const GlobeIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   </Svg>
 );
 
+export const ShieldIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
+  <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
+    <Path
+      d="M8 1.5L2.5 3.5V7.5C2.5 10.8 4.83 13.74 8 14.5C11.17 13.74 13.5 10.8 13.5 7.5V3.5L8 1.5Z"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M8 4.5V10.5"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
+    <Path
+      d="M5.5 7.5H10.5"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
+  </Svg>
+);
+
 export const LockIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
     <Rect x="3" y="7" width="10" height="7" rx="1" stroke={color} strokeWidth="1.5" />
@@ -347,4 +370,3 @@ export const RefreshIcon = ({ size = 16, color = 'currentColor' }: IconProps) =>
     />
   </Svg>
 );
-

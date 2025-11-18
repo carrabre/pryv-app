@@ -16,7 +16,10 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.pryv.xyz",
-      "icon": "./assets/images/appLogo.png"
+      "icon": "./assets/images/appLogo.png",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "We use photo access so you can upload images while chatting with Pryv."
+      }
     },
     "android": {
       "adaptiveIcon": {
