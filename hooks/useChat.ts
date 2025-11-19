@@ -200,6 +200,7 @@ export function useChat({
       const piiEntities = sanitizedPiiSettings.skipAll
         ? undefined
         : sanitizedPiiSettings.entities;
+      const skipPiiRedaction = sanitizedPiiSettings.skipAll ? true : undefined;
 
       if (sanitizedPiiSettings.skipAll) {
         console.log('🛡️ [CHAT] User opted out of PII redaction for this request');
@@ -291,7 +292,7 @@ export function useChat({
         .filter((a) => a.type === 'image')
         .slice(0, MAX_VISION_IMAGES)
         .map((a) => ({
-          uri: a.dataUrl,
+          url: a.dataUrl,
           detail: 'auto' as const,
         }));
 
@@ -307,7 +308,7 @@ export function useChat({
         }));
 
       const tools = webSearch && modelSupportsWebSearch(effectiveModelId)
-        ? [{ type: 'web_search' as const }]
+        ? ['web_search']
         : undefined;
 
       // Build condensed context from previous messages (before the new user message)
@@ -326,16 +327,25 @@ export function useChat({
         userId,
         chatId,
         noSave: false,
-        noPiiRedaction: sanitizedPiiSettings.skipAll,
+        skipPiiRedaction,
         piiEntities,
         tools,
-        urls: [],
         images: imageAttachments.length > 0 ? imageAttachments : undefined,
         pdfs: pdfAttachments.length > 0 ? pdfAttachments : undefined,
       };
 
       const controller = new AbortController();
       controllerRef.current = controller;
+      const abortStream = () => {
+        if (!controller.signal.aborted) {
+          controller.abort();
+        }
+      };
+      const markRequestDone = () => {
+        setDataStream(null);
+        setStatus('ready');
+        abortStream();
+      };
 
       const piiCache: Record<string, Record<string, string>> = {};
       const registerPiiParameters = (assistantId: string, params: Record<string, string>) => {
@@ -393,8 +403,7 @@ export function useChat({
         };
 
         setMessages((prev) => [...prev, finalMessage]);
-        setDataStream(null);
-        setStatus('ready');
+        markRequestDone();
         if (onFinish) {
           onFinish(finalMessage);
         }
@@ -452,14 +461,18 @@ export function useChat({
             continue;
           }
 
-          if (obj.complete && obj.assistantMessage) {
-            finalizeAssistantMessage(obj.assistantMessage);
+          if (obj.complete) {
+            if (obj.assistantMessage) {
+              finalizeAssistantMessage(obj.assistantMessage);
+            } else {
+              finalizeAssistantMessage();
+            }
             return;
           }
 
           if (obj.forcestop) {
             finalizeAssistantMessage(undefined, { forcedStop: true });
-            break;
+            return;
           }
 
           if (
@@ -480,13 +493,13 @@ export function useChat({
             };
             console.warn('🚫 [CHAT] Usage limit reached:', usageLimit);
             setLimitInfo(usageLimit);
-            setDataStream(null);
-            setStatus('ready');
-            break;
+            markRequestDone();
+            return;
           }
 
           if (obj.error) {
             console.error('❌ [CHAT] Stream error:', obj.error);
+            abortStream();
             setStatus('error');
             setDataStream(null);
             return;

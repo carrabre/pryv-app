@@ -27,6 +27,7 @@ import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon,
 import { calculateUsagePercentage } from '@/utils/api';
 import { LottieLoading } from '@/components/LottieLoading';
 import { RewardsCard } from '@/components/RewardsCard';
+import { formatHumanDate } from '@/utils/time';
 
 export default function ManageScreen() {
   const router = useRouter();
@@ -56,6 +57,21 @@ export default function ManageScreen() {
     usdSpentInPeriod: user?.usdSpentInPeriod ?? subscriptionStatus.usdSpentInPeriod,
     maxUsdSpent: user?.maxUsdSpent ?? subscriptionStatus.maxUsdSpent,
   }), [subscriptionStatus, user]);
+
+  const cancellationScheduled = Boolean(
+    subscriptionStatus.cancelAtPeriodEnd ?? subscriptionStatus.cancel_at_period_end ?? false
+  );
+  const cancellationDateLabel = formatHumanDate(
+    subscriptionStatus.cancelAt ?? subscriptionStatus.cancel_at
+  );
+  const periodEndLabel = formatHumanDate(subscriptionStatus.periodEnd);
+  const billingLabel = cancellationScheduled ? 'Access until' : 'Renews';
+  const capitalize = (value?: string) =>
+    value ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : '';
+  const statusLabel = cancellationScheduled
+    ? 'Cancelling at period end'
+    : capitalize(subscriptionStatus.status) ||
+      (subscriptionStatus.hasSubscription ? 'Active' : 'Free plan');
 
   // Debug logging for usage data
   React.useEffect(() => {
@@ -192,6 +208,23 @@ export default function ManageScreen() {
                 </Text>
               </View>
             </View>
+
+            <View style={styles.cardRow}>
+              <Text style={[styles.cardLabel, { color: subtext }]}>Status</Text>
+              <Text style={[styles.cardValue, { color: text }]}>{statusLabel}</Text>
+            </View>
+            {periodEndLabel && (
+              <View style={styles.cardRow}>
+                <Text style={[styles.cardLabel, { color: subtext }]}>{billingLabel}</Text>
+                <Text style={[styles.cardValue, { color: text }]}>{periodEndLabel}</Text>
+              </View>
+            )}
+            {cancellationScheduled && cancellationDateLabel && (
+              <View style={styles.cardRow}>
+                <Text style={[styles.cardLabel, { color: subtext }]}>Cancels on</Text>
+                <Text style={[styles.cardValue, { color: text }]}>{cancellationDateLabel}</Text>
+              </View>
+            )}
 
             {/* Usage Display - Shows as percentage when limit is available */}
             <View style={styles.cardRow}>

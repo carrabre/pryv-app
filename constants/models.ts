@@ -7,7 +7,7 @@ export type ModelId =
   | 'gpt-5'
   | 'gpt-5.1'
   | 'gemini-2.5-pro'
-  | 'gemini-2.5-flash'
+  | 'gemini-3-pro-preview'
   | 'claude-sonnet-4-5'
   | 'gpt-5-pro'
   | 'grok-4'
@@ -52,14 +52,14 @@ export const Models: Record<ModelId, Model> = {
     supportsWebSearch: true,
     description: 'Google\'s most advanced model',
   },
-  'gemini-2.5-flash': {
-    id: 'gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
+  'gemini-3-pro-preview': {
+    id: 'gemini-3-pro-preview',
+    name: 'Gemini 3 Pro Preview',
     provider: 'google',
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    description: 'Fast and efficient',
+    description: 'Preview of the forthcoming Gemini 3 Pro model',
   },
   'claude-sonnet-4-5': {
     id: 'claude-sonnet-4-5',

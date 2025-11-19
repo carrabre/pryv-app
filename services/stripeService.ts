@@ -31,6 +31,12 @@ export interface SubscriptionStatus {
   usdLeftInPeriod?: number;
   usdSpentInPeriod?: number;
   maxUsdSpent?: number;
+  cancelAtPeriodEnd?: boolean;
+  cancelAt?: number;
+  canceledAt?: number;
+  cancel_at_period_end?: boolean;
+  cancel_at?: number;
+  canceled_at?: number;
 }
 
 /**
@@ -296,4 +302,3 @@ export async function openCustomerPortal(
     throw error;
   }
 }
-
