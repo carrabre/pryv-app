@@ -195,12 +195,23 @@ export function useSubscription({
     }
   }, [walletAddress, userId, checkSubscription]);
 
-  // Create legacy-compatible status object
-  const legacyStatus: SubscriptionStatus = subscription || {
-    hasSubscription: false,
-    isActive: false,
-    tier: 'free',
-    usdLeftInPeriod: 0,
+  // Create legacy-compatible status object (always include cancellation metadata)
+  const legacyStatus: SubscriptionStatus = {
+    hasSubscription: subscription?.hasSubscription ?? false,
+    status: subscription?.status,
+    periodEnd: subscription?.periodEnd,
+    tier: subscription?.tier ?? 'free',
+    priceId: subscription?.priceId,
+    isActive: subscription?.isActive ?? false,
+    usdLeftInPeriod: subscription?.usdLeftInPeriod ?? 0,
+    usdSpentInPeriod: subscription?.usdSpentInPeriod ?? 0,
+    maxUsdSpent: subscription?.maxUsdSpent ?? 0,
+    cancelAtPeriodEnd:
+      subscription?.cancelAtPeriodEnd ??
+      subscription?.cancel_at_period_end ??
+      false,
+    cancelAt: subscription?.cancelAt ?? subscription?.cancel_at,
+    canceledAt: subscription?.canceledAt ?? subscription?.canceled_at,
   };
 
   return {

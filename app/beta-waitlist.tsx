@@ -12,7 +12,6 @@ import {
   TextInput,
   TouchableOpacity,
   Linking,
-  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -23,6 +22,7 @@ import { useTheme } from '@/providers/ThemeProvider';
 import { PryvLogo } from '@/components/PryvLogo';
 import { ThemedButton } from '@/components/ThemedButton';
 import { PASSWORD_GATE_ENABLED, APP_PASSWORD, TELEGRAM_URL } from '@/constants/api';
+import { LoadingScreen } from '@/components/LoadingScreen';
 
 const PASSWORD_STORAGE_PREFIX = 'pryv_password_verified_';
 
@@ -80,9 +80,9 @@ export default function PasswordGateScreen() {
     checkPasswordStatus();
   }, [isAuthenticated, account, router]);
 
-  // Don't render if not authenticated or password gate disabled
+  // Show loading shim while we determine access status
   if (!isAuthenticated || !PASSWORD_GATE_ENABLED || isChecking) {
-    return null;
+    return <LoadingScreen />;
   }
 
   const handleSubmitPassword = async () => {
@@ -481,4 +481,3 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
 });
-

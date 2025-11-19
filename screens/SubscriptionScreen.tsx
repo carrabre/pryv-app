@@ -19,6 +19,7 @@ import { useAccount } from '@/providers/AccountProvider';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { ConnectWallet } from 'thirdweb/react';
 import { LottieLoading } from '@/components/LottieLoading';
+import { formatHumanDate } from '@/utils/time';
 
 const PRICING_PLANS = [
   {
@@ -70,6 +71,19 @@ export function SubscriptionScreen() {
     manageSubscription,
     refresh,
   } = useSubscriptionContext();
+
+  const cancellationScheduled = Boolean(
+    subscription &&
+      (subscription.cancelAtPeriodEnd ?? subscription.cancel_at_period_end ?? false)
+  );
+  const cancellationTimestamp = subscription
+    ? subscription.cancelAt ?? subscription.cancel_at
+    : undefined;
+  const cancellationDateLabel = formatHumanDate(cancellationTimestamp);
+  const periodEndLabel = formatHumanDate(subscription?.periodEnd);
+  const statusLabel = cancellationScheduled
+    ? 'Cancelling at period end'
+    : subscription?.status || 'active';
 
   // Helper function to determine button text based on current tier
   const getButtonText = (planId: string): string => {
@@ -179,11 +193,16 @@ export function SubscriptionScreen() {
               </View>
             </View>
             <Text style={[styles.statusDetail, { color: subtext }]}>
-              Status: {subscription.status || 'active'}
+              Status: {statusLabel}
             </Text>
-            {subscription.periodEnd && (
+            {periodEndLabel && (
               <Text style={[styles.statusDetail, { color: subtext }]}>
-                Renews: {new Date(subscription.periodEnd * 1000).toLocaleDateString()}
+                {cancellationScheduled ? 'Access until:' : 'Renews:'} {periodEndLabel}
+              </Text>
+            )}
+            {cancellationScheduled && cancellationDateLabel && (
+              <Text style={[styles.statusDetail, { color: subtext }]}>
+                Cancels on: {cancellationDateLabel}
               </Text>
             )}
             <TouchableOpacity
@@ -260,9 +279,6 @@ export function SubscriptionScreen() {
 
         {/* Help Text */}
         <View style={styles.helpContainer}>
-          <Text style={[styles.helpText, { color: subtext }]}>
-            All plans include a 7-day free trial. Cancel anytime.
-          </Text>
           <Text style={[styles.helpText, { color: subtext }]}>
             Payments are processed securely through Stripe.
           </Text>
@@ -475,4 +491,3 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
-

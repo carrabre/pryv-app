@@ -126,6 +126,13 @@ export default function ChatScreen() {
     }
   }, [isAuthenticated]);
 
+  // Prefetch the settings/manage screen so it feels instant when opened
+  useEffect(() => {
+    if (isAuthenticated) {
+      router.prefetch('/manage');
+    }
+  }, [isAuthenticated, router]);
+
   // Auto-scroll to bottom when messages change
   useEffect(() => {
     if (scrollViewRef.current && messages.length > 0) {
