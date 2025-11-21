@@ -36,7 +36,7 @@
  * - Message should be verified on backend before any action is taken
  */
 
-import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useState, ReactNode, useRef, useCallback } from 'react';
 import { useActiveAccount, useActiveWallet } from 'thirdweb/react';
 import type { Account, Wallet } from 'thirdweb/wallets';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -62,6 +62,7 @@ export interface AccountContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   walletAddressDisplayString: string;
+  error: string | null;
   refreshUser: () => Promise<void>;
 }
 
@@ -73,30 +74,57 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [userHash, setUserHash] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const userHashCacheRef = useRef<string | null>(null);
+  const userHashRequestRef = useRef<Promise<string | null> | null>(null);
+  const userFetchRequestRef = useRef<Promise<void> | null>(null);
+  const hasFetchedUserRef = useRef(false);
+
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const resetAuthState = useCallback(() => {
+    setUserHash(null);
+    setUser(null);
+    setError(null);
+    userHashCacheRef.current = null;
+    userHashRequestRef.current = null;
+    userFetchRequestRef.current = null;
+    hasFetchedUserRef.current = false;
+  }, []);
 
   // Clear user data when account changes or disconnects
   useEffect(() => {
     if (!account) {
       console.log('🔄 [AUTH] Account disconnected, clearing user data');
-      setUserHash(null);
-      setUser(null);
+      resetAuthState();
       return;
     }
-    
+
     // If account changed (different address), clear previous user data
-    if (userHash && user && user.walletAddress !== account.address) {
+    if (userHash && user && user.walletAddress && user.walletAddress !== account.address) {
       console.log('🔄 [AUTH] Account changed, clearing previous user data');
-      setUserHash(null);
-      setUser(null);
+      resetAuthState();
     }
-  }, [account?.address]);
+  }, [account?.address, resetAuthState, user, userHash]);
 
-  // Generate user hash from wallet signature
-  useEffect(() => {
-    if (account == null || userHash) return;
+  const requestUserHash = useCallback(async (): Promise<string | null> => {
+    if (!account) return null;
+    if (userHashCacheRef.current) {
+      if (!userHash) {
+        setUserHash(userHashCacheRef.current);
+      }
+      return userHashCacheRef.current;
+    }
+    if (userHashRequestRef.current) {
+      return userHashRequestRef.current;
+    }
 
-    const getUserHash = async () => {
+    const requestPromise = (async () => {
       setIsLoading(true);
+      setError(null);
+      const retryDelaysMs = [0, 500, 1500];
+      let lastError: Error | null = null;
+
       try {
         // Create unique message for signing
         const userHashMessage = `Retrieve My User Hash. UUID: ${generateUuid()}`;
@@ -120,97 +148,150 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         console.log('  └─ signature length:', signature.length, 'chars');
 
         // Exchange signature for user hash from backend
+        // NOTE: The /user-hash endpoint requires ALL parameters as query params
+        // It does NOT support header-based authentication (returns "Missing or invalid parameters")
         const url = buildTeeEnclaveUrl(
           `/user-hash?walletAddress=${account.address}&message=${encodeURIComponent(
             userHashMessage
           )}&signature=${signature}`
         );
-        
+
         console.log('🌐 [AUTH] Full request URL:', url);
+        console.log('🔍 [AUTH] DEBUG - Can test this exact request with:');
+        console.log(`curl "${url}"`);
+        console.log('🔍 [AUTH] OR use the test script:');
+        console.log(`WALLET="${account.address}" MESSAGE="${userHashMessage}" SIGNATURE="${signature}" ./test_user_hash.sh`);
 
         if (!url) {
           console.error('❌ [AUTH] TEE enclave URL not configured');
           console.error('Please set EXPO_PUBLIC_TEE_ENCLAVE_URL in your .env file');
-          return;
+          return null;
         }
-        
-        const res = await fetch(url, {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        });
 
-        console.log('📡 [AUTH] Response status:', res.status, res.statusText);
-        
-        // Get response as text first to handle non-JSON responses
-        const responseText = await res.text();
-        
-        // Try to parse as JSON
-        let data;
-        try {
-          data = JSON.parse(responseText);
-        } catch (parseError) {
-          console.error('❌ [AUTH] Backend returned non-JSON response');
-          console.error('❌ [AUTH] Response body:', responseText.substring(0, 500));
-          throw new Error(`Backend error (${res.status}): ${responseText.substring(0, 200)}`);
-        }
-        
-        console.log('✅ [AUTH] Received hashed user ID from server:', {
-          walletAddress: account.address,
-          userHash: data.userHash,
-          userHashLength: data.userHash?.length,
-        });
-        
-        if (res.ok && data.userHash) {
-          // Validate the user hash format
-          if (!isValidUserHash(data.userHash)) {
-            console.error('❌ [AUTH] Invalid user hash format received from server');
-            debugUserHash(data.userHash);
-            throw new Error('Invalid user hash format - must be 64 hex characters');
+        console.log('🚀 [AUTH] Making fetch request...');
+        console.log('🚀 [AUTH] URL length:', url.length, 'chars');
+
+        for (const delay of retryDelaysMs) {
+          if (delay) {
+            await sleep(delay);
           }
-          
-          console.log('✅ [AUTH] User hash retrieved successfully:', data.userHash);
-          debugUserHash(data.userHash);
-          setUserHash(data.userHash);
-        } else {
-          console.error('❌ [AUTH] Failed to get user hash:', data);
-          throw new Error(data.error || data.message || `Backend returned status ${res.status}`);
+
+          try {
+            const res = await fetch(url, {
+              method: 'GET',
+              headers: {
+                'Accept': 'application/json',
+                'User-Agent': 'PryvApp/1.0',
+              },
+            });
+
+            console.log('📤 [AUTH] Request completed');
+            console.log('📤 [AUTH] Status:', res.status, res.statusText);
+            console.log('📤 [AUTH] Headers:', JSON.stringify(Object.fromEntries(res.headers.entries()), null, 2));
+
+            const responseText = await res.text();
+
+            if (!res.ok) {
+              const transient = res.status === 429 || res.status >= 500;
+              const errorMessage = `Backend returned status ${res.status}`;
+              console.error('❌ [AUTH] Failed to get user hash:', {
+                status: res.status,
+                textPreview: responseText.substring(0, 200),
+              });
+
+              if (transient) {
+                lastError = new Error(errorMessage);
+                continue;
+              }
+              throw new Error(errorMessage);
+            }
+
+            let data;
+            try {
+              data = JSON.parse(responseText);
+            } catch (parseError) {
+              console.error('❌ [AUTH] Backend returned non-JSON response');
+              console.error('❌ [AUTH] Response body:', responseText.substring(0, 500));
+              throw new Error(`Backend error (${res.status}): ${responseText.substring(0, 200)}`);
+            }
+
+            console.log('✅ [AUTH] Received hashed user ID from server:', {
+              walletAddress: account.address,
+              userHash: data.userHash,
+              userHashLength: data.userHash?.length,
+            });
+
+            if (!data.userHash) {
+              throw new Error('Backend response missing userHash');
+            }
+
+            // Validate the user hash format
+            if (!isValidUserHash(data.userHash)) {
+              console.error('❌ [AUTH] Invalid user hash format received from server');
+              debugUserHash(data.userHash);
+              throw new Error('Invalid user hash format - must be 64 hex characters');
+            }
+
+            console.log('✅ [AUTH] User hash retrieved successfully:', data.userHash);
+            debugUserHash(data.userHash);
+            return data.userHash as string;
+          } catch (err: any) {
+            lastError = err instanceof Error ? err : new Error('Failed to obtain user hash');
+          }
         }
+
+        throw lastError || new Error('Failed to obtain user hash');
       } catch (error: any) {
         console.error('❌ [AUTH] Error getting user hash:', error);
-        console.error('❌ [AUTH] Error details:', {
-          name: error.name,
-          message: error.message,
-          cause: error.cause,
-        });
-        
+
+        let errorMessage = 'Failed to connect to server';
+
         // Provide helpful error messages based on error type
         if (error.message?.includes('Network request failed')) {
           console.error('❌ [AUTH] NETWORK ERROR - Cannot reach backend server');
-          console.error('Please ensure:');
-          console.error('1. Backend server is running');
-          console.error('2. EXPO_PUBLIC_TEE_ENCLAVE_URL is correct in .env');
-          console.error('3. Your device/emulator can reach the server URL');
+          errorMessage = 'Cannot reach server. Please check your internet connection.';
         } else if (error.message?.includes('Backend error')) {
           console.error('❌ [AUTH] BACKEND ERROR - The server returned an error');
-          console.error('Please check the backend server logs for details');
+          errorMessage = 'Server error. Please try again later.';
         } else if (error.message?.includes('non-JSON')) {
           console.error('❌ [AUTH] BACKEND ERROR - Server returned HTML instead of JSON');
-          console.error('This usually means the backend encountered an error');
-          console.error('Check the backend server logs for the actual error');
+          errorMessage = 'Server configuration error.';
         }
+
+        setError(errorMessage);
+        return null;
       } finally {
         setIsLoading(false);
       }
-    };
+    })()
+      .then((hash) => {
+        if (hash) {
+          userHashCacheRef.current = hash;
+          setUserHash(hash);
+        }
+        return hash;
+      })
+      .finally(() => {
+        userHashRequestRef.current = null;
+      });
 
-    getUserHash();
-  }, [account, userHash]);
+    userHashRequestRef.current = requestPromise;
+    return requestPromise;
+  }, [account, sleep, userHash]);
+
+  // Generate user hash from wallet signature
+  useEffect(() => {
+    if (!account || userHash || userHashCacheRef.current || userHashRequestRef.current) return;
+    requestUserHash().catch((err) => {
+      console.error('❌ [AUTH] Unhandled user hash error:', err);
+    });
+  }, [account, requestUserHash, userHash]);
 
   // Fetch user data using user hash
-  const fetchUser = async () => {
+  const fetchUser = useCallback(async (options?: { force?: boolean }) => {
     if (userHash == null) return;
+
+    const force = options?.force === true;
 
     // Validate user hash before making request
     if (!isValidUserHash(userHash)) {
@@ -219,87 +300,144 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    try {
-      console.log('👤 [AUTH] Fetching user data with hashed ID:', userHash);
-      // CRITICAL: Use userHash parameter, not userId!
-      const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
-      if (!url) {
-        console.error('❌ [AUTH] TEE enclave URL not configured for user fetch');
-        return;
-      }
-
-      console.log('🌐 [AUTH] Fetching from URL:', url);
-
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-      
-      console.log('📡 [AUTH] User endpoint response status:', res.status, res.statusText);
-      
-      // Get response as text first to handle non-JSON responses
-      const responseText = await res.text();
-      
-      // Try to parse as JSON
-      let data;
-      try {
-        data = JSON.parse(responseText);
-      } catch (parseError) {
-        console.error('❌ [AUTH] User endpoint returned non-JSON response');
-        console.error('❌ [AUTH] Status:', res.status);
-        console.error('❌ [AUTH] Response body:', responseText.substring(0, 500));
-        
-        if (res.status === 404) {
-          console.warn('⚠️  [AUTH] User not found - this may be a new user');
-          console.warn('⚠️  [AUTH] Backend should create user on first login');
-        } else if (res.status >= 500) {
-          console.error('❌ [AUTH] BACKEND ERROR - Server returned error page');
-          console.error('Check the backend server logs for details');
-        }
-        
-        throw new Error(`Backend error (${res.status}): ${responseText.substring(0, 200)}`);
-      }
-      
-      console.log('👤 [AUTH] User data response:', { 
-        status: res.status, 
-        hasUser: !!data.user,
-        data: data 
-      });
-      
-      if (res.ok && data.user) {
-        console.log('✅ [AUTH] User data loaded:', data.user);
-        setUser(data.user);
-      } else if (res.status === 404) {
-        console.warn('⚠️  [AUTH] User not found in database');
-        console.warn('⚠️  [AUTH] This is normal for first-time users');
-        console.warn('⚠️  [AUTH] Backend should create user automatically');
-      } else {
-        console.error('❌ [AUTH] Failed to fetch user data:', data);
-      }
-    } catch (error: any) {
-      console.error('❌ [AUTH] Error fetching user:', error);
-      console.error('❌ [AUTH] Error details:', {
-        name: error.name,
-        message: error.message,
-        cause: error.cause,
-      });
-      
-      // Provide helpful error messages
-      if (error.message?.includes('Network request failed')) {
-        console.error('❌ [AUTH] NETWORK ERROR - Cannot reach backend server');
-        console.error('Please ensure backend server is running and accessible');
-      } else if (error.message?.includes('Backend error')) {
-        console.error('❌ [AUTH] BACKEND ERROR - The server returned an error');
-        console.error('Please check the backend server logs for details');
-      }
+    if (!force && hasFetchedUserRef.current) {
+      console.log('ℹ️  [AUTH] User data already fetched this session, skipping');
+      return;
     }
-  };
+
+    if (userFetchRequestRef.current) {
+      console.log('ℹ️  [AUTH] User fetch already in progress, reusing promise');
+      return userFetchRequestRef.current;
+    }
+
+    const retryDelaysMs = [0, 800, 2000];
+    let lastError: Error | null = null;
+
+    const requestPromise = (async () => {
+      setIsLoading(true);
+
+      try {
+        console.log('👤 [AUTH] Fetching user data with hashed ID:', userHash);
+        // CRITICAL: Use userHash parameter, not userId!
+        const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
+        if (!url) {
+          console.error('❌ [AUTH] TEE enclave URL not configured for user fetch');
+          return;
+        }
+
+        console.log('🌐 [AUTH] Fetching from URL:', url);
+
+        for (const delay of retryDelaysMs) {
+          if (delay) {
+            await sleep(delay);
+          }
+
+          try {
+            const res = await fetch(url, {
+              method: 'GET',
+              headers: {
+                'Content-Type': 'application/json',
+              },
+            });
+
+            console.log('📡 [AUTH] User endpoint response status:', res.status, res.statusText);
+
+            // Get response as text first to handle non-JSON responses
+            const responseText = await res.text();
+
+            if (!res.ok) {
+              const transient = res.status === 429 || res.status >= 500;
+              const errorMessage = `Failed to fetch user (${res.status})`;
+              console.error('❌ [AUTH] User endpoint error:', {
+                status: res.status,
+                textPreview: responseText.substring(0, 200),
+              });
+
+              if (transient) {
+                lastError = new Error(errorMessage);
+                continue;
+              }
+              throw new Error(errorMessage);
+            }
+
+            // Try to parse as JSON
+            let data;
+            try {
+              data = JSON.parse(responseText);
+            } catch (parseError) {
+              console.error('❌ [AUTH] User endpoint returned non-JSON response');
+              console.error('❌ [AUTH] Status:', res.status);
+              console.error('❌ [AUTH] Response body:', responseText.substring(0, 500));
+              throw new Error('User endpoint returned non-JSON response');
+            }
+
+            console.log('👤 [AUTH] User data response:', {
+              status: res.status,
+              hasUser: !!data.user,
+              data: data
+            });
+
+            if (data.user) {
+              const normalizedUser: User = {
+                ...data.user,
+                walletAddress:
+                  data.user.walletAddress ||
+                  data.user.wallet_address ||
+                  account?.address ||
+                  '',
+              };
+              console.log('✅ [AUTH] User data loaded:', normalizedUser);
+              setUser(normalizedUser);
+              hasFetchedUserRef.current = true;
+              setError(null);
+            } else {
+              throw new Error('User payload missing in response');
+            }
+            return;
+          } catch (err: any) {
+            lastError = err instanceof Error ? err : new Error('Failed to fetch user');
+          }
+        }
+
+        if (lastError) {
+          throw lastError;
+        }
+      } catch (error: any) {
+        console.error('❌ [AUTH] Error fetching user:', error);
+        console.error('❌ [AUTH] Error details:', {
+          name: error.name,
+          message: error.message,
+          cause: error.cause,
+        });
+
+        // Provide helpful error messages
+        if (error.message?.includes('Network request failed')) {
+          console.error('❌ [AUTH] NETWORK ERROR - Cannot reach backend server');
+          console.error('Please ensure backend server is running and accessible');
+        } else if (error.message?.includes('Backend error')) {
+          console.error('❌ [AUTH] BACKEND ERROR - The server returned an error');
+          console.error('Please check the backend server logs for details');
+        }
+
+        setUser(null);
+        setError(error.message || 'Failed to fetch user');
+        throw error;
+      } finally {
+        setIsLoading(false);
+      }
+    })().finally(() => {
+      userFetchRequestRef.current = null;
+    });
+
+    userFetchRequestRef.current = requestPromise;
+    return requestPromise;
+  }, [sleep, userHash]);
 
   useEffect(() => {
-    fetchUser();
-  }, [userHash]);
+    fetchUser().catch((err) => {
+      console.error('❌ [AUTH] Failed to fetch user on hash update:', err);
+    });
+  }, [userHash, fetchUser]);
 
   // Persist wallet address in AsyncStorage and clear password verification on logout
   useEffect(() => {
@@ -308,7 +446,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     } else {
       // User logged out - clear wallet address and password verification
       AsyncStorage.removeItem('walletAddress');
-      
+
       // Clear all password verifications (in case user had multiple wallets)
       AsyncStorage.getAllKeys().then(keys => {
         const passwordKeys = keys.filter(key => key.startsWith('pryv_password_verified_'));
@@ -331,8 +469,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     userHash,
     isAuthenticated: !!account && !!userHash,
     isLoading,
+    error: error,
     walletAddressDisplayString,
-    refreshUser: fetchUser,
+    refreshUser: async () => {
+      setError(null);
+      await fetchUser({ force: true });
+    },
   };
 
   // Log authentication state changes
@@ -355,4 +497,3 @@ export function useAccount() {
   }
   return context;
 }
-
