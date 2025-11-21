@@ -13,9 +13,9 @@ Enable development signing in the Signing & Capabilities editor.
 
 The Xcode project has `CODE_SIGN_ENTITLEMENTS = PryvChat/PryvChat.entitlements` configured, but the build command disables code signing with `CODE_SIGN_IDENTITY=-`. Xcode requires code signing when entitlements are specified, even if the entitlements file is empty.
 
-## Recommended fix for Xcode Cloud
+## Recommended fix for Xcode Cloud (no signing override)
 
-Use automatic signing and drop the identity override. Update the Cloud “Archive” step to:
+Use automatic signing and **do not** pass a `CODE_SIGN_IDENTITY` override. Update the Cloud “Archive” step to:
 
 ```bash
 xcodebuild archive \
@@ -26,7 +26,7 @@ xcodebuild archive \
   -derivedDataPath /Volumes/workspace/DerivedData \
   -resultBundleVersion 3 \
   -resultBundlePath /Volumes/workspace/resultbundle.xcresult \
-  -resultStreamPath /Volumes/workspace/tmp/resultBundleStreamXXXX.json \
+  -resultStreamPath /Volumes/workspace/tmp/resultBundleStreamXXXX.json \  # replace with Cloud-provided path
   -IDEPostProgressNotifications=YES \
   CODE_SIGN_STYLE=Automatic \
   DEVELOPMENT_TEAM=NM297ZD5MY \
@@ -34,12 +34,12 @@ xcodebuild archive \
   -hideShellScriptEnvironment
 ```
 
-Key changes vs the failing command:
-- Removed `CODE_SIGN_IDENTITY=-` (don’t disable signing when entitlements are present)
+Key changes:
+- Removed `CODE_SIGN_IDENTITY=-` (do not disable signing in Cloud)
 - Removed `AD_HOC_CODE_SIGNING_ALLOWED=YES` (not needed with automatic signing)
-- Keep `CODE_SIGN_ENTITLEMENTS` as-is so the project can expand later if new capabilities are added
+- Keep `CODE_SIGN_ENTITLEMENTS` as-is so future capabilities work
 
-This is the safest approach for Cloud and matches Apple’s expectations for archive builds.
+This is the safest approach for Cloud and matches Apple’s expectations for archive builds. Ensure your Xcode Cloud workflow actually uses this command (replace any older step that still includes `CODE_SIGN_IDENTITY=-`).
 
 ## Other options (use only if needed)
 
