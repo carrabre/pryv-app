@@ -50,6 +50,31 @@ target 'PryvChat' do
       :ccache_enabled => podfile_properties['apple.ccacheEnabled'] == 'true',
     )
 
+    # Align DEFINES_MODULE across specific pods to avoid CocoaPods xcconfig merge errors.
+    %w[expo-dev-menu Main ReactNativeCompatibles SafeAreaView Vendored].each do |pod_name|
+      target_installation_result = installer.target_installation_results.pod_target_installation_results[pod_name]
+      pod_target = installer.pod_targets.find { |t| t.name == pod_name }
+
+      # Update generated xcconfig-level setting used during merge.
+      pod_target&.build_settings&.each do |_config_name, settings|
+        settings.build_settings['DEFINES_MODULE'] = 'YES' if settings.respond_to?(:build_settings)
+      end
+
+      # Update the native target build settings as well.
+      next unless target_installation_result
+
+      target_installation_result.native_target.build_configurations.each do |config|
+        config.build_settings['DEFINES_MODULE'] = 'YES'
+      end
+    end
+
+    # As a backstop, force the xcconfig attribute used during merge for all configs.
+    installer.aggregate_targets.each do |aggregate_target|
+      aggregate_target.xcconfigs.each_value do |xcconfig|
+        xcconfig.attributes['DEFINES_MODULE'] = 'YES'
+      end
+    end
+
     # This is necessary for Xcode 14, because it signs resource bundles by default
     # when building for devices.
     installer.target_installation_results.pod_target_installation_results
