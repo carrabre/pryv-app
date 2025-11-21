@@ -3557,10 +3557,10 @@
   resolved "https://registry.npmjs.org/@thirdweb-dev/insight/-/insight-1.1.1.tgz"
   integrity sha512-24oRscLTW9Mod+XpyLlusLxZIZjqQv0XFNSV4lR5u9eoRPaA/BG2HtlVPr0DUtguzTbEyBz98++s5UWleqchVg==
 
-"@thirdweb-dev/react-native-adapter@^1.5.4":
-  version "1.5.4"
-  resolved "https://registry.npmjs.org/@thirdweb-dev/react-native-adapter/-/react-native-adapter-1.5.4.tgz"
-  integrity sha512-BKZ3E0iKcpZt8+c0YpGKzb1epIO3ZExG6tIZCob9uHcEcy38abVTzD5cLiJcX10wPynavzsUkwqutetFPa+Xow==
+"@thirdweb-dev/react-native-adapter@^1.5.5":
+  version "1.5.5"
+  resolved "https://registry.npmjs.org/@thirdweb-dev/react-native-adapter/-/react-native-adapter-1.5.5.tgz"
+  integrity sha512-sausBRyXHLqMLPup5tXpRVZiqIEqFLHF9SvjtRG+zwNgmW8/FHbmtIoLOB1fscEsNVJN6vLDQ/6+yMpG3OIrbQ==
   dependencies:
     "@aws-sdk/client-kms" "3.592.0"
     "@aws-sdk/client-lambda" "3.592.0"
