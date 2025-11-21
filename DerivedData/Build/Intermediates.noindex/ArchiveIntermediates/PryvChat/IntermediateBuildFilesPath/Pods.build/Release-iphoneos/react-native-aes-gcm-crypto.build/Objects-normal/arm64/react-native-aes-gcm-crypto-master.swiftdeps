@@ -1,0 +1,7 @@
+version: "Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)"
+options: "19e0a8b7a02505abe8a3c1587d15d3dc6f86e042d95d2f8bef96dd42e226416d"
+build_start_time: [1763569526, 916296000]
+build_end_time: [1763569618, 935469000]
+inputs:
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-aes-gcm-crypto/ios/AesGcmCrypto.swift": [1762056566, 451999000]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-aes-gcm-crypto/ios/Data+hex.swift": [1762056566, 451999000]

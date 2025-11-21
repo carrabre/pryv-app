@@ -1,0 +1,25 @@
+{
+  "" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/expo-dev-menu-interface-master.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/expo-dev-menu-interface-master.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/expo-dev-menu-interface-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/expo-dev-menu-interface-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/expo-dev-menu-interface-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/expo-dev-menu-interface-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu-interface/ios/DevMenuBridgeProtocol.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/DevMenuBridgeProtocol.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/DevMenuBridgeProtocol.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/DevMenuBridgeProtocol.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu-interface/ios/DevMenuManagerProtocol.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/DevMenuManagerProtocol.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/DevMenuManagerProtocol.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/DevMenuManagerProtocol.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu-interface/ios/DevMenuUIResponderExtensionProtocol.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/DevMenuUIResponderExtensionProtocol.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/DevMenuUIResponderExtensionProtocol.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu-interface.build/Objects-normal/arm64/DevMenuUIResponderExtensionProtocol.o"
+  }
+}

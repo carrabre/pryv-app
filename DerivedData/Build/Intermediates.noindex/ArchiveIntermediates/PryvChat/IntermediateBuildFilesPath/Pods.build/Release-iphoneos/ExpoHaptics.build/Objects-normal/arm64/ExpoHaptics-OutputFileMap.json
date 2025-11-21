@@ -1,0 +1,15 @@
+{
+  "" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoHaptics.build/Objects-normal/arm64/ExpoHaptics-master.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoHaptics.build/Objects-normal/arm64/ExpoHaptics-master.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoHaptics.build/Objects-normal/arm64/ExpoHaptics-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoHaptics.build/Objects-normal/arm64/ExpoHaptics-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoHaptics.build/Objects-normal/arm64/ExpoHaptics-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoHaptics.build/Objects-normal/arm64/ExpoHaptics-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-haptics/ios/HapticsModule.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/ExpoHaptics.build/Objects-normal/arm64/HapticsModule.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoHaptics.build/Objects-normal/arm64/HapticsModule.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoHaptics.build/Objects-normal/arm64/HapticsModule.o"
+  }
+}

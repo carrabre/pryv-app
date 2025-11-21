@@ -1,0 +1,41 @@
+dependencies: \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/build/generated/ios/rngesturehandler_codegen/rngesturehandler_codegen-generated.mm \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Target\ Support\ Files/ReactCodegen/ReactCodegen-prefix.pch \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/build/generated/ios/rngesturehandler_codegen/rngesturehandler_codegen.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/RCTRequired/RCTRequired/RCTRequired.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/RCTTypeSafety/RCTTypeSafety/RCTConvertHelpers.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/FBLazyVector/FBLazyVector/FBLazyVector.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/FBLazyVector/FBLazyVector/FBLazyIterator.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/RCTTypeSafety/RCTTypeSafety/RCTTypedModuleConstants.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeModule.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTDefines.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTInspectorDevServerHelper.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTPackagerConnection.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTJSThread.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/RCTDeprecation/RCTDeprecation.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBundleManager.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTCxxConvert.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTManagedPointer.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-NativeModulesApple/ReactCommon/RCTTurboModule.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridge.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeDelegate.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTJavaScriptLoader.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeModuleDecorator.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTFrameUpdate.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTInvalidating.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeConstants.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTConstants.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTModuleMethod.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeMethod.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTNullability.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-callinvoker/ReactCommon/CallInvoker.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-callinvoker/ReactCommon/SchedulerPriority.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/ReactCommon/TurboModule.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-jsi/jsi/jsi.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-jsi/jsi/jsi-inl.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/react/bridging/EventEmitter.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/react/bridging/Function.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/react/bridging/Base.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/react/bridging/Convert.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/react/bridging/CallbackWrapper.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/react/bridging/LongLivedObject.h

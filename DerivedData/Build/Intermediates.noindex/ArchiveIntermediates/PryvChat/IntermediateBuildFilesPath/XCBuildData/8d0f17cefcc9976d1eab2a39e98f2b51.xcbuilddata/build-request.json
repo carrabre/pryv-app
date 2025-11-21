@@ -1,0 +1,90 @@
+{
+  "buildCommand" : {
+    "command" : "build",
+    "skipDependencies" : false,
+    "style" : "buildAndRun"
+  },
+  "configuredTargets" : [
+    {
+      "guid" : "56532bfe1e5ae8d1bc2695060966b3687ceb6b36bcfc2fb90f69ac96de4975d6"
+    }
+  ],
+  "containerPath" : "/Users/ac-finc/Documents/GitHub/expo-starter/ios/PryvChat.xcworkspace",
+  "continueBuildingAfterErrors" : false,
+  "dependencyScope" : "workspace",
+  "enableIndexBuildArena" : false,
+  "hideShellScriptEnvironment" : true,
+  "parameters" : {
+    "action" : "install",
+    "activeArchitecture" : "undefined_arch",
+    "activeRunDestination" : {
+      "disableOnlyActiveArch" : true,
+      "platform" : "iphoneos",
+      "sdk" : "iphoneos18.5",
+      "sdkVariant" : "iphoneos",
+      "supportedArchitectures" : [
+        "armv4t",
+        "armv5",
+        "armv6",
+        "armv7",
+        "armv7f",
+        "armv7s",
+        "armv7k",
+        "arm64",
+        "arm64e"
+      ],
+      "targetArchitecture" : "undefined_arch"
+    },
+    "arenaInfo" : {
+      "buildIntermediatesPath" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex",
+      "buildProductsPath" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Products",
+      "derivedDataPath" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData",
+      "indexDataStoreFolderPath" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Index.noindex/DataStore",
+      "indexEnableDataStore" : true,
+      "indexPCHPath" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Index.noindex/PrecompiledHeaders",
+      "pchPath" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/PrecompiledHeaders"
+    },
+    "configurationName" : "Release",
+    "overrides" : {
+      "commandLine" : {
+        "table" : {
+          "AD_HOC_CODE_SIGNING_ALLOWED" : "YES",
+          "CODE_SIGN_STYLE" : "Automatic",
+          "COMPILER_INDEX_STORE_ENABLE" : "NO",
+          "DEVELOPMENT_TEAM" : "NM297ZD5MY"
+        }
+      },
+      "synthesized" : {
+        "table" : {
+          "ACTION" : "install",
+          "ASSET_PACK_FOLDER_PATH" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/InstallationBuildProductsLocation/OnDemandResources",
+          "ASSETCATALOG_COMPILER_FLATTENED_APP_ICON_PATH" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/ProductIcon.png",
+          "COLOR_DIAGNOSTICS" : "YES",
+          "DEPLOYMENT_LOCATION" : "YES",
+          "DEPLOYMENT_POSTPROCESSING" : "YES",
+          "diagnostic_message_length" : "27",
+          "DSTROOT" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/InstallationBuildProductsLocation",
+          "EMBED_ASSET_PACKS_IN_PRODUCT_BUNDLE" : "NO",
+          "ENABLE_PREVIEWS" : "NO",
+          "ENABLE_SIGNATURE_AGGREGATION" : "YES",
+          "ENABLE_XOJIT_PREVIEWS" : "YES",
+          "INDEX_ENABLE_DATA_STORE" : "NO",
+          "MESSAGES_APPLICATION_EXTENSION_SUPPORT_FOLDER_PATH" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/MessagesApplicationExtensionSupport",
+          "MESSAGES_APPLICATION_SUPPORT_FOLDER_PATH" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/MessagesApplicationSupport",
+          "OBJROOT" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath",
+          "SHARED_PRECOMPS_DIR" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/PrecompiledHeaders",
+          "SIGNATURE_METADATA_FOLDER_PATH" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Signatures",
+          "SWIFT_STDLIB_TOOL_UNSIGNED_DESTINATION_DIR" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/SwiftSupport",
+          "SYMROOT" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath",
+          "WATCHKIT_2_SUPPORT_FOLDER_PATH" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/WatchKitSupport2"
+        }
+      }
+    }
+  },
+  "schemeCommand" : "archive",
+  "showNonLoggedProgress" : true,
+  "useDryRun" : false,
+  "useImplicitDependencies" : true,
+  "useLegacyBuildLocations" : false,
+  "useParallelTargets" : true
+}

@@ -1,0 +1,12 @@
+version: "Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)"
+options: "c4f5e3e6ef92979bd9f8bc579e9be78d2d04c0c36eef5ffb2b6700efbb977f66"
+build_start_time: [1763569527, 504846000]
+build_end_time: [1763569618, 940198000]
+inputs:
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-passkey/ios/Passkey.swift": [1762056566, 757999000]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-passkey/ios/PasskeyDelegate.swift": [1762056566, 757999000]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-passkey/ios/PasskeyErrors.swift": [1762056566, 757999000]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-passkey/ios/PasskeyHelper.swift": [1762056566, 757999000]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-passkey/ios/PasskeyOptions.swift": [1762056566, 757999000]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-passkey/ios/PasskeyResponses.swift": [1762056566, 757999000]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-passkey/ios/PasskeyShared.swift": [1762056566, 757999000]

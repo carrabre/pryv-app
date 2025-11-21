@@ -1,0 +1,12 @@
+module React_Codegen {
+  umbrella header "React-Codegen-umbrella.h"
+
+  export *
+  module * { export * }
+}
+
+
+module React_Codegen.Swift {
+  header "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/React-Codegen/Swift Compatibility Header/React_Codegen-Swift.h"
+  requires objc
+}

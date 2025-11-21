@@ -1,0 +1,120 @@
+{
+  "" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/expo-dev-launcher-master.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/expo-dev-launcher-master.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/expo-dev-launcher-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/expo-dev-launcher-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/expo-dev-launcher-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/expo-dev-launcher-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/DevLauncherAuth.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherAuth.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherAuth.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherAuth.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/DevLauncherExceptions.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherExceptions.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherExceptions.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherExceptions.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/DevLauncherInternal.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherInternal.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherInternal.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherInternal.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/DevLauncherNetworkInterceptor.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherNetworkInterceptor.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherNetworkInterceptor.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/DevLauncherNetworkInterceptor.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/EXDevLauncherInstallationIDHelper.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherInstallationIDHelper.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherInstallationIDHelper.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherInstallationIDHelper.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/EXDevLauncherPendingDeepLinkListener.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherPendingDeepLinkListener.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherPendingDeepLinkListener.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherPendingDeepLinkListener.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/EXDevLauncherPendingDeepLinkRegistry.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherPendingDeepLinkRegistry.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherPendingDeepLinkRegistry.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherPendingDeepLinkRegistry.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/EXDevLauncherRecentlyOpenedAppsRegistry.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherRecentlyOpenedAppsRegistry.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherRecentlyOpenedAppsRegistry.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherRecentlyOpenedAppsRegistry.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/EXDevLauncherURLHelper.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherURLHelper.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherURLHelper.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherURLHelper.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/EXDevLauncherUtils.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherUtils.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherUtils.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherUtils.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/Errors/EXDevLauncherAppError.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherAppError.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherAppError.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherAppError.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/Errors/EXDevLauncherErrorManager.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherErrorManager.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherErrorManager.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherErrorManager.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/Errors/EXDevLauncherErrorRegistry.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherErrorRegistry.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherErrorRegistry.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherErrorRegistry.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/Errors/EXDevLauncherErrorViewController.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherErrorViewController.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherErrorViewController.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherErrorViewController.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/Errors/EXDevLauncherStackTrace.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherStackTrace.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherStackTrace.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherStackTrace.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/Errors/EXDevLauncherUncaughtExceptionHandler.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherUncaughtExceptionHandler.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherUncaughtExceptionHandler.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherUncaughtExceptionHandler.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/Logs/EXDevLauncherRemoteLogsManager.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherRemoteLogsManager.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherRemoteLogsManager.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherRemoteLogsManager.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/Manifest/EXDevLauncherManifestHelper.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherManifestHelper.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherManifestHelper.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherManifestHelper.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/ReactDelegateHandler/ExpoDevLauncherAppDelegateSubscriber.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/ExpoDevLauncherAppDelegateSubscriber.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/ExpoDevLauncherAppDelegateSubscriber.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/ExpoDevLauncherAppDelegateSubscriber.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/ReactDelegateHandler/ExpoDevLauncherReactDelegateHandler.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/ExpoDevLauncherReactDelegateHandler.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/ExpoDevLauncherReactDelegateHandler.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/ExpoDevLauncherReactDelegateHandler.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/ReactNative/EXDevLauncherBundleURLProviderInterceptor.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherBundleURLProviderInterceptor.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherBundleURLProviderInterceptor.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherBundleURLProviderInterceptor.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-launcher/ios/ReactNative/EXDevLauncherRedBoxInterceptor.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherRedBoxInterceptor.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherRedBoxInterceptor.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-launcher.build/Objects-normal/arm64/EXDevLauncherRedBoxInterceptor.o"
+  }
+}

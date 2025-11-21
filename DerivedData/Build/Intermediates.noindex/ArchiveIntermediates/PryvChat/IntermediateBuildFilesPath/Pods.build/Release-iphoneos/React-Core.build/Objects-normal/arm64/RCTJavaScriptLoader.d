@@ -1,0 +1,47 @@
+dependencies: \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTJavaScriptLoader.mm \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Target\ Support\ Files/React-Core/React-Core-prefix.pch \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTJavaScriptLoader.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTDefines.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTInspectorDevServerHelper.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTPackagerConnection.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-cxxreact/cxxreact/JSBundleType.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/RCT-Folly/folly/Portability.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/RCT-Folly/folly/CPortability.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/RCT-Folly/folly/portability/Config.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTBridge.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTBridgeDelegate.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTJavaScriptLoader.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTBridgeModule.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTJSThread.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/RCTDeprecation/RCTDeprecation.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTBundleManager.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTBridgeModuleDecorator.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTFrameUpdate.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTInvalidating.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTBridgeConstants.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTConstants.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTConvert.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTAnimationType.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTBorderCurve.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTBorderStyle.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTCursor.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTLog.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTAssert.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTUtils.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTPointerEvents.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTTextDecorationLineType.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/Yoga/yoga/Yoga.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/Yoga/yoga/YGConfig.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/Yoga/yoga/YGEnums.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/Yoga/yoga/YGMacros.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/Yoga/yoga/YGNode.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/Yoga/yoga/YGNodeLayout.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/Yoga/yoga/YGNodeStyle.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/Yoga/yoga/YGValue.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/Yoga/yoga/YGPixelGrid.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTMultipartDataTask.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/React-Core/React/RCTMultipartStreamReader.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTPerformanceLogger.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTPLTag.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native/React/Base/RCTUtils.h

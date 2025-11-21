@@ -1,0 +1,30 @@
+{
+  "" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/EXManifests-master.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/EXManifests-master.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/EXManifests-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/EXManifests-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/EXManifests-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/EXManifests-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-manifests/ios/EXManifests/EmbeddedManifest.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/EmbeddedManifest.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/EmbeddedManifest.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/EmbeddedManifest.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-manifests/ios/EXManifests/ExpoUpdatesManifest.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/ExpoUpdatesManifest.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/ExpoUpdatesManifest.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/ExpoUpdatesManifest.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-manifests/ios/EXManifests/Manifest.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/Manifest.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/Manifest.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/Manifest.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-manifests/ios/EXManifests/ManifestFactory.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/ManifestFactory.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/ManifestFactory.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/EXManifests.build/Objects-normal/arm64/ManifestFactory.o"
+  }
+}

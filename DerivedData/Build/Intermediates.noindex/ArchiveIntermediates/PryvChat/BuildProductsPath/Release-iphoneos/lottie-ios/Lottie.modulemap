@@ -1,0 +1,12 @@
+module Lottie {
+  umbrella header "lottie-ios-umbrella.h"
+
+  export *
+  module * { export * }
+}
+
+
+module Lottie.Swift {
+  header "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/lottie-ios/Swift Compatibility Header/Lottie-Swift.h"
+  requires objc
+}

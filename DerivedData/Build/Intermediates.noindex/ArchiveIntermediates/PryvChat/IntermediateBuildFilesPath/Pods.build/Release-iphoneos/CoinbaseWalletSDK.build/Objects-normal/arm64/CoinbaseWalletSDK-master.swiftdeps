@@ -1,0 +1,35 @@
+version: "Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)"
+options: "6a58ffbc0b5c57aa6220a9dd7f10ade3d78bbc7d889aa740052ad7810b1a0b8e"
+build_start_time: [1763569506, 311082000]
+build_end_time: [1763569584, 206256000]
+inputs:
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/CoinbaseWalletSDK.swift": [1763525689, 409948773]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Error.swift": [1763525689, 412389044]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Key/Key+RawRepresentable.swift": [1763525689, 416324119]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Key/KeyManager.swift": [1763525689, 415924324]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Key/KeyStorage.swift": [1763525689, 416063783]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Key/KeyStorageItem.swift": [1763525689, 416195576]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Cipher.swift": [1763525689, 413004758]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/EncryptedMessage.swift": [1763525689, 413145009]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/JSONString.swift": [1763525689, 414583854]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Message.swift": [1763525689, 414264560]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/MessageConverter.swift": [1763525689, 414118142]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/Account.swift": [1763525689, 415242818]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/Action.swift": [1763525689, 415373236]
+  ? "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/EncryptedRequestContent.swift"
+  : [1763525689, 415686947]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/Request.swift": [1763525689, 415120359]
+  ? "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/RequestMessage.swift"
+  : [1763525689, 414964524]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/Web3JSONRPC.swift": [1763525689, 414833565]
+  ? "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Response/ActionResult.swift"
+  : [1763525689, 413482637]
+  ? "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Response/EncryptedResponseContent.swift"
+  : [1763525689, 413678347]
+  ? "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Response/ResponseMessage.swift"
+  : [1763525689, 413840806]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/URL+extension.swift": [1763525689, 414424770]
+  ? "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Resources/CoinbaseWalletSDK+version.swift"
+  : [1763525689, 412656380]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Task/Task.swift": [1763525689, 416717706]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Task/TaskManager.swift": [1763525689, 416550579]

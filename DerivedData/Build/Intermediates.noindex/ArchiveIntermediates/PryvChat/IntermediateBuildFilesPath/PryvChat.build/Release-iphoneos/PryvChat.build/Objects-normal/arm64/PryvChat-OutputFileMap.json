@@ -1,0 +1,38 @@
+{
+  "" : {
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/PryvChat-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/PryvChat-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/PryvChat-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/PryvChat-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/DerivedSources/GeneratedAssetSymbols.swift" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/GeneratedAssetSymbols.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/GeneratedAssetSymbols.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/GeneratedAssetSymbols.dia",
+    "index-unit-output-path" : "/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/GeneratedAssetSymbols.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/GeneratedAssetSymbols.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/GeneratedAssetSymbols.o",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/GeneratedAssetSymbols.swiftdeps",
+    "swiftmodule" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/GeneratedAssetSymbols~partial.swiftmodule"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Target Support Files/Pods-PryvChat/ExpoModulesProvider.swift" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/ExpoModulesProvider.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/ExpoModulesProvider.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/ExpoModulesProvider.dia",
+    "index-unit-output-path" : "/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/ExpoModulesProvider.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/ExpoModulesProvider.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/ExpoModulesProvider.o",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/ExpoModulesProvider.swiftdeps",
+    "swiftmodule" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/ExpoModulesProvider~partial.swiftmodule"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/PryvChat/AppDelegate.swift" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/AppDelegate.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/AppDelegate.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/AppDelegate.dia",
+    "index-unit-output-path" : "/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/AppDelegate.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/AppDelegate.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/AppDelegate.o",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/AppDelegate.swiftdeps",
+    "swiftmodule" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/PryvChat.build/Release-iphoneos/PryvChat.build/Objects-normal/arm64/AppDelegate~partial.swiftmodule"
+  }
+}

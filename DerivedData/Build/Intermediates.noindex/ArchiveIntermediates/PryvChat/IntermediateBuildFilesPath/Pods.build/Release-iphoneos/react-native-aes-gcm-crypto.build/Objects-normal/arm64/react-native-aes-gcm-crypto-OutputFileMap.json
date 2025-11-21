@@ -1,0 +1,20 @@
+{
+  "" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/react-native-aes-gcm-crypto-master.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/react-native-aes-gcm-crypto-master.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/react-native-aes-gcm-crypto-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/react-native-aes-gcm-crypto-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/react-native-aes-gcm-crypto-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/react-native-aes-gcm-crypto-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-aes-gcm-crypto/ios/AesGcmCrypto.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/AesGcmCrypto-dd0d9c1e0c635fc56336494fc8f652b6.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/AesGcmCrypto-dd0d9c1e0c635fc56336494fc8f652b6.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/AesGcmCrypto-dd0d9c1e0c635fc56336494fc8f652b6.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-aes-gcm-crypto/ios/Data+hex.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/Data+hex.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/Data+hex.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/react-native-aes-gcm-crypto.build/Objects-normal/arm64/Data+hex.o"
+  }
+}

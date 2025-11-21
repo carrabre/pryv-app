@@ -1,0 +1,9 @@
+version: "Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)"
+options: "12b89b3aa538b658ef7ae80315f606c75e0ed0c68b389f39adab8bc331cd8671"
+build_start_time: [1763569712, 277457000]
+build_end_time: [1763569862, 483920000]
+inputs:
+  ? "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/lottie-react-native/ios/LottieReactNative/AnimationViewManagerModule.swift"
+  : [1762503114, 793999000]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/lottie-react-native/ios/LottieReactNative/ContainerView.swift": [1762503114, 793999000]
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/lottie-react-native/ios/LottieReactNative/PlatformColor.swift": [1762503114, 793999000]

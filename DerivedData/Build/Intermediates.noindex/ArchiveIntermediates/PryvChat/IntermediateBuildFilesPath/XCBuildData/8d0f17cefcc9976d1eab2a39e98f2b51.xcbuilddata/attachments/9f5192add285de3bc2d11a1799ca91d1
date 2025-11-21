@@ -1,0 +1,25 @@
+{
+  "" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/lottie-react-native-master.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/lottie-react-native-master.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/lottie-react-native-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/lottie-react-native-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/lottie-react-native-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/lottie-react-native-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/lottie-react-native/ios/LottieReactNative/AnimationViewManagerModule.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/AnimationViewManagerModule.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/AnimationViewManagerModule.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/AnimationViewManagerModule.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/lottie-react-native/ios/LottieReactNative/ContainerView.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/ContainerView.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/ContainerView.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/ContainerView.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/lottie-react-native/ios/LottieReactNative/PlatformColor.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/PlatformColor.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/PlatformColor.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/lottie-react-native.build/Objects-normal/arm64/PlatformColor.o"
+  }
+}

@@ -1,0 +1,32 @@
+dependencies: \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/usr/include/Darwin.modulemap \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/@react-native-community/netinfo/ios/RNCNetInfo.m \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Target\ Support\ Files/react-native-netinfo/react-native-netinfo-prefix.pch \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/System/Library/Frameworks/UIKit.framework/Modules/module.modulemap \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/System/Library/Frameworks/Foundation.framework/Modules/module.modulemap \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/@react-native-community/netinfo/ios/RNCNetInfo.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTEventEmitter.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridge.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeDelegate.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTJavaScriptLoader.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTDefines.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTInspectorDevServerHelper.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTPackagerConnection.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeModule.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTJSThread.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Private/RCTDeprecation/RCTDeprecation.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBundleManager.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeModuleDecorator.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTFrameUpdate.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTInvalidating.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeConstants.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTConstants.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/@react-native-community/netinfo/ios/RNCConnectionStateWatcher.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/@react-native-community/netinfo/ios/RNCConnectionState.h \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/System/Library/Frameworks/SystemConfiguration.framework/Modules/module.modulemap \
+  /Applications/Xcode.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/System/Library/Frameworks/CoreTelephony.framework/Modules/module.modulemap \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTAssert.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTEventDispatcher.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTEventDispatcherProtocol.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTBridgeProxy.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-Core/React/RCTInitializing.h

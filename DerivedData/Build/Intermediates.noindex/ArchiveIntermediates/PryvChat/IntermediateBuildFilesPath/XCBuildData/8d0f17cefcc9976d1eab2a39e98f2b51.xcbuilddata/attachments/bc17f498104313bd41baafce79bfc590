@@ -1,0 +1,130 @@
+{
+  "" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK-master.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK-master.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/CoinbaseWalletSDK.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Error.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Error.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Error.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Error.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Key/Key+RawRepresentable.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Key+RawRepresentable.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Key+RawRepresentable.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Key+RawRepresentable.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Key/KeyManager.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/KeyManager.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/KeyManager.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/KeyManager.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Key/KeyStorage.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/KeyStorage.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/KeyStorage.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/KeyStorage.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Key/KeyStorageItem.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/KeyStorageItem.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/KeyStorageItem.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/KeyStorageItem.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Cipher.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Cipher.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Cipher.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Cipher.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/EncryptedMessage.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/EncryptedMessage.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/EncryptedMessage.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/EncryptedMessage.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/JSONString.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/JSONString.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/JSONString.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/JSONString.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Message.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Message.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Message.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Message.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/MessageConverter.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/MessageConverter.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/MessageConverter.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/MessageConverter.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/Account.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Account.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Account.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Account.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/Action.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Action.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Action.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Action.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/EncryptedRequestContent.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/EncryptedRequestContent.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/EncryptedRequestContent.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/EncryptedRequestContent.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/Request.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Request.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Request.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Request.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/RequestMessage.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/RequestMessage.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/RequestMessage.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/RequestMessage.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Request/Web3JSONRPC.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Web3JSONRPC.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Web3JSONRPC.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Web3JSONRPC.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Response/ActionResult.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/ActionResult.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/ActionResult.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/ActionResult.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Response/EncryptedResponseContent.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/EncryptedResponseContent.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/EncryptedResponseContent.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/EncryptedResponseContent.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/Response/ResponseMessage.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/ResponseMessage.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/ResponseMessage.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/ResponseMessage.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Message/URL+extension.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/URL+extension.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/URL+extension.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/URL+extension.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Resources/CoinbaseWalletSDK+version.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK+version.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK+version.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/CoinbaseWalletSDK+version.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Task/Task.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Task.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Task.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/Task.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/CoinbaseWalletSDK/ios/CoinbaseWalletSDK/Task/TaskManager.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/TaskManager.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/TaskManager.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/CoinbaseWalletSDK.build/Objects-normal/arm64/TaskManager.o"
+  }
+}

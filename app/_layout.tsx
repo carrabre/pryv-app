@@ -23,6 +23,8 @@ import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
 import { PASSWORD_GATE_ENABLED } from "@/constants/api";
 import { LoadingScreen } from "@/components/LoadingScreen";
 
+import { ErrorScreen } from "@/components/ErrorScreen";
+
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
@@ -36,16 +38,16 @@ if (!thirdwebClientId) {
 function RootLayoutNav() {
 	const router = useRouter();
 	const segments = useSegments();
-	const { isAuthenticated } = useAccount();
+	const { isAuthenticated, error, refreshUser } = useAccount();
 	const { colorScheme } = useTheme();
 
 	// Handle deep links for Stripe redirects and other navigation
 	useEffect(() => {
 		const handleDeepLink = (event: { url: string }) => {
 			const { hostname, path, queryParams } = Linking.parse(event.url);
-			
+
 			console.log('🔗 [LAYOUT] Deep link received:', { hostname, path, queryParams, url: event.url });
-			
+
 			// Handle payment success (pryvapp://payment/success)
 			if (hostname === 'payment' && path === '/success') {
 				console.log('✅ [LAYOUT] Payment successful, session:', queryParams?.session_id);
@@ -157,6 +159,18 @@ function RootLayoutNav() {
 			router.replace('/login');
 		}
 	}, [isAuthenticated, segments]);
+
+	if (error) {
+		return (
+			<NavigationThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
+				<StatusBar
+					backgroundColor={Colors[colorScheme].background}
+					barStyle={colorScheme === "dark" ? "light-content" : "dark-content"}
+				/>
+				<ErrorScreen message={error} onRetry={refreshUser} />
+			</NavigationThemeProvider>
+		);
+	}
 
 	return (
 		<NavigationThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>

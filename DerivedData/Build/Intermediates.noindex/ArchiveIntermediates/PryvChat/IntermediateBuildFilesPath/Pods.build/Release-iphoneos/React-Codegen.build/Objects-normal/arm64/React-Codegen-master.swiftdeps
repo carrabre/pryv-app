@@ -1,0 +1,6 @@
+version: "Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)"
+options: "6cb66582f2c79e434dea4ecb1eaa9b61a54794e9302f6a9364c94fec90891697"
+build_start_time: [1763569505, 252053000]
+build_end_time: [1763569583, 837127000]
+inputs:
+  "/Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/React-Codegen/React-Codegen/Classes/ReplaceMe.swift": [1763525690, 110533166]

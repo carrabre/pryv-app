@@ -1,0 +1,335 @@
+{
+  "" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/expo-dev-menu-master.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/expo-dev-menu-master.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/expo-dev-menu-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/expo-dev-menu-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/expo-dev-menu-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/expo-dev-menu-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/DevMenuAppInstance.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuAppInstance.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuAppInstance.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuAppInstance.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/DevMenuDevOptionsDelegate.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuDevOptionsDelegate.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuDevOptionsDelegate.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuDevOptionsDelegate.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/DevMenuGestureRecognizer.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuGestureRecognizer.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuGestureRecognizer.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuGestureRecognizer.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/DevMenuManager.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuManager.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuManager.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuManager.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/DevMenuPackagerConnectionHandler.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuPackagerConnectionHandler.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuPackagerConnectionHandler.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuPackagerConnectionHandler.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/DevMenuTestInterceptor.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuTestInterceptor.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuTestInterceptor.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuTestInterceptor.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/DevMenuUtils.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuUtils.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuUtils.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuUtils.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/DevMenuViewController.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuViewController.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuViewController.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuViewController.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/DevMenuWindow.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuWindow.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuWindow.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuWindow.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/EXDevMenuDevSettings.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/EXDevMenuDevSettings.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/EXDevMenuDevSettings.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/EXDevMenuDevSettings.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/Interceptors/DevMenuKeyCommandsInterceptor.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuKeyCommandsInterceptor.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuKeyCommandsInterceptor.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuKeyCommandsInterceptor.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/Interceptors/DevMenuMotionInterceptor.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuMotionInterceptor.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuMotionInterceptor.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuMotionInterceptor.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/Interceptors/DevMenuTouchInterceptor.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuTouchInterceptor.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuTouchInterceptor.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuTouchInterceptor.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/Modules/DevMenuInternalModule.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuInternalModule.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuInternalModule.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuInternalModule.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/Modules/DevMenuModule.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuModule.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuModule.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuModule.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/Modules/DevMenuPreferences.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuPreferences.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuPreferences.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuPreferences.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/Modules/MockedSafeAreaViewProvider.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/MockedSafeAreaViewProvider.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/MockedSafeAreaViewProvider.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/MockedSafeAreaViewProvider.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/ConcreteOverlayContainerContextTargetNotchPolicy.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayContainerContextTargetNotchPolicy.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayContainerContextTargetNotchPolicy.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayContainerContextTargetNotchPolicy.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/ConcreteOverlayContainerContextTransitioning.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayContainerContextTransitioning.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayContainerContextTransitioning.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayContainerContextTransitioning.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/ConcreteOverlayContainerDimissingPolicyContext.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayContainerDimissingPolicyContext.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayContainerDimissingPolicyContext.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayContainerDimissingPolicyContext.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/ConcreteOverlayTranslationParameters.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayTranslationParameters.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayTranslationParameters.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ConcreteOverlayTranslationParameters.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/DraggingOverlayContainerTransitionCoordinator.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DraggingOverlayContainerTransitionCoordinator.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DraggingOverlayContainerTransitionCoordinator.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DraggingOverlayContainerTransitionCoordinator.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Extensions/CGFloat+Round.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/CGFloat+Round.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/CGFloat+Round.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/CGFloat+Round.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Extensions/CGGeometry+Utils.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/CGGeometry+Utils.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/CGGeometry+Utils.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/CGGeometry+Utils.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Extensions/OverlayContainerViewControllerDelegate+Defaults.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerViewControllerDelegate+Defaults.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerViewControllerDelegate+Defaults.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerViewControllerDelegate+Defaults.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Extensions/UIPanGesture+Utils.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIPanGesture+Utils.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIPanGesture+Utils.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIPanGesture+Utils.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Extensions/UIScrollViiew+Utils.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIScrollViiew+Utils.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIScrollViiew+Utils.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIScrollViiew+Utils.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Extensions/UIView+Constraints.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIView+Constraints.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIView+Constraints.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIView+Constraints.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Extensions/UIView+Subviews.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIView+Subviews.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIView+Subviews.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIView+Subviews.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Extensions/UIViewController+Children.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIViewController+Children.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIViewController+Children.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/UIViewController+Children.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/HeightContraintOverlayTranslationController.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/HeightContraintOverlayTranslationController.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/HeightContraintOverlayTranslationController.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/HeightContraintOverlayTranslationController.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/InterruptibleAnimatorOverlayContainerTransitionCoordinator.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/InterruptibleAnimatorOverlayContainerTransitionCoordinator.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/InterruptibleAnimatorOverlayContainerTransitionCoordinator.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/InterruptibleAnimatorOverlayContainerTransitionCoordinator.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/OverlayContainerConfiguration.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerConfiguration.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerConfiguration.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerConfiguration.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/OverlayContainerConfigurationImplementation.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerConfigurationImplementation.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerConfigurationImplementation.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerConfigurationImplementation.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/OverlayScrollViewDelegate.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayScrollViewDelegate.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayScrollViewDelegate.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayScrollViewDelegate.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/OverlayScrollViewDelegateProxy.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayScrollViewDelegateProxy.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayScrollViewDelegateProxy.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayScrollViewDelegateProxy.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/OverlayTranslationController.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationController.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationController.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationController.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/OverlayTranslationDriver.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationDriver.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationDriver.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationDriver.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/OverlayTranslationGestureRecognizer.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationGestureRecognizer.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationGestureRecognizer.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationGestureRecognizer.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/PanGestureOverlayTranslationDriver.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/PanGestureOverlayTranslationDriver.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/PanGestureOverlayTranslationDriver.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/PanGestureOverlayTranslationDriver.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/ScrollViewOverlayTranslationDriver.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ScrollViewOverlayTranslationDriver.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ScrollViewOverlayTranslationDriver.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ScrollViewOverlayTranslationDriver.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Views/GroundView.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/GroundView.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/GroundView.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/GroundView.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Views/OverlayContainerView.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerView.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerView.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerView.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Views/OverlayTranslationContainerView.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationContainerView.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationContainerView.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationContainerView.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/Internal/Views/OverlayTranslationView.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationView.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationView.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationView.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayContainerPresentationController.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerPresentationController.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerPresentationController.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerPresentationController.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayContainerSheetDimmingView.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetDimmingView.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetDimmingView.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetDimmingView.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayContainerSheetDismissalPolicy.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetDismissalPolicy.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetDismissalPolicy.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetDismissalPolicy.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayContainerSheetPresentationController.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetPresentationController.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetPresentationController.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetPresentationController.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayContainerSheetPresentationControllerDelegate.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetPresentationControllerDelegate.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetPresentationControllerDelegate.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerSheetPresentationControllerDelegate.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayContainerTransitionCoordinator.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerTransitionCoordinator.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerTransitionCoordinator.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerTransitionCoordinator.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayContainerViewController.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerViewController.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerViewController.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerViewController.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayContainerViewControllerDelegate.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerViewControllerDelegate.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerViewControllerDelegate.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayContainerViewControllerDelegate.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayTransitioningDelegate.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTransitioningDelegate.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTransitioningDelegate.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTransitioningDelegate.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/OverlayTranslationFunction.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationFunction.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationFunction.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/OverlayTranslationFunction.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/PassThroughView.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/PassThroughView.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/PassThroughView.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/PassThroughView.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/RubberBandOverlayTranslationFunction.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/RubberBandOverlayTranslationFunction.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/RubberBandOverlayTranslationFunction.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/RubberBandOverlayTranslationFunction.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/RushingForwardTargetNotchPolicy.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/RushingForwardTargetNotchPolicy.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/RushingForwardTargetNotchPolicy.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/RushingForwardTargetNotchPolicy.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/OverlayContainer/SpringOverlayTranslationAnimationController.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/SpringOverlayTranslationAnimationController.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/SpringOverlayTranslationAnimationController.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/SpringOverlayTranslationAnimationController.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/ios/ReactDelegateHandler/ExpoDevMenuReactDelegateHandler.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ExpoDevMenuReactDelegateHandler.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ExpoDevMenuReactDelegateHandler.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/ExpoDevMenuReactDelegateHandler.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/vendored/react-native-safe-area-context/ios/SafeAreaView/DevMenuRNCSafeAreaProvider.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaProvider.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaProvider.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaProvider.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/vendored/react-native-safe-area-context/ios/SafeAreaView/DevMenuRNCSafeAreaProviderManager.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaProviderManager.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaProviderManager.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaProviderManager.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/vendored/react-native-safe-area-context/ios/SafeAreaView/DevMenuRNCSafeAreaViewEdges.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaViewEdges.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaViewEdges.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaViewEdges.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/vendored/react-native-safe-area-context/ios/SafeAreaView/DevMenuRNCSafeAreaViewMode.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaViewMode.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaViewMode.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/DevMenuRNCSafeAreaViewMode.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu/vendored/react-native-safe-area-context/ios/SafeAreaView/RCTView+DevMenuSafeAreaCompat.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/RCTView+DevMenuSafeAreaCompat.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/RCTView+DevMenuSafeAreaCompat.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/expo-dev-menu.build/Objects-normal/arm64/RCTView+DevMenuSafeAreaCompat.o"
+  }
+}

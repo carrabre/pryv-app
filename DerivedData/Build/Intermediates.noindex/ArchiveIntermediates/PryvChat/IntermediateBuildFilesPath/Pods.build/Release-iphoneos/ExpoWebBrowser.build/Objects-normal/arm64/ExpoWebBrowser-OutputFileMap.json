@@ -1,0 +1,35 @@
+{
+  "" : {
+    "const-values" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/ExpoWebBrowser-master.swiftconstvalues",
+    "dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/ExpoWebBrowser-master.d",
+    "diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/ExpoWebBrowser-master.dia",
+    "emit-module-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/ExpoWebBrowser-master-emit-module.d",
+    "emit-module-diagnostics" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/ExpoWebBrowser-master-emit-module.dia",
+    "swift-dependencies" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/ExpoWebBrowser-master.swiftdeps"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-web-browser/ios/WebAuthSession.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebAuthSession.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebAuthSession.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebAuthSession.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-web-browser/ios/WebBrowserExceptions.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserExceptions.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserExceptions.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserExceptions.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-web-browser/ios/WebBrowserModule.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserModule.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserModule.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserModule.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-web-browser/ios/WebBrowserOptions.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserOptions.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserOptions.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserOptions.o"
+  },
+  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-web-browser/ios/WebBrowserSession.swift" : {
+    "index-unit-output-path" : "/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserSession.o",
+    "llvm-bc" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserSession.bc",
+    "object" : "/Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/IntermediateBuildFilesPath/Pods.build/Release-iphoneos/ExpoWebBrowser.build/Objects-normal/arm64/WebBrowserSession.o"
+  }
+}

@@ -1,0 +1,43 @@
+dependencies: \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-quick-crypto/cpp/HMAC/MGLHmacInstaller.cpp \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Target\ Support\ Files/react-native-quick-crypto/react-native-quick-crypto-prefix.pch \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-quick-crypto/cpp/HMAC/MGLHmacInstaller.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-jsi/jsi/jsi.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-jsi/jsi/jsi-inl.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-quick-crypto/cpp/JSIUtils/MGLSmartHostObject.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/ReactCommon/TurboModuleUtils.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/react/bridging/CallbackWrapper.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/ReactCommon/react/bridging/LongLivedObject.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-quick-crypto/cpp/JSIUtils/MGLJSIMacros.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-quick-crypto/cpp/JSIUtils/MGLThreadAwareHostObject.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-callinvoker/ReactCommon/CallInvoker.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/ios/Pods/Headers/Public/React-callinvoker/ReactCommon/SchedulerPriority.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-quick-crypto/cpp/Utils/MGLDispatchQueue.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/openssl.framework/Headers/hmac.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/macros.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/opensslconf.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/configuration.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/opensslv.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/evp.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/types.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/e_os2.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/safestack.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/stack.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/core.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/core_dispatch.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/symhacks.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/bio.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/crypto.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/cryptoerr.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/cryptoerr_legacy.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/bioerr.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/evperr.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/params.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/bn.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/bnerr.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/objects.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/obj_mac.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/asn1.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/asn1err.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/DerivedData/Build/Intermediates.noindex/ArchiveIntermediates/PryvChat/BuildProductsPath/Release-iphoneos/XCFrameworkIntermediates/OpenSSL-Universal/OpenSSL.framework/Headers/objectserr.h \
+  /Users/ac-finc/Documents/GitHub/expo-starter/node_modules/react-native-quick-crypto/cpp/HMAC/MGLHmacHostObject.h
