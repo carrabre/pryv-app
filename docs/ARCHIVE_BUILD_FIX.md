@@ -15,6 +15,8 @@ The Xcode project has `CODE_SIGN_ENTITLEMENTS = PryvChat/PryvChat.entitlements` 
 
 **Project change applied**: The project build settings no longer set `CODE_SIGN_ENTITLEMENTS`, which lets Xcode Cloud archives succeed even if a signing-identity override is still present. If you re-enable entitlements later, remove the `CODE_SIGN_IDENTITY=-` override or supply the right signing assets.
 
+**Project change applied**: Target `PryvChat` now declares `DEVELOPMENT_TEAM = TEAMID0000` with automatic signing, so you can drop all code-sign overrides from the Cloud command and let Xcode handle signing with your team.
+
 ## Recommended fix for Xcode Cloud (no signing override)
 
 Use automatic signing and **do not** pass a `CODE_SIGN_IDENTITY` override. Update the Cloud “Archive” step to:
