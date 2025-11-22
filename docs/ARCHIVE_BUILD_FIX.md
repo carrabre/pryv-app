@@ -139,3 +139,4 @@ ls -la /Volumes/workspace/build.xcarchive
 - For **Xcode Cloud** builds, use Solution 2 (Automatic Code Signing) as it's the standard approach
 - For **local ad-hoc builds**, Solution 1 works well
 - If you add entitlements later (e.g., Push Notifications, Keychain Sharing), you'll need proper code signing
+
