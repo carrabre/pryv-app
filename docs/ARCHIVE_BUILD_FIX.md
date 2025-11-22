@@ -13,6 +13,8 @@ Enable development signing in the Signing & Capabilities editor.
 
 The Xcode project has `CODE_SIGN_ENTITLEMENTS = PryvChat/PryvChat.entitlements` configured, but the build command disables code signing with `CODE_SIGN_IDENTITY=-`. Xcode requires code signing when entitlements are specified, even if the entitlements file is empty.
 
+**Project change applied**: The project build settings no longer set `CODE_SIGN_ENTITLEMENTS`, which lets Xcode Cloud archives succeed even if a signing-identity override is still present. If you re-enable entitlements later, remove the `CODE_SIGN_IDENTITY=-` override or supply the right signing assets.
+
 ## Recommended fix for Xcode Cloud (no signing override)
 
 Use automatic signing and **do not** pass a `CODE_SIGN_IDENTITY` override. Update the Cloud “Archive” step to:
@@ -139,4 +141,3 @@ ls -la /Volumes/workspace/build.xcarchive
 - For **Xcode Cloud** builds, use Solution 2 (Automatic Code Signing) as it's the standard approach
 - For **local ad-hoc builds**, Solution 1 works well
 - If you add entitlements later (e.g., Push Notifications, Keychain Sharing), you'll need proper code signing
-
