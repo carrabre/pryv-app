@@ -1,5 +1,5 @@
 #!/bin/sh
-# Xcode Cloud post-clone hook: install Node (if missing), JS deps, Expo prebuild, then pods.
+# Xcode Cloud post-clone hook: install JS deps and pods. Do not regenerate ios/ in CI.
 set -euo pipefail
 set -x
 
@@ -9,7 +9,7 @@ cd "$ROOT_DIR"
 
 echo "Working directory: $(pwd)"
 
-# Ensure Node is available (Xcode Cloud images don't always expose it on PATH)
+# Ensure Node is available (Xcode Cloud images sometimes miss it on PATH)
 if ! command -v node >/dev/null 2>&1; then
   echo "Node.js not found; installing LTS via n..."
   export N_PREFIX="$HOME/n"
@@ -23,8 +23,7 @@ fi
 echo "Installing npm dependencies..."
 npm ci --legacy-peer-deps
 
-echo "Running Expo prebuild for iOS..."
-npx expo prebuild --platform ios --clean
+# Intentionally NOT running `expo prebuild` here so Cloud builds the same checked-in ios/ project.
 
 if [ -f "ios/Podfile" ]; then
   echo "Running CocoaPods install (post-clone) for Xcode Cloud..."
