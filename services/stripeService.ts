@@ -6,8 +6,14 @@
 
 import * as WebBrowser from 'expo-web-browser';
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '';
-const DEEP_LINK_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
+const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
+const API_BASE_URL = (process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '').replace(/\/+$/, '');
+const SUCCESS_CLOSE_REDIRECT = API_BASE_URL
+  ? `${API_BASE_URL}/mobile/success-close?session_id={CHECKOUT_SESSION_ID}&redirect=${encodeURIComponent(
+      `${APP_SCHEME}://close`
+    )}`
+  : undefined;
+const CANCEL_REDIRECT = `${APP_SCHEME}://chat?cancelled=true`;
 
 export interface CreateCheckoutParams {
   walletAddress: string;
@@ -81,6 +87,10 @@ export async function createCheckoutSession(
     priceId, 
     tier 
   });
+
+  if (!API_BASE_URL) {
+    throw new Error('EXPO_PUBLIC_TEE_ENCLAVE_URL is not configured');
+  }
   
   // Sign authentication message
   const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
@@ -88,9 +98,9 @@ export async function createCheckoutSession(
   // Prepare request body
   const body: any = {
     walletAddress: walletAddress.toLowerCase(),
-    // Add deep link redirects for mobile payment flow
-    successRedirect: `${DEEP_LINK_SCHEME}://payment/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancelRedirect: `${DEEP_LINK_SCHEME}://payment/cancel`,
+    // Tell the backend to save the subscription before deep-linking back to the app
+    successRedirect: SUCCESS_CLOSE_REDIRECT,
+    cancelRedirect: CANCEL_REDIRECT,
   };
   
   if (priceId) {
@@ -211,7 +221,9 @@ export async function getSubscriptionStatus(
     
     const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
     
-    const url = `${API_BASE_URL}/api/mobile/subscription-status?walletAddress=${walletAddress}`;
+    const url = `${API_BASE_URL}/api/mobile/subscription-status?walletAddress=${encodeURIComponent(
+      walletAddress
+    )}`;
     console.log('🌐 [STRIPE] GET', url);
     
     const response = await fetch(url, {
@@ -270,7 +282,7 @@ export async function openCustomerPortal(
       },
       body: JSON.stringify({
         userId: userId,
-        returnUrl: `${DEEP_LINK_SCHEME}://manage`,
+        returnUrl: `${APP_SCHEME}://manage`,
       }),
     });
     
