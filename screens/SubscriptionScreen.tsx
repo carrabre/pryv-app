@@ -28,10 +28,9 @@ const PRICING_PLANS = [
     price: '$9.99/month',
     priceId: process.env.EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID,
     features: [
-      '100 messages per month',
-      'Basic AI models',
-      'Chat history',
-      'Email support',
+      '200-1200 messages per month',
+      'Increased access to State of the Art AI Models:',
+      'OpenAI, Grok, Anthropic, and Gemini',
     ],
   },
   {
@@ -40,11 +39,10 @@ const PRICING_PLANS = [
     price: '$19.99/month',
     priceId: process.env.EXPO_PUBLIC_STRIPE_PRO_PRICE_ID,
     features: [
-      'Unlimited messages',
-      'Advanced AI models',
+      'All in basic plus:',
+      '1,300-3,000 messages per month',
       'Priority support',
-      'API access',
-      'Custom integrations',
+      'First access to API',
     ],
     popular: true,
   },
@@ -175,6 +173,13 @@ export function SubscriptionScreen() {
           <Text style={[styles.title, { color: text }]}>Subscription Plans</Text>
           <Text style={[styles.subtitle, { color: subtext }]}>
             Choose the plan that works best for you
+          </Text>
+        </View>
+
+        <View style={[styles.privacyCard, { borderColor: brandBlue, backgroundColor: card }]}>
+          <Text style={[styles.privacyTitle, { color: text }]}>Built for private work</Text>
+          <Text style={[styles.privacyText, { color: subtext }]}>
+            Private interaction with state-of-the-art models lets you harness cutting-edge intelligence for sensitive tasks while keeping your data confidential, removing 24 pieces of PII from text, images, and PDFs.
           </Text>
         </View>
 
@@ -485,6 +490,22 @@ const styles = StyleSheet.create({
     padding: 24,
     alignItems: 'center',
     gap: 8,
+  },
+  privacyCard: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 2,
+  },
+  privacyTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  privacyText: {
+    fontSize: 14,
+    lineHeight: 20,
   },
   helpText: {
     fontSize: 14,

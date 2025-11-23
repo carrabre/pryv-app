@@ -73,6 +73,11 @@ export default function LoginScreen() {
           <Text style={[styles.subtitle, { color: text }]}>
             Privately chat with state of the art models
           </Text>
+          <View style={[styles.callout, { borderColor: brandBlue }]}>
+            <Text style={[styles.calloutText, { color: text }]}>
+              Private interaction with state-of-the-art models lets you harness cutting-edge intelligence for sensitive tasks while keeping your data confidential, removing 24 pieces of PII from text, images, and PDFs.
+            </Text>
+          </View>
         </View>
 
         {/* Connect wallet */}
@@ -86,11 +91,6 @@ export default function LoginScreen() {
         </View>
 
         {/* Footer */}
-        <View style={styles.footer}>
-          <Text style={[styles.footerText, { color: text }]}>
-            Secure • Private • Encrypted
-          </Text>
-        </View>
       </View>
     </SafeAreaView>
   );
@@ -110,6 +110,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 48,
   },
+  callout: {
+    marginTop: 16,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 2,
+  },
+  calloutText: {
+    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: 20,
+  },
   logo: {
     width: 120,
     height: 120,
@@ -127,13 +138,5 @@ const styles = StyleSheet.create({
   connectContainer: {
     flex: 1,
     justifyContent: 'center',
-  },
-  footer: {
-    alignItems: 'center',
-    marginTop: 24,
-  },
-  footerText: {
-    fontSize: 14,
-    opacity: 0.6,
   },
 });

@@ -10,7 +10,12 @@ import {
   StyleSheet,
   StatusBar,
   TextInput,
+  KeyboardAvoidingView,
+  ScrollView,
+  Platform,
+  Keyboard,
   TouchableOpacity,
+  TouchableWithoutFeedback,
   Linking,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -148,147 +153,143 @@ export default function PasswordGateScreen() {
         ]} 
       />
 
-      <View style={styles.content}>
-        {/* Logo and title */}
-        <View style={styles.header}>
-          <View style={styles.logoContainer}>
-            <PryvLogo size={120} />
-          </View>
-          <View style={styles.titleContainer}>
-            <Ionicons 
-              name="shield-checkmark" 
-              size={32} 
-              color={brandBlue} 
-              style={styles.titleIcon}
-            />
-            <Text style={[styles.title, { color: text }]}>
-              Private Beta Access
-            </Text>
-          </View>
-          <Text style={[styles.subtitle, { color: text }]}>
-            {/* Welcome to PRYV Chat */}
-          </Text>
-        </View>
-
-        {/* Main content card with glassmorphism */}
-        <View style={styles.mainContent}>
-          <View style={[styles.card, { 
-            backgroundColor: colorScheme === 'dark' 
-              ? 'rgba(255, 255, 255, 0.03)' 
-              : 'rgba(255, 255, 255, 0.7)',
-            borderColor: colorScheme === 'dark'
-              ? 'rgba(135, 206, 238, 0.2)'
-              : 'rgba(135, 206, 238, 0.3)',
-            shadowColor: colorScheme === 'dark' ? brandBlue : '#000',
-          }]}>
-            
-            {/* Telegram Section */}
-            <View style={styles.telegramSection}>
-              <View style={styles.sectionHeader}>
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 80 : 0}
+      >
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Logo and title */}
+            <View style={styles.header}>
+              <View style={styles.logoContainer}>
+                <PryvLogo size={120} />
+              </View>
+              <View style={styles.titleContainer}>
                 <Ionicons 
-                  name="people" 
-                  size={28} 
+                  name="shield-checkmark" 
+                  size={32} 
                   color={brandBlue} 
+                  style={styles.titleIcon}
                 />
-                <Text style={[styles.sectionTitle, { color: text }]}>
-                  Join Our Community
+                <Text style={[styles.title, { color: text }]}>
+                  Private Beta Access
                 </Text>
               </View>
-              <Text style={[styles.sectionMessage, { color: text }]}>
-                This app is currently in private beta. Join our Telegram community to get the access password.
+              <Text style={[styles.subtitle, { color: text }]}>
+                {/* Welcome to PRYV Chat */}
               </Text>
-              
-              <TouchableOpacity 
-                style={[styles.telegramButton, { 
-                  backgroundColor: '#0088cc',
-                  shadowColor: '#0088cc',
-                }]}
-                onPress={handleTelegramPress}
-                activeOpacity={0.7}
-              >
-                <Ionicons name="paper-plane" size={20} color="#FFFFFF" />
-                <Text style={styles.telegramButtonText}>Join Telegram</Text>
-              </TouchableOpacity>
             </View>
 
-            {/* Divider */}
-            <View style={styles.dividerContainer}>
-              <View style={[styles.divider, { backgroundColor: inputBorder }]} />
-            </View>
-
-            {/* Password Section */}
-            <View style={styles.passwordSection}>
-              <View style={styles.sectionHeader}>
-                <Ionicons 
-                  name="key" 
-                  size={28} 
-                  color={brandBlue} 
-                />
-                <Text style={[styles.sectionTitle, { color: text }]}>
-                  Enter Access Password
-                </Text>
-              </View>
-              
-              <View style={[styles.inputContainer, {
+            {/* Main content card with glassmorphism */}
+            <View style={styles.mainContent}>
+              <View style={[styles.card, { 
                 backgroundColor: colorScheme === 'dark' 
                   ? 'rgba(255, 255, 255, 0.03)' 
-                  : 'rgba(26, 159, 255, 0.03)',
-                borderColor: error ? '#ff4444' : inputBorder,
+                  : 'rgba(255, 255, 255, 0.7)',
+                borderColor: colorScheme === 'dark'
+                  ? 'rgba(135, 206, 238, 0.2)'
+                  : 'rgba(135, 206, 238, 0.3)',
+                shadowColor: colorScheme === 'dark' ? brandBlue : '#000',
               }]}>
-                <Ionicons 
-                  name="lock-closed" 
-                  size={20} 
-                  color={inputBorder} 
-                  style={styles.inputIconLeft}
-                />
-                <TextInput
-                  style={[styles.input, { color: text }]}
-                  placeholder="Password from Telegram"
-                  placeholderTextColor={inputBorder}
-                  secureTextEntry
-                  value={password}
-                  onChangeText={setPassword}
-                  onSubmitEditing={handleSubmitPassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-              </View>
-
-              {error && (
-                <View style={styles.errorContainer}>
-                  <Ionicons name="alert-circle" size={18} color="#ff4444" />
-                  <Text style={styles.errorText}>{error}</Text>
+                
+                {/* Telegram Section */}
+                <View style={styles.telegramSection}>
+                  <View style={styles.sectionHeader}>
+                    <Ionicons 
+                      name="people" 
+                      size={28} 
+                      color={brandBlue} 
+                    />
+                    <Text style={[styles.sectionTitle, { color: text }]}>
+                      Join Our Community
+                    </Text>
+                  </View>
+                  <Text style={[styles.sectionMessage, { color: text }]}>
+                    This app is currently in private beta. Join our Telegram community to get the access password.
+                  </Text>
+                  
+                  <TouchableOpacity 
+                    style={[styles.telegramButton, { 
+                      backgroundColor: '#0088cc',
+                      shadowColor: '#0088cc',
+                    }]}
+                    onPress={handleTelegramPress}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons name="paper-plane" size={20} color="#FFFFFF" />
+                    <Text style={styles.telegramButtonText}>Join Telegram</Text>
+                  </TouchableOpacity>
                 </View>
-              )}
 
-              <View style={styles.buttonWrapper}>
-                <ThemedButton
-                  onPress={handleSubmitPassword}
-                  title="Submit"
-                />
+                {/* Divider */}
+                <View style={styles.dividerContainer}>
+                  <View style={[styles.divider, { backgroundColor: inputBorder }]} />
+                </View>
+
+                {/* Password Section */}
+                <View style={styles.passwordSection}>
+                  <View style={styles.sectionHeader}>
+                    <Ionicons 
+                      name="key" 
+                      size={28} 
+                      color={brandBlue} 
+                    />
+                    <Text style={[styles.sectionTitle, { color: text }]}>
+                      Enter Access Password
+                    </Text>
+                  </View>
+                  
+                  <View style={[styles.inputContainer, {
+                    backgroundColor: colorScheme === 'dark' 
+                      ? 'rgba(255, 255, 255, 0.03)' 
+                      : 'rgba(26, 159, 255, 0.03)',
+                    borderColor: error ? '#ff4444' : inputBorder,
+                  }]}>
+                    <Ionicons 
+                      name="lock-closed" 
+                      size={20} 
+                      color={inputBorder} 
+                      style={styles.inputIconLeft}
+                    />
+                    <TextInput
+                      style={[styles.input, { color: text }]}
+                      placeholder="Password from Telegram"
+                      placeholderTextColor={inputBorder}
+                      secureTextEntry
+                      value={password}
+                      onChangeText={setPassword}
+                      onSubmitEditing={handleSubmitPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      returnKeyType="done"
+                    />
+                  </View>
+
+                  {error && (
+                    <View style={styles.errorContainer}>
+                      <Ionicons name="alert-circle" size={18} color="#ff4444" />
+                      <Text style={styles.errorText}>{error}</Text>
+                    </View>
+                  )}
+
+                  <View style={styles.buttonWrapper}>
+                    <ThemedButton
+                      onPress={handleSubmitPassword}
+                      title="Submit"
+                    />
+                  </View>
+                </View>
               </View>
             </View>
-          </View>
-        </View>
 
-        {/* Footer */}
-        <View style={styles.footer}>
-          <View style={styles.securityBadges}>
-            <View style={styles.badge}>
-              <Ionicons name="lock-closed" size={16} color={text} style={{ opacity: 0.5 }} />
-              <Text style={[styles.badgeText, { color: text }]}>Secure</Text>
-            </View>
-            <View style={styles.badge}>
-              <Ionicons name="eye-off" size={16} color={text} style={{ opacity: 0.5 }} />
-              <Text style={[styles.badgeText, { color: text }]}>Private</Text>
-            </View>
-            <View style={styles.badge}>
-              <Ionicons name="shield" size={16} color={text} style={{ opacity: 0.5 }} />
-              <Text style={[styles.badgeText, { color: text }]}>Encrypted</Text>
-            </View>
-          </View>
-        </View>
-      </View>
+          </ScrollView>
+        </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -305,7 +306,7 @@ const styles = StyleSheet.create({
     bottom: 0,
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 32,
     paddingTop: 50,
     paddingBottom: 80,
@@ -458,26 +459,5 @@ const styles = StyleSheet.create({
     marginTop: 12,
     width: '100%',
     flexDirection: 'row',
-  },
-  footer: {
-    alignItems: 'center',
-    marginTop: 32,
-  },
-  securityBadges: {
-    flexDirection: 'row',
-    gap: 28,
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  badgeText: {
-    fontSize: 12,
-    opacity: 0.5,
-    fontWeight: '500',
-    letterSpacing: 0.3,
   },
 });

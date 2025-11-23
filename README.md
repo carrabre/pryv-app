@@ -77,6 +77,10 @@ A React Native mobile application built with Expo that replicates the Pryv web c
 
 > **💡 Pro Tip**: After the initial build, you can make JavaScript changes and see them instantly without rebuilding! See [DEVELOPMENT.md](./DEVELOPMENT.md) for details.
 
+## Deployment
+
+See [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) for the Xcode Cloud build flow (post-clone script, npm/pod install, and archive command).
+
 ## Project Structure
 
 ```

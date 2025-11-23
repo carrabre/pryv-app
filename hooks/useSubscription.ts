@@ -5,6 +5,8 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { Alert, Linking } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
 import { 
   getSubscriptionStatus, 
   openStripeCheckout, 
@@ -12,6 +14,8 @@ import {
   type SubscriptionStatus,
   type CreateCheckoutParams
 } from '@/services/stripeService';
+
+const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
 
 export interface UseSubscriptionOptions {
   walletAddress?: string;
@@ -61,6 +65,7 @@ export function useSubscription({
   // Track if a request is in flight to prevent duplicates
   const requestInFlightRef = useRef(false);
   const lastWalletRef = useRef<string>();
+  const lastHandledUrlRef = useRef<string | null>(null);
 
   // Check subscription status with deduplication
   const checkSubscription = useCallback(async () => {
@@ -114,6 +119,42 @@ export function useSubscription({
       checkSubscription();
     }
   }, [walletAddress, enabled, subscription]); // Check when these change
+
+  // Handle deep links back into the app after checkout
+  useEffect(() => {
+    if (!enabled || !walletAddress) {
+      return;
+    }
+
+    const handleUrl = ({ url }: { url: string }) => {
+      if (lastHandledUrlRef.current === url) {
+        return;
+      }
+
+      const successPrefixes = [`${APP_SCHEME}://close`, `${APP_SCHEME}://payment/success`];
+
+      if (successPrefixes.some((prefix) => url.startsWith(prefix))) {
+        lastHandledUrlRef.current = url;
+        checkSubscription();
+        WebBrowser.dismissBrowser();
+        Alert.alert('Subscription saved', 'Welcome back!');
+      } else if (url.includes('cancelled=true')) {
+        lastHandledUrlRef.current = url;
+        WebBrowser.dismissBrowser();
+        Alert.alert('Payment cancelled');
+      }
+    };
+
+    const subscription = Linking.addEventListener('url', handleUrl);
+
+    Linking.getInitialURL().then((initial) => {
+      if (initial) {
+        handleUrl({ url: initial });
+      }
+    });
+
+    return () => subscription.remove();
+  }, [enabled, walletAddress, checkSubscription]);
 
   // Subscribe to a plan
   const subscribe = useCallback(async (
