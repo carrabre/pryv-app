@@ -115,7 +115,6 @@ const styles = StyleSheet.create({
   },
   activeGlow: {
     borderWidth: 1,
-    borderBottomWidth: 0,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.35,
     shadowRadius: 8,
