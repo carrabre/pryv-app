@@ -156,7 +156,7 @@ export default function PasswordGateScreen() {
       <KeyboardAvoidingView
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 80 : 0}
+        keyboardVerticalOffset={0}
       >
         <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
           <ScrollView
@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 32,
     paddingTop: 50,
-    paddingBottom: 80,
+    paddingBottom: 40,
   },
   header: {
     alignItems: 'center',
@@ -346,8 +346,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   mainContent: {
-    flex: 1,
-    justifyContent: 'center',
+    width: '100%',
     alignItems: 'center',
   },
   card: {

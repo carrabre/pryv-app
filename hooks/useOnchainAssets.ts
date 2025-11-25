@@ -73,6 +73,8 @@ const createInitialState = (): HookState => ({
 	nfts: { basic: null, pro: null },
 });
 
+const metadataCache = new Map<string, string | null>();
+
 export function useOnchainAssets() {
 	const account = useActiveAccount();
 	const [state, setState] = useState<HookState>(createInitialState);
@@ -161,15 +163,25 @@ async function loadTiers(client: ReturnType<typeof getClient>, chain: ReturnType
 				method: "balanceOf",
 				params: [address, id],
 			}).catch(() => 0n);
+			const balanceBigInt = BigInt(balance as bigint | number | string);
 
-			const rawUri = await readNftUri(contract, id);
-			const metadataUrl = rawUri ? rawUri.replace("{id}", toPaddedHex(cfg.tokenId)) : null;
-			const image = metadataUrl
-				? await fetch(metadataUrl)
-						.then((res) => (res.ok ? res.json() : null))
-						.then((json) => normalizeUri(json?.image))
-						.catch(() => null)
-				: null;
+			const cacheKey = `${cfg.address}-${cfg.tokenId}`;
+			let image: string | null;
+
+			if (metadataCache.has(cacheKey)) {
+				image = metadataCache.get(cacheKey) ?? null;
+			} else {
+				const rawUri = await readNftUri(contract, id);
+				const metadataUrl = rawUri ? rawUri.replace("{id}", toPaddedHex(cfg.tokenId)) : null;
+				image = metadataUrl
+					? await fetch(metadataUrl)
+							.then((res) => (res.ok ? res.json() : null))
+							.then((json) => normalizeUri(json?.image))
+							.catch(() => null)
+					: null;
+
+				metadataCache.set(cacheKey, image ?? null);
+			}
 
 			return [
 				tier,
@@ -177,7 +189,7 @@ async function loadTiers(client: ReturnType<typeof getClient>, chain: ReturnType
 					tier,
 					address: cfg.address,
 					tokenId: cfg.tokenId,
-					balance: BigInt(balance as bigint | number | string),
+					balance: balanceBigInt,
 					image,
 				} satisfies NftInfo,
 			] as const;

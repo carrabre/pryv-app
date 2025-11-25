@@ -1,9 +1,10 @@
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useOnchainAssets } from "@/hooks/useOnchainAssets";
 import { useThemeColor } from "@/hooks/useThemeColor";
 import { formatAddress } from "@/utils/formatAddress";
 import type { NftInfo } from "@/hooks/useOnchainAssets";
 import { getPryvToken } from "@/constants/rewards";
+import { LottieLoading } from "./LottieLoading";
 
 export function RewardsCard() {
 	const card = useThemeColor({}, "card");
@@ -34,7 +35,7 @@ export function RewardsCard() {
 					hitSlop={8}
 				>
 					{loading ? (
-						<ActivityIndicator size="small" color={brandBlue} />
+						<LottieLoading size={24} />
 					) : (
 						<Text style={[styles.refreshLabel, { color: brandBlue }]}>Refresh</Text>
 					)}
