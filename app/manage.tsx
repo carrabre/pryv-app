@@ -191,6 +191,22 @@ export default function ManageScreen() {
     }
   };
 
+  const handleLearnMore = async () => {
+    const url = 'https://pryv.xyz';
+
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (!supported) {
+        Alert.alert('Unavailable', 'Unable to open the learn more link.');
+        return;
+      }
+      await Linking.openURL(url);
+    } catch (error) {
+      console.error('❌ [MANAGE] Error opening learn more link:', error);
+      Alert.alert('Error', 'Failed to open the learn more link');
+    }
+  };
+
   const toggleSection = (key: SectionKey) => {
     setOpenSections((prev) => ({
       ...prev,
@@ -328,19 +344,32 @@ export default function ManageScreen() {
           'preferences',
           'Preferences',
           'Theme and personal settings',
-          <TouchableOpacity
-            style={[styles.preferenceRow, { borderBottomColor: border }]}
-            onPress={() => setShowThemeModal(true)}
-          >
-            <Text style={[styles.preferenceLabel, { color: text }]}>Theme</Text>
-            <View style={styles.preferenceRight}>
-              {getThemeIcon(themeMode, 16, subtext)}
-              <Text style={[styles.preferenceValue, { color: subtext }]}>
-                {getThemeLabel(themeMode)}
-              </Text>
-              <ChevronDownIcon size={16} color={subtext} />
-            </View>
-          </TouchableOpacity>
+          <>
+            <TouchableOpacity
+              style={[styles.preferenceRow, { borderBottomColor: border }]}
+              onPress={() => setShowThemeModal(true)}
+            >
+              <Text style={[styles.preferenceLabel, { color: text }]}>Theme</Text>
+              <View style={styles.preferenceRight}>
+                {getThemeIcon(themeMode, 16, subtext)}
+                <Text style={[styles.preferenceValue, { color: subtext }]}>
+                  {getThemeLabel(themeMode)}
+                </Text>
+                <ChevronDownIcon size={16} color={subtext} />
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.preferenceRow,
+                { borderBottomColor: border, borderBottomWidth: 0 },
+              ]}
+              onPress={handleLearnMore}
+            >
+              <Text style={[styles.preferenceLabel, { color: text }]}>Learn more</Text>
+              <Text style={[styles.learnMoreLink, { color: brandBlue }]}>pryv.xyz</Text>
+            </TouchableOpacity>
+          </>
         )}
 
         {renderAccordionSection(
@@ -539,6 +568,10 @@ const styles = StyleSheet.create({
   },
   preferenceValue: {
     fontSize: 14,
+  },
+  learnMoreLink: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   buttonContent: {
     flexDirection: 'row',

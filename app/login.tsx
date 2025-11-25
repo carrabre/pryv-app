@@ -21,6 +21,7 @@ import { inAppWallet } from 'thirdweb/wallets/in-app';
 import { createWallet } from 'thirdweb/wallets';
 import { baseSepolia } from 'thirdweb/chains';
 import { PryvLogo } from '@/components/PryvLogo';
+import { LoadingScreen } from '@/components/LoadingScreen';
 
 const wallets = [
   inAppWallet({
@@ -39,7 +40,7 @@ const wallets = [
 export default function LoginScreen() {
   const router = useRouter();
   const { colorScheme } = useTheme();
-  const { isAuthenticated } = useAccount();
+  const { isAuthenticated, isLoading } = useAccount();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const brandBlue = useThemeColor({}, 'brandBlue');
@@ -60,6 +61,11 @@ export default function LoginScreen() {
     }
   }, [isAuthenticated]);
 
+  // Show branded loading animation while we finish auth and route to beta gate/chat
+  if (isAuthenticated || isLoading) {
+    return <LoadingScreen />;
+  }
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
       <StatusBar
@@ -73,11 +79,6 @@ export default function LoginScreen() {
           <Text style={[styles.subtitle, { color: text }]}>
             Privately chat with state of the art models
           </Text>
-          <View style={[styles.callout, { borderColor: brandBlue }]}>
-            <Text style={[styles.calloutText, { color: text }]}>
-              Private interaction with state-of-the-art models lets you harness cutting-edge intelligence for sensitive tasks while keeping your data confidential, removing 24 pieces of PII from text, images, and PDFs.
-            </Text>
-          </View>
         </View>
 
         {/* Connect wallet */}
@@ -109,17 +110,6 @@ const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
     marginBottom: 48,
-  },
-  callout: {
-    marginTop: 16,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 2,
-  },
-  calloutText: {
-    textAlign: 'center',
-    fontSize: 14,
-    lineHeight: 20,
   },
   logo: {
     width: 120,

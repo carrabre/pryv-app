@@ -43,6 +43,32 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildTeeEnclaveUrl } from '@/constants/api';
 import { generateUuid, isValidUserHash, debugUserHash } from '@/utils/api';
 
+const USER_HASH_STORAGE_KEY_PREFIX = 'pryv_user_hash_';
+
+const getUserHashStorageKey = (address?: string) =>
+  address ? `${USER_HASH_STORAGE_KEY_PREFIX}${address.toLowerCase()}` : '';
+
+const cacheUserHash = async (address: string, hash: string) => {
+  const key = getUserHashStorageKey(address);
+  if (!key) return;
+  try {
+    await AsyncStorage.setItem(key, hash);
+  } catch (err) {
+    console.warn('⚠️ [AUTH] Failed to cache user hash:', err);
+  }
+};
+
+const loadCachedUserHash = async (address: string) => {
+  const key = getUserHashStorageKey(address);
+  if (!key) return null;
+  try {
+    return await AsyncStorage.getItem(key);
+  } catch (err) {
+    console.warn('⚠️ [AUTH] Failed to read cached user hash:', err);
+    return null;
+  }
+};
+
 export interface User {
   id: string;
   walletAddress: string;
@@ -106,6 +132,21 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       resetAuthState();
     }
   }, [account?.address, resetAuthState, user, userHash]);
+
+  // Hydrate user hash from storage so returning users can skip the signature round-trip
+  useEffect(() => {
+    if (!account?.address || userHash || userHashCacheRef.current || userHashRequestRef.current) {
+      return;
+    }
+
+    loadCachedUserHash(account.address).then((cachedHash) => {
+      if (cachedHash) {
+        console.log('⚡️ [AUTH] Loaded cached user hash for wallet, skipping signature request');
+        userHashCacheRef.current = cachedHash;
+        setUserHash(cachedHash);
+      }
+    });
+  }, [account?.address, userHash]);
 
   const requestUserHash = useCallback(async (): Promise<string | null> => {
     if (!account) return null;
@@ -268,6 +309,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         if (hash) {
           userHashCacheRef.current = hash;
           setUserHash(hash);
+          if (account?.address) {
+            cacheUserHash(account.address, hash);
+          }
         }
         return hash;
       })
