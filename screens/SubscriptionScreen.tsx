@@ -12,7 +12,6 @@ import {
   Alert,
   StyleSheet,
   SafeAreaView,
-  Linking,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
@@ -49,8 +48,6 @@ const PRICING_PLANS = [
   },
 ];
 
-type SectionKey = 'status' | 'plans' | 'privacy' | 'help';
-
 export function SubscriptionScreen() {
   const router = useRouter();
   const { account, userHash } = useAccount();
@@ -60,12 +57,6 @@ export function SubscriptionScreen() {
   const border = useThemeColor({}, 'border');
   const card = useThemeColor({}, 'card');
   const brandBlue = useThemeColor({}, 'brandBlue');
-  const [openSections, setOpenSections] = React.useState<Record<SectionKey, boolean>>({
-    status: true,
-    plans: true,
-    privacy: false,
-    help: false,
-  });
 
   // Use global subscription context - data is already prefetched at app level
   const {
@@ -142,33 +133,6 @@ export function SubscriptionScreen() {
     }
   };
 
-  const toggleSection = (key: SectionKey) => {
-    setOpenSections((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
-  };
-
-  const renderAccordionSection = (
-    key: SectionKey,
-    title: string,
-    description: string,
-    content: React.ReactNode
-  ) => (
-    <View style={[styles.accordionSection, { backgroundColor: card, borderColor: border }]}>
-      <TouchableOpacity style={styles.accordionHeader} onPress={() => toggleSection(key)}>
-        <View style={styles.accordionHeaderText}>
-          <Text style={[styles.accordionTitle, { color: text }]}>{title}</Text>
-          <Text style={[styles.accordionSubtitle, { color: subtext }]}>{description}</Text>
-        </View>
-        <Text style={[styles.accordionIndicator, { color: brandBlue }]}>
-          {openSections[key] ? '−' : '+'}
-        </Text>
-      </TouchableOpacity>
-      {openSections[key] && <View style={styles.accordionContent}>{content}</View>}
-    </View>
-  );
-
   if (!account) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
@@ -212,147 +176,117 @@ export function SubscriptionScreen() {
           </Text>
         </View>
 
-        <View style={styles.accordionList}>
-          {renderAccordionSection(
-            'status',
-            'Your subscription',
-            'See your current plan details and manage billing',
-            <>
-              {checking ? (
-                <View style={styles.statusLoading}>
-                  <LottieLoading size={24} />
-                  <Text style={[styles.statusText, { color: subtext }]}>Checking subscription...</Text>
-                </View>
-              ) : isSubscribed && subscription ? (
-                <View style={[styles.statusCard, { backgroundColor: card, borderColor: '#10b981' }]}>
-                  <View style={styles.statusHeader}>
-                    <Text style={[styles.statusTitle, { color: text }]}>Active Subscription</Text>
-                    <View style={styles.badge}>
-                      <Text style={styles.badgeText}>{(subscription.tier || 'PRO').toUpperCase()}</Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.statusDetail, { color: subtext }]}>
-                    Status: {statusLabel}
-                  </Text>
-                  {periodEndLabel && (
-                    <Text style={[styles.statusDetail, { color: subtext }]}>
-                      {cancellationScheduled ? 'Access until:' : 'Renews:'} {periodEndLabel}
-                    </Text>
-                  )}
-                  {cancellationScheduled && cancellationDateLabel && (
-                    <Text style={[styles.statusDetail, { color: subtext }]}>
-                      Cancels on: {cancellationDateLabel}
-                    </Text>
-                  )}
-                  <TouchableOpacity
-                    style={[styles.manageButton, { backgroundColor: brandBlue }]}
-                    onPress={handleManage}
-                    disabled={loading}
-                  >
-                    {loading ? (
-                      <LottieLoading size={24} />
-                    ) : (
-                      <Text style={styles.manageButtonText}>Manage Subscription</Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
+        <View style={[styles.privacyCard, { borderColor: brandBlue, backgroundColor: card }]}>
+          <Text style={[styles.privacyTitle, { color: text }]}>Built for private work</Text>
+          <Text style={[styles.privacyText, { color: subtext }]}>
+            Private interaction with state-of-the-art models lets you harness cutting-edge intelligence for sensitive tasks while keeping your data confidential, removing 24 pieces of PII from text, images, and PDFs.
+          </Text>
+        </View>
+
+        {/* Current Subscription Status */}
+        {checking ? (
+          <View style={styles.statusLoading}>
+            <LottieLoading size={24} />
+            <Text style={[styles.statusText, { color: subtext }]}>Checking subscription...</Text>
+          </View>
+        ) : isSubscribed && subscription ? (
+          <View style={[styles.statusCard, { backgroundColor: card, borderColor: '#10b981' }]}>
+            <View style={styles.statusHeader}>
+              <Text style={[styles.statusTitle, { color: text }]}>Active Subscription</Text>
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{(subscription.tier || 'PRO').toUpperCase()}</Text>
+              </View>
+            </View>
+            <Text style={[styles.statusDetail, { color: subtext }]}>
+              Status: {statusLabel}
+            </Text>
+            {periodEndLabel && (
+              <Text style={[styles.statusDetail, { color: subtext }]}>
+                {cancellationScheduled ? 'Access until:' : 'Renews:'} {periodEndLabel}
+              </Text>
+            )}
+            {cancellationScheduled && cancellationDateLabel && (
+              <Text style={[styles.statusDetail, { color: subtext }]}>
+                Cancels on: {cancellationDateLabel}
+              </Text>
+            )}
+            <TouchableOpacity
+              style={[styles.manageButton, { backgroundColor: brandBlue }]}
+              onPress={handleManage}
+              disabled={loading}
+            >
+              {loading ? (
+                <LottieLoading size={24} />
               ) : (
-                <Text style={[styles.statusText, { color: subtext }]}>
-                  You do not have an active subscription yet. Choose a plan below to get started.
-                </Text>
+                <Text style={styles.manageButtonText}>Manage Subscription</Text>
               )}
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
-              {error && (
-                <View style={styles.errorCard}>
-                  <Text style={styles.errorText}>{error}</Text>
+        {/* Error Display */}
+        {error && (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        )}
+
+        {/* Pricing Plans */}
+        <View style={styles.plansContainer}>
+          {PRICING_PLANS.map((plan) => (
+            <View
+              key={plan.id}
+              style={[
+                styles.planCard,
+                { backgroundColor: card, borderColor: border },
+                plan.popular && styles.planCardPopular,
+              ]}
+            >
+              {plan.popular && (
+                <View style={styles.popularBadge}>
+                  <Text style={styles.popularText}>MOST POPULAR</Text>
                 </View>
               )}
-            </>
-          )}
 
-          {renderAccordionSection(
-            'plans',
-            'Plans & pricing',
-            'Upgrade or downgrade to the tier that fits your usage',
-            <View style={styles.plansContainer}>
-              {PRICING_PLANS.map((plan) => (
-                <View
-                  key={plan.id}
-                  style={[
-                    styles.planCard,
-                    { backgroundColor: card, borderColor: border },
-                    plan.popular && styles.planCardPopular,
-                  ]}
-                >
-                  {plan.popular && (
-                    <View style={styles.popularBadge}>
-                      <Text style={styles.popularText}>MOST POPULAR</Text>
-                    </View>
-                  )}
+              <Text style={[styles.planName, { color: text }]}>{plan.name}</Text>
+              <Text style={[styles.planPrice, { color: brandBlue }]}>{plan.price}</Text>
 
-                  <Text style={[styles.planName, { color: text }]}>{plan.name}</Text>
-                  <Text style={[styles.planPrice, { color: brandBlue }]}>{plan.price}</Text>
-
-                  <View style={styles.featuresContainer}>
-                    {plan.features.map((feature, index) => (
-                      <View key={index} style={styles.featureRow}>
-                        <Text style={styles.checkmark}>✓</Text>
-                        <Text style={[styles.featureText, { color: subtext }]}>{feature}</Text>
-                      </View>
-                    ))}
+              <View style={styles.featuresContainer}>
+                {plan.features.map((feature, index) => (
+                  <View key={index} style={styles.featureRow}>
+                    <Text style={styles.checkmark}>✓</Text>
+                    <Text style={[styles.featureText, { color: subtext }]}>{feature}</Text>
                   </View>
+                ))}
+              </View>
 
-                  <TouchableOpacity
-                    style={[
-                      styles.subscribeButton,
-                      { backgroundColor: brandBlue },
-                      plan.popular && styles.subscribeButtonPopular,
-                      (loading || (isSubscribed && subscription?.tier === plan.id)) && styles.subscribeButtonDisabled,
-                    ]}
-                    onPress={() => handleSubscribe(plan.id as 'basic' | 'pro', plan.priceId)}
-                    disabled={loading || (isSubscribed && subscription?.tier === plan.id)}
-                  >
-                    {loading ? (
-                      <LottieLoading size={28} />
-                    ) : (
-                      <Text style={styles.subscribeButtonText}>
-                        {getButtonText(plan.id)}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </View>
-          )}
-
-          {renderAccordionSection(
-            'privacy',
-            'Privacy & data handling',
-            'How Pryv protects sensitive work and PII',
-            <View style={[styles.privacyCard, { borderColor: brandBlue, backgroundColor: card }]}>
-              <Text style={[styles.privacyTitle, { color: text }]}>Built for private work</Text>
-              <Text style={[styles.privacyText, { color: subtext }]}>
-                Private interaction with state-of-the-art models lets you harness cutting-edge intelligence for sensitive tasks while keeping your data confidential, removing 24 pieces of PII from text, images, and PDFs.
-              </Text>
-            </View>
-          )}
-
-          {renderAccordionSection(
-            'help',
-            'Billing help',
-            'Learn how payments work and where to get support',
-            <View style={styles.helpContainer}>
-              <Text style={[styles.helpText, { color: subtext }]}>
-                Payments are processed securely through Stripe.
-              </Text>
               <TouchableOpacity
-                style={[styles.learnMoreButton, { borderColor: brandBlue }]}
-                onPress={() => Linking.openURL('https://pryv.xyz')}
+                style={[
+                  styles.subscribeButton,
+                  { backgroundColor: brandBlue },
+                  plan.popular && styles.subscribeButtonPopular,
+                  (loading || (isSubscribed && subscription?.tier === plan.id)) && styles.subscribeButtonDisabled,
+                ]}
+                onPress={() => handleSubscribe(plan.id as 'basic' | 'pro', plan.priceId)}
+                disabled={loading || (isSubscribed && subscription?.tier === plan.id)}
               >
-                <Text style={[styles.learnMoreText, { color: brandBlue }]}>Learn more about Pryv</Text>
+                {loading ? (
+                  <LottieLoading size={28} />
+                ) : (
+                  <Text style={styles.subscribeButtonText}>
+                    {getButtonText(plan.id)}
+                  </Text>
+                )}
               </TouchableOpacity>
             </View>
-          )}
+          ))}
+        </View>
+
+        {/* Help Text */}
+        <View style={styles.helpContainer}>
+          <Text style={[styles.helpText, { color: subtext }]}>
+            Payments are processed securely through Stripe.
+          </Text>
         </View>
 
         <View style={{ height: 40 }} />
@@ -477,6 +411,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   plansContainer: {
+    padding: 16,
     gap: 16,
   },
   planCard: {
@@ -552,11 +487,13 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   helpContainer: {
-    paddingVertical: 8,
+    padding: 24,
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
   },
   privacyCard: {
+    marginHorizontal: 16,
+    marginBottom: 8,
     padding: 16,
     borderRadius: 12,
     borderWidth: 2,
@@ -573,51 +510,5 @@ const styles = StyleSheet.create({
   helpText: {
     fontSize: 14,
     textAlign: 'center',
-  },
-  accordionList: {
-    paddingHorizontal: 16,
-    gap: 12,
-    paddingBottom: 24,
-  },
-  accordionSection: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-  },
-  accordionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 4,
-    gap: 12,
-  },
-  accordionHeaderText: {
-    flex: 1,
-  },
-  accordionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  accordionSubtitle: {
-    fontSize: 14,
-    marginTop: 2,
-  },
-  accordionIndicator: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  accordionContent: {
-    paddingTop: 12,
-    gap: 12,
-  },
-  learnMoreButton: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  learnMoreText: {
-    fontWeight: '600',
-    fontSize: 14,
   },
 });
