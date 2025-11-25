@@ -1,11 +1,11 @@
-# Subscription settings updates
+# Settings page accordion
 
-- Reworked the subscription screen into accordion sections for status, plans, privacy info, and billing help so details stay hidden until expanded.
-- Added an explicit Pryv education link (`Learn more about Pryv`) that opens https://pryv.xyz from the billing help section.
-- Kept plan selection and active subscription management flows intact while reducing visual load on initial page load.
+- Added accordion sections to the Settings screen (manage view) for subscription details, preferences, rewards, and account info to reduce initial clutter.
+- Restored the Subscription screen to its previous layout; only the general Settings page now uses accordions.
+- Existing actions (manage subscription, theme selector, rewards card, explorer link) remain inside their respective accordion sections.
 
 ## How to review
 
-1. Open the Subscription screen in the app.
-2. Expand each accordion to confirm the expected content shows and buttons still trigger manage/upgrade flows.
-3. Tap "Learn more about Pryv" to confirm it opens the Pryv site in the device browser.
+1. Open the Settings screen in the app.
+2. Expand each accordion to confirm content appears and buttons behave as before (manage/upgrade, refresh, theme modal, rewards, explorer link).
+3. Verify the Subscription screen still shows the original non-accordion layout.

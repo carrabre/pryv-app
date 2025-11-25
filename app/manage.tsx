@@ -29,6 +29,8 @@ import { LottieLoading } from '@/components/LottieLoading';
 import { RewardsCard } from '@/components/RewardsCard';
 import { formatHumanDate } from '@/utils/time';
 
+type SectionKey = 'subscription' | 'preferences' | 'rewards' | 'account';
+
 export default function ManageScreen() {
   const router = useRouter();
   const { account, wallet, user, userHash, walletAddressDisplayString, refreshUser } = useAccount();
@@ -38,6 +40,12 @@ export default function ManageScreen() {
   const { themeMode, setThemeMode } = useTheme();
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
+    subscription: true,
+    preferences: false,
+    rewards: false,
+    account: false,
+  });
 
   // Refresh user data on mount (subscription data is already loaded via context)
   useEffect(() => {
@@ -183,6 +191,36 @@ export default function ManageScreen() {
     }
   };
 
+  const toggleSection = (key: SectionKey) => {
+    setOpenSections((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  };
+
+  const renderAccordionSection = (
+    key: SectionKey,
+    title: string,
+    description: string | undefined,
+    content: React.ReactNode
+  ) => (
+    <View style={styles.section}>
+      <TouchableOpacity style={styles.accordionHeader} onPress={() => toggleSection(key)}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.sectionTitle, { color: text }]}>{title}</Text>
+          {description ? (
+            <Text style={[styles.sectionSubtitle, { color: subtext }]}>{description}</Text>
+          ) : null}
+        </View>
+        <Text style={[styles.accordionIndicator, { color: brandBlue }]}>
+          {openSections[key] ? '−' : '+'}
+        </Text>
+      </TouchableOpacity>
+
+      {openSections[key] && <View style={styles.accordionContent}>{content}</View>}
+    </View>
+  );
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
       {/* Header */}
@@ -195,99 +233,101 @@ export default function ManageScreen() {
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Subscription Section */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: text }]}>Subscription</Text>
-          
-          <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
-            <View style={styles.cardRow}>
-              <Text style={[styles.cardLabel, { color: subtext }]}>Current Plan</Text>
-              <View style={styles.tierBadge}>
-                <Text style={[styles.tierText, { color: brandBlue }]}>
-                  {usageData.tier.toUpperCase()}
+        {renderAccordionSection(
+          'subscription',
+          'Subscription',
+          'See plan status, usage, and manage billing',
+          <>
+            <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
+              <View style={styles.cardRow}>
+                <Text style={[styles.cardLabel, { color: subtext }]}>Current Plan</Text>
+                <View style={styles.tierBadge}>
+                  <Text style={[styles.tierText, { color: brandBlue }]}>
+                    {usageData.tier.toUpperCase()}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.cardRow}>
+                <Text style={[styles.cardLabel, { color: subtext }]}>Status</Text>
+                <Text style={[styles.cardValue, { color: text }]}>{statusLabel}</Text>
+              </View>
+              {periodEndLabel && (
+                <View style={styles.cardRow}>
+                  <Text style={[styles.cardLabel, { color: subtext }]}>{billingLabel}</Text>
+                  <Text style={[styles.cardValue, { color: text }]}>{periodEndLabel}</Text>
+                </View>
+              )}
+              {cancellationScheduled && cancellationDateLabel && (
+                <View style={styles.cardRow}>
+                  <Text style={[styles.cardLabel, { color: subtext }]}>Cancels on</Text>
+                  <Text style={[styles.cardValue, { color: text }]}>{cancellationDateLabel}</Text>
+                </View>
+              )}
+
+              {/* Usage Display - Shows as percentage when limit is available */}
+              <View style={styles.cardRow}>
+                <Text style={[styles.cardLabel, { color: subtext }]}>Used</Text>
+                <Text style={[styles.cardValue, { color: text }]}>
+                  {typeof usageData.maxUsdSpent === 'number' && usageData.maxUsdSpent > 0
+                    ? calculateUsagePercentage(
+                        usageData.usdSpentInPeriod ?? 0,
+                        usageData.maxUsdSpent
+                      )
+                    : `$${(usageData.usdSpentInPeriod ?? 0).toFixed(2)}`}
                 </Text>
               </View>
             </View>
 
-            <View style={styles.cardRow}>
-              <Text style={[styles.cardLabel, { color: subtext }]}>Status</Text>
-              <Text style={[styles.cardValue, { color: text }]}>{statusLabel}</Text>
-            </View>
-            {periodEndLabel && (
-              <View style={styles.cardRow}>
-                <Text style={[styles.cardLabel, { color: subtext }]}>{billingLabel}</Text>
-                <Text style={[styles.cardValue, { color: text }]}>{periodEndLabel}</Text>
-              </View>
-            )}
-            {cancellationScheduled && cancellationDateLabel && (
-              <View style={styles.cardRow}>
-                <Text style={[styles.cardLabel, { color: subtext }]}>Cancels on</Text>
-                <Text style={[styles.cardValue, { color: text }]}>{cancellationDateLabel}</Text>
-              </View>
-            )}
-
-            {/* Usage Display - Shows as percentage when limit is available */}
-            <View style={styles.cardRow}>
-              <Text style={[styles.cardLabel, { color: subtext }]}>Used</Text>
-              <Text style={[styles.cardValue, { color: text }]}>
-                {typeof usageData.maxUsdSpent === 'number' && usageData.maxUsdSpent > 0
-                  ? calculateUsagePercentage(
-                      usageData.usdSpentInPeriod ?? 0,
-                      usageData.maxUsdSpent
-                    )
-                  : `$${(usageData.usdSpentInPeriod ?? 0).toFixed(2)}`}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.buttonRow}>
-            {usageData.tier === 'free' ? (
-              <Button
-                title="Upgrade to Pro"
-                variant="default"
-                style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
-                onPress={() => {
-                  console.log('📱 [MANAGE] Navigating to subscription screen');
-                  router.push('/subscription');
-                }}
-              />
-            ) : (
-              <Button
-                title="Manage Subscription"
-                variant="default"
-                style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
-                onPress={handleManageSubscription}
-              />
-            )}
-            <TouchableOpacity
-              style={[
-                styles.refreshButton,
-                { 
-                  borderColor: border, 
-                  backgroundColor: card,
-                },
-              ]}
-              onPress={handleRefresh}
-              disabled={isRefreshing || checking}
-            >
-              {isRefreshing || checking ? (
-                <LottieLoading size={24} />
+            <View style={styles.buttonRow}>
+              {usageData.tier === 'free' ? (
+                <Button
+                  title="Upgrade to Pro"
+                  variant="default"
+                  style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
+                  onPress={() => {
+                    console.log('📱 [MANAGE] Navigating to subscription screen');
+                    router.push('/subscription');
+                  }}
+                />
               ) : (
-                <>
-                  <RefreshIcon size={16} color={brandBlue} />
-                  <Text style={[styles.refreshButtonText, { color: brandBlue }]}>
-                    Refresh
-                  </Text>
-                </>
+                <Button
+                  title="Manage Subscription"
+                  variant="default"
+                  style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
+                  onPress={handleManageSubscription}
+                />
               )}
-            </TouchableOpacity>
-          </View>
-        </View>
+              <TouchableOpacity
+                style={[
+                  styles.refreshButton,
+                  { 
+                    borderColor: border, 
+                    backgroundColor: card,
+                  },
+                ]}
+                onPress={handleRefresh}
+                disabled={isRefreshing || checking}
+              >
+                {isRefreshing || checking ? (
+                  <LottieLoading size={24} />
+                ) : (
+                  <>
+                    <RefreshIcon size={16} color={brandBlue} />
+                    <Text style={[styles.refreshButtonText, { color: brandBlue }]}>
+                      Refresh
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
 
-        {/* Preferences Section */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: text }]}>Preferences</Text>
-          
+        {renderAccordionSection(
+          'preferences',
+          'Preferences',
+          'Theme and personal settings',
           <TouchableOpacity
             style={[styles.preferenceRow, { borderBottomColor: border }]}
             onPress={() => setShowThemeModal(true)}
@@ -301,17 +341,19 @@ export default function ManageScreen() {
               <ChevronDownIcon size={16} color={subtext} />
             </View>
           </TouchableOpacity>
-        </View>
+        )}
 
-        {/* Rewards */}
-        <View style={styles.section}>
+        {renderAccordionSection(
+          'rewards',
+          'Rewards',
+          'View points and membership NFTs',
           <RewardsCard />
-        </View>
+        )}
 
-        {/* Account Section */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: text }]}>Account</Text>
-          
+        {renderAccordionSection(
+          'account',
+          'Account',
+          'Wallet, email, and explorer link',
           <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
             <View style={styles.cardRow}>
               <Text style={[styles.cardLabel, { color: subtext }]}>Wallet Address</Text>
@@ -339,7 +381,7 @@ export default function ManageScreen() {
               </Text>
             </TouchableOpacity>
           </View>
-        </View>
+        )}
 
         {/* Sign Out */}
         <View style={styles.section}>
@@ -425,6 +467,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginBottom: 12,
+  },
+  sectionSubtitle: {
+    fontSize: 13,
   },
   card: {
     borderRadius: 12,
@@ -550,5 +595,18 @@ const styles = StyleSheet.create({
   explorerButtonText: {
     fontSize: 14,
     fontWeight: '600',
+  },
+  accordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  accordionIndicator: {
+    fontSize: 24,
+    fontWeight: '700',
+  },
+  accordionContent: {
+    marginTop: 8,
+    gap: 12,
   },
 });
