@@ -15,13 +15,23 @@ export interface MessageProps {
   isLoading?: boolean;
 }
 
-const createMarkdownStyles = (color: string, linkColor: string) =>
+const createMarkdownStyles = ({
+  textColor,
+  linkColor,
+  quoteBackground,
+  quoteBorder,
+}: {
+  textColor: string;
+  linkColor: string;
+  quoteBackground: string;
+  quoteBorder: string;
+}) =>
   StyleSheet.create({
     body: {
       width: '100%',
     },
     text: {
-      color,
+      color: textColor,
       fontSize: 16,
       lineHeight: 24,
     },
@@ -38,12 +48,22 @@ const createMarkdownStyles = (color: string, linkColor: string) =>
       textDecorationLine: 'underline',
     },
     strong: {
-      color,
+      color: textColor,
       fontWeight: '600',
     },
     em: {
-      color,
+      color: textColor,
       fontStyle: 'italic',
+    },
+    blockquote: {
+      backgroundColor: quoteBackground,
+      borderColor: quoteBorder,
+      borderLeftWidth: 4,
+      borderWidth: 1,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      marginBottom: 12,
     },
     bullet_list: {
       width: '100%',
@@ -59,21 +79,21 @@ const createMarkdownStyles = (color: string, linkColor: string) =>
       marginBottom: 6,
     },
     heading1: {
-      color,
+      color: textColor,
       fontSize: 28,
       fontWeight: '600',
       marginBottom: 12,
       flexDirection: 'row',
     },
     heading2: {
-      color,
+      color: textColor,
       fontSize: 22,
       fontWeight: '600',
       marginBottom: 10,
       flexDirection: 'row',
     },
     heading3: {
-      color,
+      color: textColor,
       fontSize: 18,
       fontWeight: '600',
       marginBottom: 8,
@@ -90,18 +110,40 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
   const primary = useThemeColor({}, 'primary');
   const primaryForeground = useThemeColor({}, 'primaryForeground');
   const brandBlue = useThemeColor({}, 'brandBlue');
+  const assistantQuoteBackground = useThemeColor({}, 'hover');
+  const assistantQuoteBorder = useThemeColor({}, 'border');
+  const userQuoteBackground = useThemeColor(
+    { light: '#18181B', dark: '#E5E5E5' },
+    'hover'
+  );
+  const userQuoteBorder = useThemeColor(
+    { light: '#27272A', dark: '#D4D4D8' },
+    'border'
+  );
 
   const isUser = messageRole === 'user';
   const displayContent = dataStream ? streamContent : messageContent;
 
   const assistantMarkdownStyles = React.useMemo(
-    () => createMarkdownStyles(text, brandBlue),
-    [text, brandBlue]
+    () =>
+      createMarkdownStyles({
+        textColor: text,
+        linkColor: brandBlue,
+        quoteBackground: assistantQuoteBackground,
+        quoteBorder: assistantQuoteBorder,
+      }),
+    [text, brandBlue, assistantQuoteBackground, assistantQuoteBorder]
   );
 
   const userMarkdownStyles = React.useMemo(
-    () => createMarkdownStyles(primaryForeground, primaryForeground),
-    [primaryForeground]
+    () =>
+      createMarkdownStyles({
+        textColor: primaryForeground,
+        linkColor: primaryForeground,
+        quoteBackground: userQuoteBackground,
+        quoteBorder: userQuoteBorder,
+      }),
+    [primaryForeground, userQuoteBackground, userQuoteBorder]
   );
 
   const markdownItInstance = React.useMemo(() => {
