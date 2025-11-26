@@ -22,11 +22,14 @@ import { createWallet } from 'thirdweb/wallets';
 import { baseSepolia } from 'thirdweb/chains';
 import { PryvLogo } from '@/components/PryvLogo';
 import { LoadingScreen } from '@/components/LoadingScreen';
+import { walletRedirectUrl } from '@/lib/thirdweb';
 
 const wallets = [
   inAppWallet({
     auth: {
       options: ['google', 'apple', 'facebook', 'email', 'x', 'telegram'],
+      // Force a single redirect URL across the app so the Thirdweb allowlist is consistent
+      redirectUrl: walletRedirectUrl,
     },
     // smartAccount: {
     //   chain: baseSepolia,
