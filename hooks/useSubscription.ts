@@ -137,7 +137,6 @@ export function useSubscription({
         lastHandledUrlRef.current = url;
         checkSubscription();
         WebBrowser.dismissBrowser();
-        Alert.alert('Subscription saved', 'Welcome back!');
       } else if (url.includes('cancelled=true')) {
         lastHandledUrlRef.current = url;
         WebBrowser.dismissBrowser();

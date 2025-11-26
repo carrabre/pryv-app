@@ -1,6 +1,7 @@
 import { createThirdwebClient, defineChain, type ThirdwebClient } from "thirdweb";
 import { base, baseSepolia, type Chain } from "thirdweb/chains";
 import { getChainId, getRpcUrl } from "@/constants/rewards";
+import * as Linking from "expo-linking";
 
 const CHAIN_MAP: Record<number, Chain> = {
 	[base.id]: base,
@@ -67,3 +68,10 @@ export function getChain(): Chain {
 
 export const client = getClient();
 export const chain = getChain();
+
+// Standardized deep link for wallet auth redirects so we only have to allowlist one URL
+const WALLET_REDIRECT_PATH = "/wallet-callback";
+export function getWalletRedirectUrl() {
+	return Linking.createURL(WALLET_REDIRECT_PATH);
+}
+export const walletRedirectUrl = getWalletRedirectUrl();
