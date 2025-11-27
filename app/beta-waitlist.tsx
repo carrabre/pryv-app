@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingHorizontal: 32,
     paddingTop: 50,
-    paddingBottom: 40,
+    paddingBottom: 130,
   },
   header: {
     alignItems: 'center',
