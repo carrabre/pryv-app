@@ -192,7 +192,7 @@ export default function ManageScreen() {
   };
 
   const handleLearnMore = async () => {
-    const url = 'https://pryv.xyz';
+    const url = 'https://pryv.ai';
 
     try {
       const supported = await Linking.canOpenURL(url);
@@ -366,8 +366,10 @@ export default function ManageScreen() {
               ]}
               onPress={handleLearnMore}
             >
-              <Text style={[styles.preferenceLabel, { color: text }]}>Learn more</Text>
-              <Text style={[styles.learnMoreLink, { color: brandBlue }]}>pryv.xyz</Text>
+              <Text style={[styles.preferenceLabel, { color: text }]}>
+                Learn more about pryv
+              </Text>
+              <Text style={[styles.learnMoreLink, { color: brandBlue }]}>pryv.ai</Text>
             </TouchableOpacity>
           </>
         )}
