@@ -369,7 +369,9 @@ export default function ManageScreen() {
               <Text style={[styles.preferenceLabel, { color: text }]}>
                 Learn more about pryv
               </Text>
-              <Text style={[styles.learnMoreLink, { color: brandBlue }]}>pryv.ai</Text>
+              <View style={[styles.learnMoreButton, { backgroundColor: brandBlue }]}>
+                <Text style={styles.learnMoreLink}>pryv.ai</Text>
+              </View>
             </TouchableOpacity>
           </>
         )}
@@ -572,8 +574,20 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   learnMoreLink: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
+  },
+  learnMoreButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    elevation: 6,
   },
   buttonContent: {
     flexDirection: 'row',
