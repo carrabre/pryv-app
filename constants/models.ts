@@ -12,7 +12,8 @@ export type ModelId =
   | 'claude-opus-4-5'
   | 'gpt-5-pro'
   | 'grok-4'
-  | 'grok-4-fast-reasoning';
+  | 'grok-4-fast-reasoning'
+  | 'grok-4-1-fast-reasoning';
 
 export interface Model {
   id: ModelId;
@@ -106,6 +107,15 @@ export const Models: Record<ModelId, Model> = {
     supportsPdf: true,
     supportsWebSearch: true,
     description: 'Fast reasoning variant of Grok 4',
+  },
+  'grok-4-1-fast-reasoning': {
+    id: 'grok-4-1-fast-reasoning',
+    name: 'Grok 4.1 Fast Reasoning',
+    provider: 'xai',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    description: 'Latest Grok 4.1 fast reasoning model',
   },
 };
 
