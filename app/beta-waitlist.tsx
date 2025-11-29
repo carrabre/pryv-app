@@ -48,7 +48,7 @@ export default function PasswordGateScreen() {
   const insets = useSafeAreaInsets();
   const baseContentBottomPadding = 130;
   const contentPaddingBottom = keyboardVisible 
-    ? baseContentBottomPadding + 140 
+    ? baseContentBottomPadding + 280 
     : baseContentBottomPadding;
 
   // Track keyboard visibility to add breathing room above the keyboard
@@ -65,7 +65,7 @@ export default function PasswordGateScreen() {
     };
   }, []);
 
-  // Redirect to login if not authenticated
+  // Redirect to login if not authenticated - do this immediately without showing loading
   useEffect(() => {
     if (!isAuthenticated) {
       console.log('🔒 [PASSWORD GATE] Not authenticated, redirecting to login');
@@ -106,8 +106,13 @@ export default function PasswordGateScreen() {
     checkPasswordStatus();
   }, [isAuthenticated, account, router]);
 
-  // Show loading shim while we determine access status
-  if (!isAuthenticated || !PASSWORD_GATE_ENABLED || isChecking) {
+  // If not authenticated, don't render anything - let the redirect happen
+  if (!isAuthenticated) {
+    return null;
+  }
+
+  // Show loading shim while we determine access status (only when authenticated)
+  if (!PASSWORD_GATE_ENABLED || isChecking) {
     return <LoadingScreen />;
   }
 

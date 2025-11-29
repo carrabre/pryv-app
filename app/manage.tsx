@@ -281,16 +281,14 @@ export default function ManageScreen() {
                 </View>
               )}
 
-              {/* Usage Display - Shows as percentage when limit is available */}
+              {/* Usage Display - Always shows as percentage */}
               <View style={styles.cardRow}>
                 <Text style={[styles.cardLabel, { color: subtext }]}>Used</Text>
                 <Text style={[styles.cardValue, { color: text }]}>
-                  {typeof usageData.maxUsdSpent === 'number' && usageData.maxUsdSpent > 0
-                    ? calculateUsagePercentage(
-                        usageData.usdSpentInPeriod ?? 0,
-                        usageData.maxUsdSpent
-                      )
-                    : `$${(usageData.usdSpentInPeriod ?? 0).toFixed(2)}`}
+                  {calculateUsagePercentage(
+                    usageData.usdSpentInPeriod ?? 0,
+                    usageData.maxUsdSpent ?? 0
+                  )}
                 </Text>
               </View>
             </View>
