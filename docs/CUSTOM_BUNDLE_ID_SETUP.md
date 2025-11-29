@@ -7,7 +7,7 @@ Your app now uses the custom bundle ID: **`com.pryv.chat`**
 ### Files Updated:
 
 1. **`app.json`**
-   - App name: "Pryv Chat"
+   - App name: "Pryv"
    - iOS bundle identifier: `com.pryv.chat`
    - Android package: `com.pryv.chat`
    - Scheme: `com.pryv.chat`

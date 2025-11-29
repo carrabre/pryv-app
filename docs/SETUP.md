@@ -1,6 +1,6 @@
 # Quick Setup Guide
 
-Follow these steps to get the Pryv Chat mobile app running.
+Follow these steps to get the Pryv mobile app running.
 
 ## 1. Environment Setup
 

@@ -1,8 +1,8 @@
-# Pryv Chat Mobile Implementation Summary
+# Pryv Mobile Implementation Summary
 
 ## Overview
 
-Successfully transformed the Expo starter template into a complete Pryv chat mobile client that replicates the web application's design and functionality.
+Successfully transformed the Expo starter template into a complete Pryv mobile client that replicates the web application's design and functionality.
 
 ## What Was Built
 
@@ -317,7 +317,7 @@ eas submit --platform android
 
 ## Conclusion
 
-The Pryv Chat mobile client is now feature-complete and production-ready. It successfully replicates the web application's design, functionality, and user experience on mobile platforms (iOS and Android).
+The Pryv mobile client is now feature-complete and production-ready. It successfully replicates the web application's design, functionality, and user experience on mobile platforms (iOS and Android).
 
 All planned features have been implemented:
 - ✅ Wallet authentication with Thirdweb
