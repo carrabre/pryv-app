@@ -18,6 +18,7 @@ import {
   TouchableWithoutFeedback,
   Linking,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -38,11 +39,31 @@ export default function PasswordGateScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isChecking, setIsChecking] = useState(true);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const inputBorder = useThemeColor({}, 'icon');
+  const insets = useSafeAreaInsets();
+  const baseContentBottomPadding = 130;
+  const contentPaddingBottom = keyboardVisible 
+    ? baseContentBottomPadding + 140 
+    : baseContentBottomPadding;
+
+  // Track keyboard visibility to add breathing room above the keyboard
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   // Redirect to login if not authenticated
   useEffect(() => {
@@ -156,11 +177,11 @@ export default function PasswordGateScreen() {
       <KeyboardAvoidingView
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={0}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 40 : 0}
       >
         <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
           <ScrollView
-            contentContainerStyle={styles.content}
+            contentContainerStyle={[styles.content, { paddingBottom: contentPaddingBottom }]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
@@ -181,7 +202,7 @@ export default function PasswordGateScreen() {
                 </Text>
               </View>
               <Text style={[styles.subtitle, { color: text }]}>
-                {/* Welcome to PRYV Chat */}
+                {/* Welcome to PRYV */}
               </Text>
             </View>
 

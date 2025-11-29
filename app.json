@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Pryv",
-    "slug": "pryv-chat",
+    "name": "pryv",
+    "slug": "pryv",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/appLogo.png",
