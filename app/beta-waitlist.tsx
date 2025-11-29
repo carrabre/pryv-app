@@ -3,7 +3,7 @@
  * Requires password entry to access the app
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -31,6 +31,7 @@ import { PASSWORD_GATE_ENABLED, APP_PASSWORD, TELEGRAM_URL } from '@/constants/a
 import { LoadingScreen } from '@/components/LoadingScreen';
 
 const PASSWORD_STORAGE_PREFIX = 'pryv_password_verified_';
+const KEYBOARD_SCROLL_DELAY = 150;
 
 export default function PasswordGateScreen() {
   const router = useRouter();
@@ -40,16 +41,16 @@ export default function PasswordGateScreen() {
   const [error, setError] = useState<string | null>(null);
   const [isChecking, setIsChecking] = useState(true);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const scrollViewRef = useRef<ScrollView>(null);
   
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const inputBorder = useThemeColor({}, 'icon');
   const insets = useSafeAreaInsets();
-  const baseContentBottomPadding = 130;
-  const contentPaddingBottom = keyboardVisible 
-    ? baseContentBottomPadding + 280 
-    : baseContentBottomPadding;
+  const baseContentBottomPadding = keyboardVisible ? 60 : 130;
+  const extraKeyboardPadding = insets.bottom + (keyboardVisible ? 12 : 24);
+  const contentPaddingBottom = baseContentBottomPadding + extraKeyboardPadding;
 
   // Track keyboard visibility to add breathing room above the keyboard
   useEffect(() => {
@@ -64,6 +65,16 @@ export default function PasswordGateScreen() {
       hideSub.remove();
     };
   }, []);
+
+  // When keyboard appears, ensure password section scrolls into view
+  useEffect(() => {
+    if (keyboardVisible) {
+      const timer = setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, KEYBOARD_SCROLL_DELAY);
+      return () => clearTimeout(timer);
+    }
+  }, [keyboardVisible]);
 
   // Redirect to login if not authenticated - do this immediately without showing loading
   useEffect(() => {
@@ -181,11 +192,12 @@ export default function PasswordGateScreen() {
 
       <KeyboardAvoidingView
         style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 40 : 0}
+        behavior="height"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
       >
         <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
           <ScrollView
+            ref={scrollViewRef}
             contentContainerStyle={[styles.content, { paddingBottom: contentPaddingBottom }]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -290,6 +302,7 @@ export default function PasswordGateScreen() {
                       value={password}
                       onChangeText={setPassword}
                       onSubmitEditing={handleSubmitPassword}
+                      onFocus={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
                       autoCapitalize="none"
                       autoCorrect={false}
                       returnKeyType="done"
