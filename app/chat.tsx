@@ -3,7 +3,7 @@
  * Main chat interface with messages and input
  */
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -15,6 +15,8 @@ import {
   Text,
   Modal,
   Pressable,
+  AppState,
+  AppStateStatus,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useThemeColor } from '@/hooks/useThemeColor';
@@ -38,12 +40,15 @@ import { supportsWebSearch, chatModels } from '@/constants/models';
 import type { Attachment } from '@/utils/attachments';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { usePiiSettings } from '@/hooks/usePiiSettings';
+import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
 
 export default function ChatScreen() {
   const router = useRouter();
   const scrollViewRef = useRef<ScrollView>(null);
   const { account, isAuthenticated, userHash } = useAccount();
   const { colorScheme, setThemeMode } = useTheme();
+  const chatIdRef = useRef<string | null>(null);
+  const lastPromptTitleRef = useRef('New chat');
   const [input, setInput] = useState('');
   const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-5.1');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -65,8 +70,33 @@ export default function ChatScreen() {
   const brandBlue = useThemeColor({}, 'brandBlue');
   const destructive = useThemeColor({}, 'destructive');
 
+  const {
+    fetchChat,
+    refreshHistory,
+    upsertLocalChat,
+    updateLocalChatTitle,
+  } = useChatHistoryContext();
+
+  const handleAssistantFinish = useCallback(
+    (assistantMessage: ChatHookMessage) => {
+      const activeChatId = chatIdRef.current;
+      if (!activeChatId) {
+        return;
+      }
+
+      upsertLocalChat({
+        id: activeChatId,
+        title: lastPromptTitleRef.current,
+        updatedAt: assistantMessage?.createdAt ?? Date.now(),
+        isPlaceholder: false,
+      });
+    },
+    [upsertLocalChat]
+  );
+
   const { messages, status, dataStream, chatId, askAi, stop, loadChat, startNewChat, limitInfo, clearLimitInfo } = useChat({
     userId: userHash || undefined,
+    onFinish: handleAssistantFinish,
   });
 
   const {
@@ -78,9 +108,56 @@ export default function ChatScreen() {
   const piiEnabled = !piiSettings.skipAll && piiSettings.entities.length > 0;
 
   // Use global chat history context for fetching individual chats
-  const { fetchChat } = useChatHistoryContext();
+  const appStateRef = useRef(AppState.currentState);
+  const shouldRefreshOnActiveRef = useRef(false);
+  const isStreamingRef = useRef(false);
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    chatIdRef.current = chatId;
+  }, [chatId]);
+
+  const buildChatTitle = useCallback((raw?: string) => {
+    if (!raw) {
+      return 'New chat';
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return 'New chat';
+    }
+    const firstLine = trimmed.split(/\r?\n/)[0];
+    return firstLine.length > 60 ? `${firstLine.slice(0, 57)}…` : firstLine;
+  }, []);
+
+  const deriveTitleFromMessages = useCallback(
+    (chatMessages: Array<{ role: 'user' | 'assistant'; content: string }>) => {
+      const firstUserMessage = chatMessages.find((msg) => msg.role === 'user' && msg.content?.trim());
+      return buildChatTitle(firstUserMessage?.content);
+    },
+    [buildChatTitle]
+  );
+
+  const syncHistoryWithMessages = useCallback(
+    (targetChatId: string, formattedMessages: Array<{ role: 'user' | 'assistant'; content: string; createdAt: number }>, explicitTitle?: string) => {
+      if (!targetChatId || formattedMessages.length === 0) {
+        return;
+      }
+
+      const createdAt = formattedMessages[0]?.createdAt ?? Date.now();
+      const updatedAt = formattedMessages[formattedMessages.length - 1]?.createdAt ?? createdAt;
+      const derivedTitle = explicitTitle || deriveTitleFromMessages(formattedMessages);
+
+      upsertLocalChat({
+        id: targetChatId,
+        title: derivedTitle,
+        createdAt,
+        updatedAt,
+        isPlaceholder: false,
+      });
+    },
+    [deriveTitleFromMessages, upsertLocalChat]
+  );
 
   // Log chat status changes
   useEffect(() => {
@@ -162,6 +239,18 @@ export default function ChatScreen() {
     }
 
     const prompt = input;
+    const optimisticTitle = buildChatTitle(prompt);
+    lastPromptTitleRef.current = optimisticTitle;
+    if (chatId) {
+      const now = Date.now();
+      upsertLocalChat({
+        id: chatId,
+        title: optimisticTitle,
+        createdAt: now,
+        updatedAt: now,
+        isPlaceholder: true,
+      });
+    }
     setInput('');
 
     console.log('📤 [CHAT SCREEN] Submitting message:', {
@@ -236,21 +325,35 @@ export default function ChatScreen() {
     setSelectedModel(modelId);
   };
 
+  const mapApiMessagesToChatMessages = useCallback(
+    (chatData: { messages?: any[] } | null) => {
+      if (!chatData?.messages) {
+        return [];
+      }
+
+      return chatData.messages.map((msg) => ({
+        id: msg.id,
+        role: msg.role as 'user' | 'assistant',
+        content: msg.content,
+        createdAt: msg.createdAt,
+      }));
+    },
+    []
+  );
+
   const handleSelectChat = async (selectedChatId: string) => {
     console.log('🔄 [CHAT SCREEN] Loading chat:', selectedChatId);
     if (!userHash) return;
     setPromptStatus(null);
 
     const chatData = await fetchChat(userHash, selectedChatId);
-    if (chatData && chatData.messages) {
-      // Convert API messages to ChatMessage format
-      const formattedMessages = chatData.messages.map((msg) => ({
-        id: msg.id,
-        role: msg.role as 'user' | 'assistant',
-        content: msg.content,
-        createdAt: msg.createdAt,
-      }));
+    const formattedMessages = mapApiMessagesToChatMessages(chatData);
+    if (chatData?.title) {
+      updateLocalChatTitle(selectedChatId, chatData.title);
+    }
+    if (formattedMessages.length > 0) {
       loadChat(selectedChatId, formattedMessages);
+      syncHistoryWithMessages(selectedChatId, formattedMessages, chatData?.title);
     }
   };
 
@@ -259,6 +362,63 @@ export default function ChatScreen() {
     setPromptStatus(null);
     startNewChat();
   };
+
+  const refreshActiveChat = useCallback(async () => {
+    if (!userHash || !chatId) {
+      console.log('⚠️ [CHAT SCREEN] Missing user or chat ID, skipping foreground refresh');
+      shouldRefreshOnActiveRef.current = false;
+      return;
+    }
+
+    try {
+      console.log('🔁 [CHAT SCREEN] App returned to foreground, refreshing chat:', chatId);
+      await refreshHistory();
+      const chatData = await fetchChat(userHash, chatId);
+      const formattedMessages = mapApiMessagesToChatMessages(chatData);
+      if (chatData?.title) {
+        updateLocalChatTitle(chatId, chatData.title);
+      }
+      if (formattedMessages.length > 0) {
+        loadChat(chatId, formattedMessages);
+        syncHistoryWithMessages(chatId, formattedMessages, chatData?.title);
+      }
+    } catch (error) {
+      console.error('❌ [CHAT SCREEN] Error refreshing chat on resume:', error);
+    } finally {
+      shouldRefreshOnActiveRef.current = false;
+    }
+  }, [chatId, fetchChat, loadChat, mapApiMessagesToChatMessages, refreshHistory, userHash]);
+
+  useEffect(() => {
+    const currentStreaming = status === 'streaming' || status === 'submitted';
+    isStreamingRef.current = currentStreaming;
+    if (!currentStreaming && shouldRefreshOnActiveRef.current) {
+      console.log('ℹ️ [CHAT SCREEN] Request finished while active, clearing refresh flag');
+      shouldRefreshOnActiveRef.current = false;
+    }
+  }, [status]);
+
+  useEffect(() => {
+    const handleAppStateChange = (nextAppState: AppStateStatus) => {
+      const previousState = appStateRef.current;
+      appStateRef.current = nextAppState;
+
+      if ((nextAppState === 'background' || nextAppState === 'inactive') && isStreamingRef.current) {
+        console.log('⏸️ [CHAT SCREEN] App backgrounded during request, will refresh on return');
+        shouldRefreshOnActiveRef.current = true;
+      }
+
+      const returningToActive =
+        nextAppState === 'active' && (previousState === 'background' || previousState === 'inactive');
+
+      if (returningToActive && shouldRefreshOnActiveRef.current) {
+        refreshActiveChat();
+      }
+    };
+
+    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    return () => subscription.remove();
+  }, [refreshActiveChat]);
 
   const handleCloseLimitModal = () => {
     setShowLimitModal(false);

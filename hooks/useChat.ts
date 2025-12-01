@@ -18,29 +18,113 @@ import {
   DEFAULT_WEB_SEARCH_MODEL,
 } from '@/constants/models';
 import type { Attachment } from '@/utils/attachments';
-import type { PiiSettings } from '@/constants/pii';
-import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
+import type { PiiSettings, PiiEntity } from '@/constants/pii';
+import { DEFAULT_PII_SETTINGS, entityLabels } from '@/constants/pii';
 
 const PLACEHOLDER_REGEX = /[.*+?^${}()|[\]\\]/g;
 
 const escapeRegExp = (value: string) => value.replace(PLACEHOLDER_REGEX, '\\$&');
 
-const applyPiiParametersToContent = (
+export type DetectedPiiEntity = PiiEntity | 'UNKNOWN';
+
+export interface PiiSegment {
+  placeholder: string;
+  value: string;
+  entityType: DetectedPiiEntity;
+  label: string;
+  start: number;
+  end: number;
+}
+
+interface HydratedPiiResult {
+  text: string;
+  segments: PiiSegment[];
+}
+
+const formatEntityLabel = (entityType: DetectedPiiEntity): string => {
+  if (entityType === 'UNKNOWN') {
+    return 'Sensitive Data';
+  }
+  return (
+    entityLabels[entityType] ??
+    entityType
+      .toLowerCase()
+      .split('_')
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ')
+  );
+};
+
+const extractEntityTypeFromPlaceholder = (placeholder: string): DetectedPiiEntity => {
+  const match = placeholder.match(/<([A-Z_]+)_\d+>/);
+  if (!match) {
+    return 'UNKNOWN';
+  }
+  return (match[1] as PiiEntity) || 'UNKNOWN';
+};
+
+const hydrateContentWithPii = (
   content: string,
   replacements?: Record<string, string>
-): string => {
-  if (!content || !replacements) {
-    return content;
+): HydratedPiiResult => {
+  if (!content || !replacements || Object.keys(replacements).length === 0) {
+    return { text: content, segments: [] };
   }
 
-  return Object.entries(replacements).reduce((acc, [placeholder, value]) => {
-    if (!placeholder) {
-      return acc;
+  const placeholders = Object.keys(replacements)
+    .filter((placeholder) => placeholder)
+    .map((placeholder) => escapeRegExp(placeholder));
+
+  if (placeholders.length === 0) {
+    return { text: content, segments: [] };
+  }
+
+  const matcher = new RegExp(placeholders.join('|'), 'g');
+  const segments: PiiSegment[] = [];
+  let result = '';
+  let lastIndex = 0;
+  let outputIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = matcher.exec(content)) !== null) {
+    const placeholder = match[0];
+    const replacementValue = replacements[placeholder];
+    if (typeof replacementValue === 'undefined') {
+      const originalText = content.slice(lastIndex, match.index + placeholder.length);
+      result += originalText;
+      outputIndex += originalText.length;
+      lastIndex = match.index + placeholder.length;
+      continue;
     }
 
-    const matcher = new RegExp(escapeRegExp(placeholder), 'g');
-    return acc.replace(matcher, () => value ?? '');
-  }, content);
+    const precedingText = content.slice(lastIndex, match.index);
+    result += precedingText;
+    outputIndex += precedingText.length;
+
+    const entityType = extractEntityTypeFromPlaceholder(placeholder);
+    const label = formatEntityLabel(entityType);
+    const start = outputIndex;
+    result += replacementValue;
+    outputIndex += replacementValue.length;
+
+    segments.push({
+      placeholder,
+      value: replacementValue,
+      entityType,
+      label,
+      start,
+      end: outputIndex,
+    });
+
+    lastIndex = match.index + placeholder.length;
+  }
+
+  result += content.slice(lastIndex);
+
+  return {
+    text: result,
+    segments,
+  };
 };
 
 const extractPdfBase64 = (dataUrl: string) => {
@@ -77,6 +161,37 @@ const joinWordSegments = (segments: string[]): string => {
   }, '');
 };
 
+const shouldInsertBoundarySpace = (current: string, nextChunk: string): boolean => {
+  if (!current || !nextChunk) {
+    return false;
+  }
+
+  const lastChar = current.charAt(current.length - 1);
+  const nextChar = nextChunk.charAt(0);
+  const prevEndsWithWhitespace = /\s/.test(lastChar);
+  const nextStartsWithWhitespace = /^\s/.test(nextChunk);
+
+  return (
+    !prevEndsWithWhitespace &&
+    !nextStartsWithWhitespace &&
+    !NO_SPACE_AFTER_CHARS.has(lastChar) &&
+    !NO_SPACE_BEFORE_CHARS.has(nextChar) &&
+    !CONTRACTION_PATTERN.test(nextChunk)
+  );
+};
+
+const appendChunkWithSpacing = (current: string, nextChunk: string): string => {
+  if (!nextChunk) {
+    return current;
+  }
+
+  if (!current) {
+    return nextChunk;
+  }
+
+  return current + (shouldInsertBoundarySpace(current, nextChunk) ? ' ' : '') + nextChunk;
+};
+
 /**
  * Build condensed context from previous messages
  * Takes the last 5 messages and formats them as a readable string
@@ -101,6 +216,7 @@ const buildCondensedContext = (messages: ChatMessage[]): string => {
 export interface ChatMessageMetadata {
   assistantMessageId?: string;
   piiParameters?: Record<string, string>;
+  piiSegments?: PiiSegment[];
   geminiMetadata?: Record<string, any>;
   xaiMetadata?: Record<string, any>;
   stoppedEarly?: boolean;
@@ -120,6 +236,7 @@ export type ChatStatus = 'ready' | 'submitted' | 'streaming' | 'error';
 export interface StreamData {
   messageId: string;
   content: string;
+  piiSegments?: PiiSegment[];
 }
 
 export interface UsageLimitInfo {
@@ -383,10 +500,8 @@ export function useChat({
 
         const resolvedAssistantId = resolveAssistantId(assistant?.id);
         const rawContent = assistant?.content ?? streamContent;
-        const finalContent = applyPiiParametersToContent(
-          rawContent,
-          getPiiParametersForAssistant(resolvedAssistantId)
-        );
+        const replacements = getPiiParametersForAssistant(resolvedAssistantId);
+        const { text: finalContent, segments } = hydrateContentWithPii(rawContent, replacements);
 
         const finalMessage: ChatMessage = {
           id: resolvedAssistantId,
@@ -396,6 +511,7 @@ export function useChat({
           metadata: {
             assistantMessageId: resolvedAssistantId,
             piiParameters: getPiiParametersForAssistant(resolvedAssistantId),
+            piiSegments: segments.length > 0 ? segments : undefined,
             geminiMetadata: geminiMetadata || undefined,
             xaiMetadata: xaiMetadata || undefined,
             stoppedEarly: options?.forcedStop,
@@ -448,15 +564,17 @@ export function useChat({
 
           if (obj.w) {
             const chunk = joinWordSegments(obj.w);
-            streamContent += chunk;
+            streamContent = appendChunkWithSpacing(streamContent, chunk);
             const liveAssistantId = resolveAssistantId();
-            const displayContent = applyPiiParametersToContent(
+            const replacements = getPiiParametersForAssistant(liveAssistantId);
+            const { text: displayContent, segments } = hydrateContentWithPii(
               streamContent,
-              getPiiParametersForAssistant(liveAssistantId)
+              replacements
             );
             setDataStream({
               messageId: liveAssistantId,
               content: displayContent,
+              piiSegments: segments.length > 0 ? segments : undefined,
             });
             continue;
           }
