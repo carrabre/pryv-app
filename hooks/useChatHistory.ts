@@ -5,6 +5,7 @@
 
 import { useState, useCallback, useRef } from 'react';
 import { buildTeeEnclaveUrl } from '@/constants/api';
+import type { PiiSegment } from '@/utils/piiSegments';
 
 export interface ChatSummary {
   id: string;
@@ -38,6 +39,10 @@ export interface UseChatHistoryReturn {
   refreshHistory: () => Promise<void>;
   upsertLocalChat: (chat: Partial<ChatSummary> & { id: string }) => void;
   updateLocalChatTitle: (chatId: string, title: string) => void;
+  cacheChatPiiParameters: (chatId: string, params?: Record<string, string>) => void;
+  cacheMessagePiiSegments: (chatId: string, messageId: string, segments?: PiiSegment[]) => void;
+  getCachedChatPiiParameters: (chatId: string) => Record<string, string> | undefined;
+  getCachedMessagePiiSegments: (chatId: string, messageId: string) => PiiSegment[] | undefined;
 }
 
 const toMilliseconds = (value: number): number => {
@@ -134,12 +139,65 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
   const [chatHistory, setChatHistory] = useState<ChatSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [piiParametersByChatId, setPiiParametersByChatId] = useState<Record<string, Record<string, string>>>({});
+  const [piiSegmentsByChatId, setPiiSegmentsByChatId] = useState<
+    Record<string, Record<string, PiiSegment[]>>
+  >({});
   const historyRequestRef = useRef<Promise<void> | null>(null);
   const lastFetchedUserRef = useRef<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const retryDelaysMs = [0, 600, 1800];
   const minFetchIntervalMs = 4000;
+
+  const cacheChatPiiParameters = useCallback((chatId: string, params?: Record<string, string>) => {
+    if (!chatId || !params || Object.keys(params).length === 0) {
+      return;
+    }
+    setPiiParametersByChatId((prev) => ({
+      ...prev,
+      [chatId]: {
+        ...(prev[chatId] || {}),
+        ...params,
+      },
+    }));
+  }, []);
+
+  const getCachedChatPiiParameters = useCallback(
+    (chatId: string) => {
+      if (!chatId) {
+        return undefined;
+      }
+      return piiParametersByChatId[chatId];
+    },
+    [piiParametersByChatId]
+  );
+
+  const cacheMessagePiiSegments = useCallback(
+    (chatId: string, messageId: string, segments?: PiiSegment[]) => {
+      if (!chatId || !messageId || !segments || segments.length === 0) {
+        return;
+      }
+      setPiiSegmentsByChatId((prev) => ({
+        ...prev,
+        [chatId]: {
+          ...(prev[chatId] || {}),
+          [messageId]: segments,
+        },
+      }));
+    },
+    []
+  );
+
+  const getCachedMessagePiiSegments = useCallback(
+    (chatId: string, messageId: string) => {
+      if (!chatId || !messageId) {
+        return undefined;
+      }
+      return piiSegmentsByChatId[chatId]?.[messageId];
+    },
+    [piiSegmentsByChatId]
+  );
 
   const fetchChatHistory = useCallback(async (uid: string, options?: { force?: boolean }) => {
     if (!uid) return;
@@ -273,7 +331,8 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
     return requestPromise;
   }, [minFetchIntervalMs, retryDelaysMs, sleep]);
 
-  const fetchChat = useCallback(async (uid: string, chatId: string): Promise<ChatPayload | null> => {
+  const fetchChat = useCallback(
+    async (uid: string, chatId: string): Promise<ChatPayload | null> => {
     try {
       const url = buildTeeEnclaveUrl('/chat');
       if (!url) {
@@ -315,6 +374,15 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
         throw new Error('Chat response was not valid JSON');
       }
       console.log('✅ [CHAT HISTORY] Successfully loaded chat with', data.messages?.length || 0, 'messages');
+      if (chatId && data?.piiParameters) {
+        setPiiParametersByChatId((prev) => ({
+          ...prev,
+          [chatId]: {
+            ...(prev[chatId] || {}),
+            ...data.piiParameters,
+          },
+        }));
+      }
       return data as ChatPayload;
     } catch (err: any) {
       console.error('❌ [CHAT HISTORY] Error fetching chat:', err);
@@ -414,5 +482,9 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
     refreshHistory,
     upsertLocalChat,
     updateLocalChatTitle,
+    cacheChatPiiParameters,
+    cacheMessagePiiSegments,
+    getCachedChatPiiParameters,
+    getCachedMessagePiiSegments,
   };
 }
