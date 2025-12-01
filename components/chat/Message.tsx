@@ -7,7 +7,9 @@ import React from 'react';
 import { View, Text, StyleSheet, Image, Linking, Alert } from 'react-native';
 import Markdown, { MarkdownIt } from 'react-native-markdown-display';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import type { ChatMessage, StreamData } from '@/hooks/useChat';
+import type { ChatMessage, StreamData, PiiSegment } from '@/hooks/useChat';
+import { PiiHighlight } from '@/components/chat/PiiHighlight';
+import { PiiRedactionSummary } from '@/components/chat/PiiRedactionSummary';
 
 export interface MessageProps {
   message?: ChatMessage;
@@ -101,6 +103,132 @@ const createMarkdownStyles = ({
     },
   });
 
+interface ParsedMarker {
+  placeholder: string;
+  entityType: string;
+  label: string;
+  value: string;
+}
+
+const PII_START_TAG = '[[PII|';
+const PII_END_TAG = '[[/PII]]';
+
+const encodeMetaValue = (value: string) => encodeURIComponent(value ?? '');
+
+const decodeMetaValue = (value: string) => {
+  try {
+    return decodeURIComponent(value);
+  } catch (error) {
+    console.warn('Failed to decode PII metadata value', value, error);
+    return value;
+  }
+};
+
+const insertPiiMarkersIntoContent = (content: string, segments?: PiiSegment[]) => {
+  if (!segments || segments.length === 0 || !content) {
+    return content;
+  }
+
+  const sorted = [...segments].sort((a, b) => a.start - b.start);
+  let builder = '';
+  let lastIndex = 0;
+
+  sorted.forEach((segment) => {
+    const safeStart = Math.max(segment.start, lastIndex);
+    const safeEnd = Math.max(safeStart, Math.min(segment.end, content.length));
+    if (safeStart > content.length) {
+      return;
+    }
+
+    builder += content.slice(lastIndex, safeStart);
+    const segmentText = content.slice(safeStart, safeEnd);
+    if (segmentText.length === 0) {
+      lastIndex = safeEnd;
+      return;
+    }
+
+    const markerStart = `${PII_START_TAG}${encodeMetaValue(segment.placeholder)}|${encodeMetaValue(
+      segment.entityType
+    )}|${encodeMetaValue(segment.label)}]]`;
+    builder += `${markerStart}${segmentText}${PII_END_TAG}`;
+    lastIndex = safeEnd;
+  });
+
+  builder += content.slice(lastIndex);
+  return builder;
+};
+
+const parseMarkedContent = (content: string | undefined): (string | ParsedMarker)[] => {
+  if (!content || !content.includes(PII_START_TAG)) {
+    return [content || ''];
+  }
+
+  const parts: (string | ParsedMarker)[] = [];
+  let cursor = 0;
+
+  while (cursor < content.length) {
+    const startIndex = content.indexOf(PII_START_TAG, cursor);
+    if (startIndex === -1) {
+      parts.push(content.slice(cursor));
+      break;
+    }
+
+    if (startIndex > cursor) {
+      parts.push(content.slice(cursor, startIndex));
+    }
+
+    const metaEnd = content.indexOf(']]', startIndex);
+    if (metaEnd === -1) {
+      parts.push(content.slice(startIndex));
+      break;
+    }
+
+    const metaChunk = content.slice(startIndex + PII_START_TAG.length, metaEnd);
+    const [placeholder = '', entityType = '', label = ''] = metaChunk.split('|');
+    const closeIndex = content.indexOf(PII_END_TAG, metaEnd + 2);
+    if (closeIndex === -1) {
+      parts.push(content.slice(startIndex));
+      break;
+    }
+
+    const value = content.slice(metaEnd + 2, closeIndex);
+    parts.push({
+      placeholder: decodeMetaValue(placeholder),
+      entityType: decodeMetaValue(entityType),
+      label: decodeMetaValue(label),
+      value,
+    });
+
+    cursor = closeIndex + PII_END_TAG.length;
+  }
+
+  return parts;
+};
+
+const createMarkdownRules = () => ({
+  text: (node: any, _children: React.ReactNode, _parent: any, styles: any, inheritedStyles = {}) => {
+    const fragments = parseMarkedContent(node.content);
+    return (
+      <Text key={node.key} style={[inheritedStyles, styles.text]}>
+        {fragments.map((fragment, index) =>
+          typeof fragment === 'string' ? (
+            fragment
+          ) : (
+            <PiiHighlight
+              key={`${node.key}-pii-${index}`}
+              value={fragment.value}
+              label={fragment.label}
+              entityType={fragment.entityType}
+            />
+          )
+        )}
+      </Text>
+    );
+  },
+});
+
+const markdownRules = createMarkdownRules();
+
 export function Message({ message, dataStream, isLoading = false }: MessageProps) {
   const messageRole = message?.role ?? 'assistant';
   const messageContent = message?.content ?? '';
@@ -123,6 +251,11 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
 
   const isUser = messageRole === 'user';
   const displayContent = dataStream ? streamContent : messageContent;
+  const activePiiSegments = dataStream?.piiSegments ?? message?.metadata?.piiSegments;
+  const contentWithMarkers = React.useMemo(
+    () => insertPiiMarkersIntoContent(displayContent, activePiiSegments),
+    [displayContent, activePiiSegments]
+  );
 
   const assistantMarkdownStyles = React.useMemo(
     () =>
@@ -175,14 +308,12 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
     }
   };
 
-  const renderMarkdownContent = (
-    content: string,
-    isUserMessage: boolean = false
-  ) => {
+  const renderMarkdownContent = (content: string, isUserMessage: boolean = false) => {
     return (
       <Markdown
         markdownit={markdownItInstance}
         style={isUserMessage ? userMarkdownStyles : assistantMarkdownStyles}
+        rules={markdownRules}
         onLinkPress={(url) => {
           handleLinkPress(url);
           return false;
@@ -235,7 +366,10 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
           )}
 
           {/* Text content */}
-          {renderMarkdownContent(displayContent, isUser)}
+          {renderMarkdownContent(contentWithMarkers, isUser)}
+          {!isUser && activePiiSegments && activePiiSegments.length > 0 && (
+            <PiiRedactionSummary segments={activePiiSegments} />
+          )}
         </View>
       </View>
     </View>

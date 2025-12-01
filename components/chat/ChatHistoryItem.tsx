@@ -53,9 +53,7 @@ export function ChatHistoryItem({ chat, onPress, isActive = false }: ChatHistory
   };
 
   const handlePress = () => {
-    if (!chat.isPlaceholder) {
-      onPress(chat.id);
-    }
+    onPress(chat.id);
   };
 
   return (
@@ -75,14 +73,13 @@ export function ChatHistoryItem({ chat, onPress, isActive = false }: ChatHistory
       ]}
       onPress={handlePress}
       activeOpacity={0.7}
-      disabled={chat.isPlaceholder}
     >
       <View style={styles.content}>
         <Text style={[styles.title, { color: text }]} numberOfLines={1}>
           {chat.isPlaceholder ? 'New Chat' : chat.title || 'Untitled Chat'}
         </Text>
         <Text style={[styles.date, { color: textSecondary }]}>
-          {formatDate(chat.updatedAt || chat.createdAt)}
+          {chat.isPlaceholder ? 'Streaming…' : formatDate(chat.updatedAt || chat.createdAt)}
         </Text>
       </View>
     </TouchableOpacity>

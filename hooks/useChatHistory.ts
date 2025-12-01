@@ -24,6 +24,9 @@ export interface ChatMessage {
 export interface ChatPayload {
   messages: ChatMessage[];
   piiParameters: Record<string, string>;
+  title?: string;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 export interface UseChatHistoryReturn {
@@ -33,6 +36,8 @@ export interface UseChatHistoryReturn {
   fetchChatHistory: (userId: string, options?: { force?: boolean }) => Promise<void>;
   fetchChat: (userId: string, chatId: string) => Promise<ChatPayload | null>;
   refreshHistory: () => Promise<void>;
+  upsertLocalChat: (chat: Partial<ChatSummary> & { id: string }) => void;
+  updateLocalChatTitle: (chatId: string, title: string) => void;
 }
 
 const toMilliseconds = (value: number): number => {
@@ -76,6 +81,53 @@ const normalizeTimestamp = (value: unknown): number => {
   }
 
   return 0;
+};
+
+const sortChatHistory = (history: ChatSummary[]): ChatSummary[] => {
+  return [...history].sort((a, b) => {
+    const aTimestamp = a.updatedAt || a.createdAt || 0;
+    const bTimestamp = b.updatedAt || b.createdAt || 0;
+    return bTimestamp - aTimestamp;
+  });
+};
+
+const mergeServerHistoryWithOptimistic = (
+  serverHistory: ChatSummary[],
+  existingHistory: ChatSummary[]
+): ChatSummary[] => {
+  if (!existingHistory || existingHistory.length === 0) {
+    return serverHistory;
+  }
+
+  const placeholderMap = new Map(
+    existingHistory.filter((chat) => chat.isPlaceholder).map((chat) => [chat.id, chat])
+  );
+
+  if (placeholderMap.size === 0) {
+    return serverHistory;
+  }
+
+  const merged = serverHistory.map((chat) => {
+    const placeholder = placeholderMap.get(chat.id);
+    if (!placeholder) {
+      return chat;
+    }
+    placeholderMap.delete(chat.id);
+    return {
+      ...placeholder,
+      ...chat,
+      title: placeholder.title || chat.title,
+      createdAt: Math.min(chat.createdAt, placeholder.createdAt),
+      updatedAt: Math.max(chat.updatedAt, placeholder.updatedAt),
+      isPlaceholder: false,
+    };
+  });
+
+  placeholderMap.forEach((placeholder) => {
+    merged.push(placeholder);
+  });
+
+  return sortChatHistory(merged);
 };
 
 export function useChatHistory(userId?: string): UseChatHistoryReturn {
@@ -192,15 +244,11 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
           });
 
           // Ensure newest chats appear at the top
-          const sortedHistory = [...normalizedHistory].sort((a, b) => {
-            const aTimestamp = a.updatedAt || a.createdAt || 0;
-            const bTimestamp = b.updatedAt || b.createdAt || 0;
-            return bTimestamp - aTimestamp;
-          });
+          const sortedHistory = sortChatHistory(normalizedHistory);
 
           lastFetchedUserRef.current = uid;
           lastFetchedAtRef.current = Date.now();
-          setChatHistory(sortedHistory);
+          setChatHistory((prev) => mergeServerHistoryWithOptimistic(sortedHistory, prev));
           setError(null);
           return;
         } catch (err: any) {
@@ -281,6 +329,82 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
     }
   }, [userId, fetchChatHistory]);
 
+  const upsertLocalChat = useCallback(
+    (chat: Partial<ChatSummary> & { id: string }) => {
+      setChatHistory((prev) => {
+        const existingIndex = prev.findIndex((item) => item.id === chat.id);
+        const next = [...prev];
+
+        const safeChat: ChatSummary = {
+          id: chat.id,
+          title: chat.title ?? (existingIndex >= 0 ? prev[existingIndex].title : ''),
+          createdAt: chat.createdAt ?? (existingIndex >= 0 ? prev[existingIndex].createdAt : Date.now()),
+          updatedAt:
+            chat.updatedAt ??
+            chat.createdAt ??
+            (existingIndex >= 0 ? prev[existingIndex].updatedAt : Date.now()),
+          isPlaceholder: chat.isPlaceholder ?? (existingIndex >= 0 ? prev[existingIndex].isPlaceholder : false),
+        };
+
+        if (existingIndex >= 0) {
+          const existing = prev[existingIndex];
+          const merged: ChatSummary = {
+            ...existing,
+            ...safeChat,
+            title: safeChat.title ?? existing.title,
+            createdAt: safeChat.createdAt ?? existing.createdAt,
+            updatedAt: safeChat.updatedAt ?? existing.updatedAt,
+            isPlaceholder:
+              typeof safeChat.isPlaceholder === 'boolean' ? safeChat.isPlaceholder : existing.isPlaceholder,
+          };
+
+          if (
+            merged.title === existing.title &&
+            merged.createdAt === existing.createdAt &&
+            merged.updatedAt === existing.updatedAt &&
+            merged.isPlaceholder === existing.isPlaceholder
+          ) {
+            return prev;
+          }
+
+          next[existingIndex] = merged;
+        } else {
+          next.push(safeChat);
+        }
+
+        return sortChatHistory(next);
+      });
+    },
+    []
+  );
+
+  const updateLocalChatTitle = useCallback(
+    (chatId: string, title: string) => {
+      if (!title) {
+        return;
+      }
+
+      setChatHistory((prev) => {
+        const index = prev.findIndex((chat) => chat.id === chatId);
+        if (index === -1) {
+          return prev;
+        }
+
+        if (prev[index].title === title) {
+          return prev;
+        }
+
+        const next = [...prev];
+        next[index] = {
+          ...prev[index],
+          title,
+        };
+        return sortChatHistory(next);
+      });
+    },
+    []
+  );
+
   return {
     chatHistory,
     isLoading,
@@ -288,5 +412,7 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
     fetchChatHistory,
     fetchChat,
     refreshHistory,
+    upsertLocalChat,
+    updateLocalChatTitle,
   };
 }
