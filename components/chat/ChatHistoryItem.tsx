@@ -12,9 +12,15 @@ export interface ChatHistoryItemProps {
   chat: ChatSummary;
   onPress: (chatId: string) => void;
   isActive?: boolean;
+  isStreaming?: boolean;
 }
 
-export function ChatHistoryItem({ chat, onPress, isActive = false }: ChatHistoryItemProps) {
+export function ChatHistoryItem({
+  chat,
+  onPress,
+  isActive = false,
+  isStreaming = false,
+}: ChatHistoryItemProps) {
   const text = useThemeColor({}, 'text');
   const textSecondary = useThemeColor({}, 'textSecondary');
   const border = useThemeColor({}, 'border');
@@ -79,7 +85,7 @@ export function ChatHistoryItem({ chat, onPress, isActive = false }: ChatHistory
           {chat.isPlaceholder ? 'New Chat' : chat.title || 'Untitled Chat'}
         </Text>
         <Text style={[styles.date, { color: textSecondary }]}>
-          {chat.isPlaceholder ? 'Streaming…' : formatDate(chat.updatedAt || chat.createdAt)}
+          {isStreaming ? 'Streaming…' : chat.isPlaceholder ? 'Just now' : formatDate(chat.updatedAt || chat.createdAt)}
         </Text>
       </View>
     </TouchableOpacity>

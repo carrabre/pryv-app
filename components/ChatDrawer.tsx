@@ -42,6 +42,7 @@ export interface ChatDrawerProps {
   onNewChat: () => void;
   userId?: string;
   currentChatId?: string;
+  streamingChatId?: string | null;
 }
 
 export function ChatDrawer({
@@ -51,6 +52,7 @@ export function ChatDrawer({
   onNewChat,
   userId,
   currentChatId,
+  streamingChatId,
 }: ChatDrawerProps) {
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
@@ -254,6 +256,7 @@ export function ChatDrawer({
                   chat={item}
                   onPress={handleSelectChat}
                   isActive={item.id === currentChatId}
+                  isStreaming={streamingChatId === item.id}
                 />
               )}
               showsVerticalScrollIndicator={false}
