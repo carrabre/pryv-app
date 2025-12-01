@@ -38,6 +38,7 @@ import { SettingsIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { supportsWebSearch, chatModels } from '@/constants/models';
 import type { Attachment } from '@/utils/attachments';
+import { hydrateContentWithPii } from '@/utils/piiSegments';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { usePiiSettings } from '@/hooks/usePiiSettings';
 import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
@@ -90,6 +91,7 @@ export default function ChatScreen() {
         updatedAt: assistantMessage?.createdAt ?? Date.now(),
         isPlaceholder: false,
       });
+      setStreamingChatId((current) => (current === activeChatId ? null : current));
     },
     [upsertLocalChat]
   );
@@ -250,6 +252,7 @@ export default function ChatScreen() {
         updatedAt: now,
         isPlaceholder: true,
       });
+      setStreamingChatId(chatId);
     }
     setInput('');
 
@@ -297,6 +300,7 @@ export default function ChatScreen() {
         message: `Chat ${chatId} stored (status: ready)`,
       });
     } catch (error) {
+      setStreamingChatId((current) => (chatId && current === chatId ? null : current));
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
       setPromptStatus({
         type: 'error',
@@ -326,17 +330,41 @@ export default function ChatScreen() {
   };
 
   const mapApiMessagesToChatMessages = useCallback(
-    (chatData: { messages?: any[] } | null) => {
+    (chatData: { messages?: any[]; piiParameters?: Record<string, string> } | null) => {
       if (!chatData?.messages) {
         return [];
       }
 
-      return chatData.messages.map((msg) => ({
-        id: msg.id,
-        role: msg.role as 'user' | 'assistant',
-        content: msg.content,
-        createdAt: msg.createdAt,
-      }));
+      const replacements = chatData.piiParameters;
+
+      return chatData.messages.map((msg) => {
+        const baseMessage = {
+          id: msg.id,
+          role: msg.role as 'user' | 'assistant',
+          content: msg.content ?? '',
+          createdAt: msg.createdAt,
+          attachments: msg.attachments,
+        };
+
+        if (baseMessage.role === 'assistant' && typeof baseMessage.content === 'string' && replacements) {
+          const { text, segments } = hydrateContentWithPii(baseMessage.content, replacements);
+
+          return {
+            ...baseMessage,
+            content: text,
+            metadata:
+              segments.length > 0
+                ? {
+                    assistantMessageId: msg.id,
+                    piiParameters: replacements,
+                    piiSegments: segments,
+                  }
+                : undefined,
+          };
+        }
+
+        return baseMessage;
+      });
     },
     []
   );
@@ -361,6 +389,11 @@ export default function ChatScreen() {
     console.log('✨ [CHAT SCREEN] Creating new chat');
     setPromptStatus(null);
     startNewChat();
+  };
+
+  const handleStopStreaming = () => {
+    stop();
+    setStreamingChatId(null);
   };
 
   const refreshActiveChat = useCallback(async () => {
@@ -514,7 +547,9 @@ export default function ChatScreen() {
           ))}
 
           {/* Show loading animation when submitted OR when streaming but no data yet */}
-          {(status === 'submitted' || (status === 'streaming' && (!dataStream || !dataStream.content))) && <ThinkingMessage />}
+          {(status === 'submitted' ||
+            (status === 'streaming' && (!dataStream || !dataStream.content)) ||
+            (streamingChatId !== null && streamingChatId === chatId)) && <ThinkingMessage />}
           
           {/* Show streaming message once we have data */}
           {status === 'streaming' && dataStream && dataStream.content && (
@@ -528,7 +563,7 @@ export default function ChatScreen() {
               value={input}
               onChangeText={setInput}
               onSubmit={handleSubmit}
-              onStop={stop}
+              onStop={handleStopStreaming}
               status={status}
               disabled={!isAuthenticated || !userHash || userHash.length < 10}
               onPressPiiSettings={() => setShowPiiModal(true)}
@@ -551,6 +586,7 @@ export default function ChatScreen() {
           onNewChat={handleNewChat}
           userId={userHash || undefined}
           currentChatId={chatId}
+          streamingChatId={streamingChatId}
         />
 
         {/* Usage Limit Modal */}
