@@ -56,6 +56,7 @@ export default function ChatScreen() {
   const [showLimitModal, setShowLimitModal] = useState(false);
   const [showPiiModal, setShowPiiModal] = useState(false);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const [streamingChatId, setStreamingChatId] = useState<string | null>(null);
 
   const modelsWithoutWebSearch = useMemo(
     () => chatModels.filter((model) => !model.supportsWebSearch).map((model) => model.id),
@@ -76,6 +77,10 @@ export default function ChatScreen() {
     refreshHistory,
     upsertLocalChat,
     updateLocalChatTitle,
+    cacheChatPiiParameters,
+    cacheMessagePiiSegments,
+    getCachedChatPiiParameters,
+    getCachedMessagePiiSegments,
   } = useChatHistoryContext();
 
   const handleAssistantFinish = useCallback(
@@ -91,9 +96,15 @@ export default function ChatScreen() {
         updatedAt: assistantMessage?.createdAt ?? Date.now(),
         isPlaceholder: false,
       });
+      if (assistantMessage?.metadata?.piiSegments?.length) {
+        cacheMessagePiiSegments(activeChatId, assistantMessage.id, assistantMessage.metadata.piiSegments);
+      }
+      if (assistantMessage?.metadata?.piiParameters) {
+        cacheChatPiiParameters(activeChatId, assistantMessage.metadata.piiParameters);
+      }
       setStreamingChatId((current) => (current === activeChatId ? null : current));
     },
-    [upsertLocalChat]
+    [cacheChatPiiParameters, cacheMessagePiiSegments, upsertLocalChat]
   );
 
   const { messages, status, dataStream, chatId, askAi, stop, loadChat, startNewChat, limitInfo, clearLimitInfo } = useChat({
@@ -330,12 +341,20 @@ export default function ChatScreen() {
   };
 
   const mapApiMessagesToChatMessages = useCallback(
-    (chatData: { messages?: any[]; piiParameters?: Record<string, string> } | null) => {
+    (
+      chatIdValue: string,
+      chatData: { messages?: any[]; piiParameters?: Record<string, string> } | null
+    ) => {
       if (!chatData?.messages) {
         return [];
       }
 
-      const replacements = chatData.piiParameters;
+      if (chatIdValue && chatData?.piiParameters) {
+        cacheChatPiiParameters(chatIdValue, chatData.piiParameters);
+      }
+
+      const replacements =
+        chatData?.piiParameters || getCachedChatPiiParameters(chatIdValue || '');
 
       return chatData.messages.map((msg) => {
         const baseMessage = {
@@ -346,27 +365,50 @@ export default function ChatScreen() {
           attachments: msg.attachments,
         };
 
-        if (baseMessage.role === 'assistant' && typeof baseMessage.content === 'string' && replacements) {
-          const { text, segments } = hydrateContentWithPii(baseMessage.content, replacements);
+        if (baseMessage.role === 'assistant' && typeof baseMessage.content === 'string') {
+          if (replacements) {
+            const { text, segments } = hydrateContentWithPii(baseMessage.content, replacements);
+            if (chatIdValue && segments.length > 0) {
+              cacheMessagePiiSegments(chatIdValue, baseMessage.id, segments);
+            }
 
-          return {
-            ...baseMessage,
-            content: text,
-            metadata:
-              segments.length > 0
-                ? {
-                    assistantMessageId: msg.id,
-                    piiParameters: replacements,
-                    piiSegments: segments,
-                  }
-                : undefined,
-          };
+            return {
+              ...baseMessage,
+              content: text,
+              metadata:
+                segments.length > 0
+                  ? {
+                      assistantMessageId: msg.id,
+                      piiParameters: replacements,
+                      piiSegments: segments,
+                    }
+                  : undefined,
+            };
+          }
+
+          const cachedSegments = chatIdValue
+            ? getCachedMessagePiiSegments(chatIdValue, baseMessage.id)
+            : undefined;
+          if (cachedSegments && cachedSegments.length > 0) {
+            return {
+              ...baseMessage,
+              metadata: {
+                assistantMessageId: msg.id,
+                piiSegments: cachedSegments,
+              },
+            };
+          }
         }
 
         return baseMessage;
       });
     },
-    []
+    [
+      cacheChatPiiParameters,
+      cacheMessagePiiSegments,
+      getCachedChatPiiParameters,
+      getCachedMessagePiiSegments,
+    ]
   );
 
   const handleSelectChat = async (selectedChatId: string) => {
@@ -375,7 +417,10 @@ export default function ChatScreen() {
     setPromptStatus(null);
 
     const chatData = await fetchChat(userHash, selectedChatId);
-    const formattedMessages = mapApiMessagesToChatMessages(chatData);
+    if (chatData?.piiParameters) {
+      cacheChatPiiParameters(selectedChatId, chatData.piiParameters);
+    }
+    const formattedMessages = mapApiMessagesToChatMessages(selectedChatId, chatData);
     if (chatData?.title) {
       updateLocalChatTitle(selectedChatId, chatData.title);
     }
@@ -407,7 +452,10 @@ export default function ChatScreen() {
       console.log('🔁 [CHAT SCREEN] App returned to foreground, refreshing chat:', chatId);
       await refreshHistory();
       const chatData = await fetchChat(userHash, chatId);
-      const formattedMessages = mapApiMessagesToChatMessages(chatData);
+      if (chatData?.piiParameters) {
+        cacheChatPiiParameters(chatId, chatData.piiParameters);
+      }
+      const formattedMessages = mapApiMessagesToChatMessages(chatId, chatData);
       if (chatData?.title) {
         updateLocalChatTitle(chatId, chatData.title);
       }
