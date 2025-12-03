@@ -18,6 +18,9 @@ EXPO_PUBLIC_THIRDWEB_CLIENT_ID=your_actual_client_id
 
 # Your Pryv backend URL
 EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend.com
+
+# Optional: force Stripe flow even on iOS
+# EXPO_PUBLIC_APPLE_IAP_ENABLED=false
 ```
 
 ## 2. Install Dependencies
@@ -35,6 +38,13 @@ npm install --legacy-peer-deps
 ```
 
 ## 3. Run the App
+
+> **Native modules require a custom dev client.** After adding any new native dependency (e.g., `react-native-iap`), run:
+> ```
+> expo prebuild --clean   # or `npx expo prebuild`
+> (cd ios && pod install) # ensures Pods pick up new modules
+> yarn ios                # rebuild the dev client / run on simulator
+> ```
 
 ### Start Metro bundler:
 ```bash

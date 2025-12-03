@@ -99,10 +99,11 @@ export function SubscriptionScreen() {
       const result = await subscribe({ tier, priceId });
       
       if (result === 'success') {
+        await refresh();
         Alert.alert(
           'Subscription Updated',
           'Thank you for subscribing! Your subscription will be active shortly.',
-          [{ text: 'OK', onPress: () => refresh() }]
+          [{ text: 'OK' }]
         );
       } else if (result === 'cancelled') {
         console.log('⚠️ [SUBSCRIPTION_SCREEN] User cancelled checkout');
@@ -131,15 +132,20 @@ export function SubscriptionScreen() {
     try {
       console.log('♻️ [SUBSCRIPTION_SCREEN] Restore purchases clicked');
       await restorePurchases();
-      Alert.alert('Restored', 'We refreshed your Apple subscription.');
+      await refresh();
+      console.log('✅ [SUBSCRIPTION_SCREEN] Restore complete, subscription refreshed');
     } catch (err: any) {
       console.error('❌ [SUBSCRIPTION_SCREEN] Restore error:', err);
       Alert.alert('Restore Failed', err.message || 'Could not restore purchases');
     }
   };
 
-  const manageLabel =
-    provider === 'apple' ? 'Manage on Apple' : 'Manage Subscription';
+  const isAppleProvider = provider === 'apple';
+  const needsAppleSync =
+    isAppleProvider &&
+    (!isSubscribed || (subscription?.tier ?? 'free') === 'free');
+  const canRestore = isAppleProvider && typeof restorePurchases === 'function';
+  const manageLabel = isAppleProvider ? 'Manage on Apple' : 'Manage Subscription';
 
   if (!account) {
     return (
@@ -191,6 +197,37 @@ export function SubscriptionScreen() {
           </Text>
         </View>
 
+        {needsAppleSync && (
+          <View style={[styles.appleNoticeCard, { borderColor: brandBlue, backgroundColor: card }]}>
+            <Text style={[styles.appleNoticeTitle, { color: brandBlue }]}>
+              Apple subscription detected
+            </Text>
+            <Text style={[styles.appleNoticeText, { color: subtext }]}>
+              We noticed an Apple purchase on this device that hasn&apos;t synced with Pryv yet. Restore purchases or open Apple&apos;s subscription screen to manage your plan.
+            </Text>
+            <View style={styles.appleNoticeActions}>
+              <TouchableOpacity
+                style={[styles.appleActionButton, { borderColor: brandBlue }]}
+                onPress={handleManage}
+                disabled={loading}
+              >
+                <Text style={[styles.appleActionText, { color: brandBlue }]}>{manageLabel}</Text>
+              </TouchableOpacity>
+              {canRestore && (
+                <TouchableOpacity
+                  style={[styles.appleActionButton, { borderColor: brandBlue }]}
+                  onPress={handleRestorePurchases}
+                  disabled={loading}
+                >
+                  <Text style={[styles.appleActionText, { color: brandBlue }]}>
+                    Restore
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        )}
+
         {/* Current Subscription Status */}
         {checking ? (
           <View style={styles.statusLoading}>
@@ -234,7 +271,7 @@ export function SubscriptionScreen() {
                 <Text style={styles.manageButtonText}>{manageLabel}</Text>
               )}
             </TouchableOpacity>
-            {provider === 'apple' && restorePurchases && (
+            {canRestore && (
               <TouchableOpacity
                 style={[styles.restoreButton, { borderColor: brandBlue }]}
                 onPress={handleRestorePurchases}
@@ -263,7 +300,7 @@ export function SubscriptionScreen() {
         <View style={styles.plansContainer}>
           {PRICING_PLANS.map((plan) => (
             <View
-              key={plan.id}
+              key={plan.tier}
               style={[
                 styles.planCard,
                 { backgroundColor: card, borderColor: border },
@@ -276,8 +313,12 @@ export function SubscriptionScreen() {
                 </View>
               )}
 
-              <Text style={[styles.planName, { color: text }]}>{plan.name}</Text>
-              <Text style={[styles.planPrice, { color: brandBlue }]}>{plan.price}</Text>
+              <Text style={[styles.planName, { color: text }]}>{plan.title}</Text>
+              <Text style={[styles.planSubtitle, { color: subtext }]}>{plan.subtitle}</Text>
+              <Text style={[styles.planPrice, { color: brandBlue }]}>{plan.formattedPrice}</Text>
+              <Text style={[styles.planDuration, { color: subtext }]}>
+                Billed every {plan.durationLabel}
+              </Text>
 
               <View style={styles.featuresContainer}>
                 {plan.features.map((feature, index) => (
@@ -293,16 +334,16 @@ export function SubscriptionScreen() {
                   styles.subscribeButton,
                   { backgroundColor: brandBlue },
                   plan.popular && styles.subscribeButtonPopular,
-                  (loading || (isSubscribed && subscription?.tier === plan.id)) && styles.subscribeButtonDisabled,
+                  (loading || (isSubscribed && subscription?.tier === plan.tier)) && styles.subscribeButtonDisabled,
                 ]}
-                onPress={() => handleSubscribe(plan.id as 'basic' | 'pro', plan.priceId)}
-                disabled={loading || (isSubscribed && subscription?.tier === plan.id)}
+                onPress={() => handleSubscribe(plan.tier, plan.stripePriceId)}
+                disabled={loading || (isSubscribed && subscription?.tier === plan.tier)}
               >
                 {loading ? (
                   <LottieLoading size={28} />
                 ) : (
                   <Text style={styles.subscribeButtonText}>
-                    {getButtonText(plan.id)}
+                    {getButtonText(plan.tier)}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -313,7 +354,7 @@ export function SubscriptionScreen() {
         {/* Help Text */}
         <View style={styles.helpContainer}>
           <Text style={[styles.helpText, { color: subtext }]}>
-            Payments are processed securely through Stripe.
+            Payments are processed securely through Apple In-App Purchases on iOS and Stripe elsewhere.
           </Text>
         </View>
 
@@ -426,6 +467,17 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
+  restoreButton: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  restoreButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
   errorCard: {
     margin: 16,
     padding: 16,
@@ -475,10 +527,18 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 8,
   },
+  planSubtitle: {
+    fontSize: 16,
+    marginBottom: 6,
+  },
   planPrice: {
     fontSize: 32,
     fontWeight: 'bold',
     marginBottom: 24,
+  },
+  planDuration: {
+    fontSize: 14,
+    marginBottom: 16,
   },
   featuresContainer: {
     marginBottom: 24,
@@ -534,6 +594,38 @@ const styles = StyleSheet.create({
   privacyText: {
     fontSize: 14,
     lineHeight: 20,
+  },
+  appleNoticeCard: {
+    marginHorizontal: 16,
+    marginBottom: 16,
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 8,
+  },
+  appleNoticeTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  appleNoticeText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  appleNoticeActions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  appleActionButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  appleActionText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   helpText: {
     fontSize: 14,

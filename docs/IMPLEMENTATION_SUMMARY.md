@@ -108,11 +108,11 @@ Complete SVG icon library:
 - `stop()` - Abort streaming
 - `reload()` - Resend last message
 
-#### Subscription Hook (`hooks/useSubscription.ts`)
-- Fetch subscription status
-- Auto-polling every 30 seconds
-- Track tier, balance, prompts left
-- Manual refresh capability
+#### Subscription Hooks
+- `hooks/useSubscription.ts` switches between Apple IAP and Stripe based on platform + `EXPO_PUBLIC_APPLE_IAP_ENABLED`.
+- `hooks/useAppleIapSubscription.ts` handles StoreKit connection, purchase listeners, receipt verification, restore, and Apple deep links.
+- `hooks/useStripeSubscription.ts` keeps the wallet+Stripe checkout flow for Android/desktop or when Apple is disabled.
+- Shared return type now exposes `provider` and `restorePurchases()` so UI can show provider-specific actions.
 
 ### ✅ File Handling (`utils/attachments.ts`)
 - `pickImages()` - Image picker with compression
@@ -192,6 +192,7 @@ constants/     → Configuration
 ## Dependencies Added
 
 **Core:**
+- `react-native-iap` - Apple StoreKit purchases, restore, and deep links
 - `react-native-markdown-display` - Markdown rendering
 - `react-native-toast-message` - Toast notifications
 - `expo-clipboard` - Copy to clipboard
@@ -240,6 +241,7 @@ EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend-url.com
 ✅ Haptic feedback
 ✅ Keyboard handling
 ✅ Auto-scroll behavior
+✅ Apple IAP purchase + restore (StoreKit config)
 
 ## Performance Optimizations
 
@@ -252,7 +254,7 @@ EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend-url.com
 ## Known Limitations
 
 1. **Chat History** - Currently session-based (not persisted)
-2. **Subscription Payments** - UI only, payment flow pending
+2. **Subscription Payments** - Apple IAP is live on iOS; Android/desktop still rely on the hosted Stripe checkout flow (no Google Play Billing yet)
 3. **Voice Input** - Not implemented
 4. **Message Editing** - Not supported
 5. **Chat Export** - Not available

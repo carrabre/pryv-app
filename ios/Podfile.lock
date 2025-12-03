@@ -149,10 +149,10 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - expo-dev-menu (6.1.9):
+  - expo-dev-menu (6.1.8):
     - DoubleConversion
-    - expo-dev-menu/Main (= 6.1.9)
-    - expo-dev-menu/ReactNativeCompatibles (= 6.1.9)
+    - expo-dev-menu/Main (= 6.1.8)
+    - expo-dev-menu/ReactNativeCompatibles (= 6.1.8)
     - glog
     - hermes-engine
     - RCT-Folly (= 2024.11.18.00)
@@ -176,7 +176,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - Yoga
   - expo-dev-menu-interface (1.10.0)
-  - expo-dev-menu/Main (6.1.9):
+  - expo-dev-menu/Main (6.1.8):
     - DoubleConversion
     - EXManifests
     - expo-dev-menu-interface
@@ -206,7 +206,7 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - expo-dev-menu/ReactNativeCompatibles (6.1.9):
+  - expo-dev-menu/ReactNativeCompatibles (6.1.8):
     - DoubleConversion
     - glog
     - hermes-engine
@@ -230,7 +230,7 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - expo-dev-menu/SafeAreaView (6.1.9):
+  - expo-dev-menu/SafeAreaView (6.1.8):
     - DoubleConversion
     - ExpoModulesCore
     - glog
@@ -255,7 +255,7 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - expo-dev-menu/Vendored (6.1.9):
+  - expo-dev-menu/Vendored (6.1.8):
     - DoubleConversion
     - expo-dev-menu/SafeAreaView
     - glog
@@ -368,6 +368,59 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
+  - NitroIap (14.4.46):
+    - DoubleConversion
+    - glog
+    - hermes-engine
+    - NitroModules
+    - openiap (~> 1.2.39)
+    - RCT-Folly (= 2024.11.18.00)
+    - RCTRequired
+    - RCTTypeSafety
+    - React-callinvoker
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-hermes
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - Yoga
+  - NitroModules (0.31.1):
+    - DoubleConversion
+    - glog
+    - hermes-engine
+    - RCT-Folly (= 2024.11.18.00)
+    - RCTRequired
+    - RCTTypeSafety
+    - React-callinvoker
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-hermes
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - Yoga
+  - openiap (1.2.39)
   - OpenSSL-Universal (3.3.2000)
   - RCT-Folly (2024.11.18.00):
     - boost
@@ -2494,6 +2547,8 @@ DEPENDENCIES:
   - glog (from `../node_modules/react-native/third-party-podspecs/glog.podspec`)
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
   - lottie-react-native (from `../node_modules/lottie-react-native`)
+  - NitroIap (from `../node_modules/react-native-iap`)
+  - NitroModules (from `../node_modules/react-native-nitro-modules`)
   - OpenSSL-Universal (= 3.3.2000)
   - RCT-Folly (from `../node_modules/react-native/third-party-podspecs/RCT-Folly.podspec`)
   - RCT-Folly/Fabric (from `../node_modules/react-native/third-party-podspecs/RCT-Folly.podspec`)
@@ -2581,6 +2636,7 @@ SPEC REPOS:
     - CocoaAsyncSocket
     - CoinbaseWalletSDK
     - lottie-ios
+    - openiap
     - OpenSSL-Universal
     - React-Codegen
     - SocketRocket
@@ -2657,6 +2713,10 @@ EXTERNAL SOURCES:
     :tag: hermes-2025-03-03-RNv0.79.0-bc17d964d03743424823d7dd1a9f37633459c5c5
   lottie-react-native:
     :path: "../node_modules/lottie-react-native"
+  NitroIap:
+    :path: "../node_modules/react-native-iap"
+  NitroModules:
+    :path: "../node_modules/react-native-nitro-modules"
   RCT-Folly:
     :podspec: "../node_modules/react-native/third-party-podspecs/RCT-Folly.podspec"
   RCTDeprecation:
@@ -2828,7 +2888,7 @@ SPEC CHECKSUMS:
   Expo: d8192e2b8d8df04a44affce7e908137a892933d1
   expo-dev-client: 22a268e3eef2d06165328151bf87e2c065cffae6
   expo-dev-launcher: d5912aa4c748f0b65686361e4245efe1bae48cef
-  expo-dev-menu: a112a3f93f629a077d278ffac3ebf1d1a3154c81
+  expo-dev-menu: 734728458b377e0b04f13ff85f764156ed63ad64
   expo-dev-menu-interface: 609c35ae8b97479cdd4c9e23c8cf6adc44beea0e
   ExpoAsset: 3bc9adb7dbbf27ae82c18ca97eb988a3ae7e73b1
   ExpoClipboard: af650d14765f19c60ce2a1eaf9dfe6445eff7365
@@ -2853,6 +2913,9 @@ SPEC CHECKSUMS:
   hermes-engine: 314be5250afa5692b57b4dd1705959e1973a8ebe
   lottie-ios: a881093fab623c467d3bce374367755c272bdd59
   lottie-react-native: 8bc11e10576d1a3f77f4e0ae5b70503c5c890a09
+  NitroIap: 92dac1f0ecf42586c2c830e5841814eb73ffa0bb
+  NitroModules: 48a675b885ad4b0089527a00dd4ecd241bd81f9c
+  openiap: d374c792df4c6047c8f846394b9c00815d64f327
   OpenSSL-Universal: b60a3702c9fea8b3145549d421fdb018e53ab7b4
   RCT-Folly: e78785aa9ba2ed998ea4151e314036f6c49e6d82
   RCTDeprecation: 83ffb90c23ee5cea353bd32008a7bca100908f8c
@@ -2935,6 +2998,6 @@ SPEC CHECKSUMS:
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   Yoga: c758bfb934100bb4bf9cbaccb52557cee35e8bdf
 
-PODFILE CHECKSUM: 0b49179ce838489be3ee6647d74203b0b381c56a
+PODFILE CHECKSUM: 51a034da6fe96af7d86b1989b5224941c58b8fc2
 
 COCOAPODS: 1.16.2

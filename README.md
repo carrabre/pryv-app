@@ -172,9 +172,14 @@ Configured in `constants/api.ts`:
 ### Subscription Management
 
 Navigate to Settings (gear icon) to:
-- View current plan (Free/Basic/Pro)
-- Check remaining balance
-- Upgrade subscription (coming soon)
+- View current plan (Free/Basic/Pro) and backend-entitled status
+- Check remaining balance and provider (Apple vs Stripe)
+- Upgrade/downgrade tiers or deep link to Apple’s manage screen
+- Restore Apple purchases on iOS if you reinstall or switch devices
+
+See [docs/APPLE_IAP_INTEGRATION.md](./docs/APPLE_IAP_INTEGRATION.md) for the full StoreKit + backend checklist.
+
+Backend engineers: follow [docs/APPLE_IAP_SERVER_GUIDE.md](./docs/APPLE_IAP_SERVER_GUIDE.md) to keep the API in sync (receipt verification, storage schema, ASSN handling).
 
 ## Development
 
