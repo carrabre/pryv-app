@@ -3,14 +3,14 @@ import { Alert, Linking, Platform } from 'react-native';
 import {
   deepLinkToSubscriptions,
   endConnection,
+  fetchProducts,
   finishTransaction,
   getAvailablePurchases,
-  getSubscriptions,
   getTransactionJwsIOS,
   initConnection,
   purchaseErrorListener,
   purchaseUpdatedListener,
-  requestSubscription,
+  requestPurchase,
   type PurchaseError,
   type SubscriptionPurchase,
 } from 'react-native-iap';
@@ -112,7 +112,9 @@ export function useAppleIapSubscription({
 
     setChecking(true);
     try {
+      console.log('[IAP] Refreshing subscription status', { userId, shouldEnable });
       const entitlement = await fetchSubscriptionStatus(userId);
+      console.log('[IAP] Subscription status response', entitlement);
       setSubscription(mapEntitlementToSubscriptionStatus(entitlement));
       setError(null);
     } catch (err: any) {
@@ -132,8 +134,13 @@ export function useAppleIapSubscription({
 
     const connect = async () => {
       try {
+        console.log('[IAP] Initializing StoreKit connection…');
         await initConnection();
-        await getSubscriptions(Object.values(TIER_TO_PRODUCT_ID));
+        const storeProducts = await fetchProducts({
+          skus: Object.values(TIER_TO_PRODUCT_ID),
+          type: 'subs',
+        });
+        console.log('[IAP] Fetched StoreKit products:', storeProducts);
         refresh();
       } catch (err) {
         console.error('[IAP] Failed to initialize StoreKit', err);
@@ -159,23 +166,43 @@ export function useAppleIapSubscription({
       setLoading(true);
 
       try {
-        const token =
-          appAccountToken || (await getOrCreateAppAccountToken(userId));
-        const jws = await getTransactionJwsIOS({
-          sku: purchase.productId,
+        console.log('[IAP] Verifying purchase with backend', {
           transactionId: purchase.transactionId,
-        });
-
-        const entitlement = await verifyApplePurchase({
-          userId,
-          signedTransaction: jws,
           productId: purchase.productId,
-          appAccountToken: token,
         });
+      const token =
+        appAccountToken || (await getOrCreateAppAccountToken(userId));
+
+      let signedTransaction = purchase.purchaseToken;
+      if (!signedTransaction) {
+        console.log(
+          '[IAP] purchaseToken missing – fetching JWS via getTransactionJwsIOS',
+          purchase.productId
+        );
+        signedTransaction = await getTransactionJwsIOS(purchase.productId);
+      }
+
+      if (!signedTransaction) {
+        throw new Error('Unable to load signed transaction for purchase');
+      }
+
+      console.log(
+        '[IAP] Received transaction JWS (length)',
+        signedTransaction.length
+      );
+
+      const entitlement = await verifyApplePurchase({
+        userId,
+        signedTransaction,
+        productId: purchase.productId,
+        appAccountToken: token,
+      });
+        console.log('[IAP] Backend verification response', entitlement);
 
         setSubscription(mapEntitlementToSubscriptionStatus(entitlement));
         setError(null);
         await finishTransaction({ purchase, isConsumable: false });
+        console.log('[IAP] Finished transaction for', purchase.transactionId);
       } catch (err: any) {
         console.error('[IAP] Failed to verify purchase', err);
         setError(err?.message || 'Purchase verification failed');
@@ -194,6 +221,7 @@ export function useAppleIapSubscription({
     }
 
     const purchaseSub = purchaseUpdatedListener(async (purchase) => {
+      console.log('[IAP] Purchase updated event received', purchase);
       await handlePurchaseVerification(purchase);
     });
 
@@ -231,11 +259,22 @@ export function useAppleIapSubscription({
       setError(null);
 
       try {
-        await requestSubscription({
-          sku: productId,
-          appAccountToken: token,
-          andDangerouslyFinishTransactionAutomaticallyIOS: false,
+        console.log('[IAP] Starting purchase', {
+          tier,
+          productId,
+          hasToken: Boolean(token),
         });
+        await requestPurchase({
+          type: 'subs',
+          request: {
+            ios: {
+              sku: productId,
+              appAccountToken: token,
+              andDangerouslyFinishTransactionAutomatically: false,
+            },
+          },
+        });
+        console.log('[IAP] requestPurchase invoked successfully');
         return 'success';
       } catch (err: any) {
         console.error('[IAP] Failed to start purchase', err);
@@ -273,16 +312,20 @@ export function useAppleIapSubscription({
     setError(null);
 
     try {
+      console.log('[IAP] Restoring purchases…');
       const purchases = await getAvailablePurchases();
+      console.log('[IAP] Available purchases from StoreKit:', purchases);
       const matching = purchases.filter((purchase) =>
         Object.values(TIER_TO_PRODUCT_ID).includes(purchase.productId)
       );
 
       if (!matching.length) {
+        console.log('[IAP] No matching Apple subscriptions to restore, refreshing status');
         await refresh();
         return;
       }
 
+      console.log('[IAP] Restoring matching purchases', matching);
       await Promise.all(
         matching.map((purchase) =>
           handlePurchaseVerification(purchase as SubscriptionPurchase)

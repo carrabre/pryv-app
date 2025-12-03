@@ -36,7 +36,14 @@ export default function ManageScreen() {
   const { account, wallet, user, userHash, walletAddressDisplayString, refreshUser } = useAccount();
   const { disconnect } = useDisconnect();
   // Use global subscription context - data is already prefetched at app level
-  const { status: subscriptionStatus, refresh, checking, manageSubscription } = useSubscriptionContext();
+  const {
+    status: subscriptionStatus,
+    refresh,
+    checking,
+    manageSubscription,
+    provider,
+    restorePurchases,
+  } = useSubscriptionContext();
   const { themeMode, setThemeMode } = useTheme();
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -47,15 +54,22 @@ export default function ManageScreen() {
     account: false,
   });
 
-  // Refresh user data on mount (subscription data is already loaded via context)
+  // Refresh subscription + user data on mount so dashboard reflects latest state
   useEffect(() => {
-    if (account && userHash) {
-      console.log('📊 [MANAGE] Component mounted, refreshing user data');
-      refreshUser().catch(error => {
-        console.error('❌ [MANAGE] Error refreshing user data:', error);
-      });
+    if (!account || !userHash) {
+      return;
     }
-  }, []); // Only run on mount
+
+    console.log('📊 [MANAGE] Component mounted, refreshing subscription + user data');
+    (async () => {
+      try {
+        await Promise.all([refresh?.(), refreshUser()]);
+        console.log('✅ [MANAGE] Initial data refresh complete');
+      } catch (error) {
+        console.error('❌ [MANAGE] Error refreshing initial data:', error);
+      }
+    })();
+  }, [account, userHash, refresh, refreshUser]);
 
   // Merge subscription status with user data (user data takes precedence)
   const usageData = React.useMemo(() => ({
@@ -80,6 +94,12 @@ export default function ManageScreen() {
     ? 'Cancelling at period end'
     : capitalize(subscriptionStatus.status) ||
       (subscriptionStatus.hasSubscription ? 'Active' : 'Free plan');
+  const isAppleProvider = provider === 'apple';
+  const providerLabel = isAppleProvider ? 'Apple In-App Purchase' : 'Stripe';
+  const manageCtaLabel = isAppleProvider ? 'Manage on Apple' : 'Manage Subscription';
+  const showRestorePurchases = isAppleProvider && typeof restorePurchases === 'function';
+  const needsAppleRestoreNotice = isAppleProvider && usageData.tier === 'free';
+  const showManageButton = isAppleProvider || usageData.tier !== 'free';
 
   // Debug logging for usage data
   React.useEffect(() => {
@@ -170,6 +190,22 @@ export default function ManageScreen() {
     } catch (error) {
       console.error('Error managing subscription:', error);
       Alert.alert('Error', 'Failed to open subscription management');
+    }
+  };
+
+  const handleRestorePurchases = async () => {
+    if (!restorePurchases) {
+      return;
+    }
+
+    try {
+      console.log('♻️ [MANAGE] Restoring Apple purchases');
+      await restorePurchases();
+      await refresh();
+      console.log('✅ [MANAGE] Restore complete, subscription refreshed');
+    } catch (error: any) {
+      console.error('Error restoring purchases:', error);
+      Alert.alert('Restore Failed', error?.message || 'Unable to restore purchases');
     }
   };
 
@@ -268,6 +304,10 @@ export default function ManageScreen() {
                 <Text style={[styles.cardLabel, { color: subtext }]}>Status</Text>
                 <Text style={[styles.cardValue, { color: text }]}>{statusLabel}</Text>
               </View>
+              <View style={styles.cardRow}>
+                <Text style={[styles.cardLabel, { color: subtext }]}>Provider</Text>
+                <Text style={[styles.cardValue, { color: text }]}>{providerLabel}</Text>
+              </View>
               {periodEndLabel && (
                 <View style={styles.cardRow}>
                   <Text style={[styles.cardLabel, { color: subtext }]}>{billingLabel}</Text>
@@ -293,8 +333,27 @@ export default function ManageScreen() {
               </View>
             </View>
 
+            {needsAppleRestoreNotice && (
+              <View style={[styles.appleNotice, { borderColor: brandBlue, backgroundColor: card }]}>
+                <Text style={[styles.appleNoticeTitle, { color: brandBlue }]}>
+                  Apple subscription detected
+                </Text>
+                <Text style={[styles.appleNoticeText, { color: subtext }]}>
+                  Your Apple purchase hasn&apos;t synced to Pryv yet. Tap Restore to refresh or open Apple
+                  subscription settings to make changes.
+                </Text>
+              </View>
+            )}
+
             <View style={styles.buttonRow}>
-              {usageData.tier === 'free' ? (
+              {showManageButton ? (
+                <Button
+                  title={manageCtaLabel}
+                  variant="default"
+                  style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
+                  onPress={handleManageSubscription}
+                />
+              ) : (
                 <Button
                   title="Upgrade to Pro"
                   variant="default"
@@ -303,13 +362,6 @@ export default function ManageScreen() {
                     console.log('📱 [MANAGE] Navigating to subscription screen');
                     router.push('/subscription');
                   }}
-                />
-              ) : (
-                <Button
-                  title="Manage Subscription"
-                  variant="default"
-                  style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
-                  onPress={handleManageSubscription}
                 />
               )}
               <TouchableOpacity
@@ -335,6 +387,16 @@ export default function ManageScreen() {
                 )}
               </TouchableOpacity>
             </View>
+            {showRestorePurchases && (
+              <TouchableOpacity
+                style={[styles.restorePurchaseButton, { borderColor: brandBlue }]}
+                onPress={handleRestorePurchases}
+              >
+                <Text style={[styles.restorePurchaseText, { color: brandBlue }]}>
+                  Restore Purchases
+                </Text>
+              </TouchableOpacity>
+            )}
           </>
         )}
 
@@ -534,6 +596,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
     marginTop: 12,
+  },
+  appleNotice: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 4,
+  },
+  appleNoticeTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  appleNoticeText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  restorePurchaseButton: {
+    marginTop: 12,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  restorePurchaseText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   upgradeButton: {
     marginTop: 0,
