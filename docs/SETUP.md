@@ -22,11 +22,17 @@ EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend.com
 
 ## 2. Install Dependencies
 
+We ship a Yarn lockfile. Prefer installing with Yarn so StoreKit deps like `react-native-iap` stay in sync:
+
+```bash
+yarn install
+```
+
+If you must use npm, keep `--legacy-peer-deps` enabled to avoid peer resolution issues.
+
 ```bash
 npm install --legacy-peer-deps
 ```
-
-Note: We use `--legacy-peer-deps` due to some dependency version conflicts.
 
 ## 3. Run the App
 
@@ -69,8 +75,8 @@ npm run android
 ### Issue: Build errors
 **Solution**: Clear cache and reinstall
 ```bash
-rm -rf node_modules package-lock.json
-npm install --legacy-peer-deps
+rm -rf node_modules package-lock.json yarn.lock
+yarn install
 expo start -c
 ```
 
@@ -92,6 +98,7 @@ expo start -c
 - Customize colors in `constants/Colors.ts`
 - Add your own branding/logo
 - Configure additional AI models in `constants/models.ts`
+- If you plan to test in-app purchases, build an Expo Dev Client with StoreKit support (`yarn expo run:ios`) so `react-native-iap` can access native APIs.
 
 ## Getting Help
 
@@ -99,6 +106,7 @@ If you encounter issues:
 1. Check the [README.md](./README.md) troubleshooting section
 2. Review Expo documentation: https://docs.expo.dev
 3. Check Thirdweb docs: https://portal.thirdweb.com
+4. Review `docs/APPLE_IAP_INTEGRATION.md` (added in this change) for StoreKit-specific steps.
 
 ---
 

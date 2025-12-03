@@ -1,0 +1,68 @@
+import { Platform } from 'react-native';
+
+export type Tier = 'basic' | 'pro';
+
+export interface SubscriptionProduct {
+  tier: Tier;
+  productId: string;
+  title: string;
+  subtitle: string;
+  price: number;
+  currency: string;
+  formattedPrice: string;
+  durationLabel: string;
+  features: string[];
+}
+
+export const SUBSCRIPTION_GROUP = 'Pryv';
+export const SUBSCRIPTION_DURATION = '1 Month';
+
+export const TIER_TO_PRODUCT_ID: Record<Tier, string> = {
+  basic: 'pryv.basic',
+  pro: 'pryv.pro',
+};
+
+export const SUBSCRIPTION_PRODUCTS: SubscriptionProduct[] = [
+  {
+    tier: 'basic',
+    productId: TIER_TO_PRODUCT_ID.basic,
+    title: 'Pryv Basic',
+    subtitle: 'Core private AI access',
+    price: 10,
+    currency: 'USD',
+    formattedPrice: '$10 / month',
+    durationLabel: SUBSCRIPTION_DURATION,
+    features: [
+      '200‑1200 private AI messages per month',
+      'Full access to Pryv Basic chat experience',
+      'PII scrubbing for text, images, and PDFs',
+    ],
+  },
+  {
+    tier: 'pro',
+    productId: TIER_TO_PRODUCT_ID.pro,
+    title: 'Pryv Pro',
+    subtitle: 'For heavy private workloads',
+    price: 25,
+    currency: 'USD',
+    formattedPrice: '$25 / month',
+    durationLabel: SUBSCRIPTION_DURATION,
+    features: [
+      '1,300‑3,000 messages per month',
+      'Priority routing to newest AI models',
+      'First access to the Pryv API & support',
+    ],
+  },
+];
+
+export const DEFAULT_APPLE_ENVIRONMENT = __DEV__ ? 'Sandbox' : 'Production';
+
+export type AppleEnvironment = 'Sandbox' | 'Production';
+
+export const SUBSCRIPTION_API_BASE =
+  (process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '').replace(/\/+$/, '');
+
+export const APP_ACCOUNT_TOKEN_PREFIX = 'pryv_app_account_token_';
+
+export const isIos = Platform.OS === 'ios';
+
