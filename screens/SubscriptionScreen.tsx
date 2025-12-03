@@ -20,33 +20,21 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 import { ConnectWallet } from 'thirdweb/react';
 import { LottieLoading } from '@/components/LottieLoading';
 import { formatHumanDate } from '@/utils/time';
+import {
+  SUBSCRIPTION_PRODUCTS,
+  type Tier,
+} from '@/subscriptions/constants';
 
-const PRICING_PLANS = [
-  {
-    id: 'basic',
-    name: 'Basic',
-    price: '$9.99/month',
-    priceId: process.env.EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID,
-    features: [
-      '200-1200 messages per month',
-      'Increased access to State of the Art AI Models:',
-      'OpenAI, Grok, Anthropic, and Gemini',
-    ],
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    price: '$19.99/month',
-    priceId: process.env.EXPO_PUBLIC_STRIPE_PRO_PRICE_ID,
-    features: [
-      'All in basic plus:',
-      '1,300-3,000 messages per month',
-      'Priority support',
-      'First access to API',
-    ],
-    popular: true,
-  },
-];
+const STRIPE_PRICE_IDS: Partial<Record<Tier, string | undefined>> = {
+  basic: process.env.EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID,
+  pro: process.env.EXPO_PUBLIC_STRIPE_PRO_PRICE_ID,
+};
+
+const PRICING_PLANS = SUBSCRIPTION_PRODUCTS.map((product) => ({
+  ...product,
+  stripePriceId: STRIPE_PRICE_IDS[product.tier],
+  popular: product.tier === 'pro',
+}));
 
 export function SubscriptionScreen() {
   const router = useRouter();
@@ -68,6 +56,8 @@ export function SubscriptionScreen() {
     subscribe,
     manageSubscription,
     refresh,
+    provider,
+    restorePurchases,
   } = useSubscriptionContext();
 
   const cancellationScheduled = Boolean(
@@ -84,7 +74,7 @@ export function SubscriptionScreen() {
     : subscription?.status || 'active';
 
   // Helper function to determine button text based on current tier
-  const getButtonText = (planId: string): string => {
+  const getButtonText = (planId: Tier): string => {
     const currentTier = subscription?.tier || 'free';
     
     if (currentTier === planId) {
@@ -103,7 +93,7 @@ export function SubscriptionScreen() {
     }
   };
 
-  const handleSubscribe = async (tier: 'basic' | 'pro', priceId?: string) => {
+  const handleSubscribe = async (tier: Tier, priceId?: string) => {
     try {
       console.log('🎯 [SUBSCRIPTION_SCREEN] Subscribe clicked:', { tier, priceId });
       const result = await subscribe({ tier, priceId });
@@ -132,6 +122,24 @@ export function SubscriptionScreen() {
       Alert.alert('Error', err.message || 'Failed to open subscription management');
     }
   };
+
+  const handleRestorePurchases = async () => {
+    if (!restorePurchases) {
+      return;
+    }
+
+    try {
+      console.log('♻️ [SUBSCRIPTION_SCREEN] Restore purchases clicked');
+      await restorePurchases();
+      Alert.alert('Restored', 'We refreshed your Apple subscription.');
+    } catch (err: any) {
+      console.error('❌ [SUBSCRIPTION_SCREEN] Restore error:', err);
+      Alert.alert('Restore Failed', err.message || 'Could not restore purchases');
+    }
+  };
+
+  const manageLabel =
+    provider === 'apple' ? 'Manage on Apple' : 'Manage Subscription';
 
   if (!account) {
     return (
@@ -200,6 +208,11 @@ export function SubscriptionScreen() {
             <Text style={[styles.statusDetail, { color: subtext }]}>
               Status: {statusLabel}
             </Text>
+            {provider && (
+              <Text style={[styles.statusDetail, { color: subtext }]}>
+                Provider: {provider === 'apple' ? 'Apple In-App Purchase' : 'Stripe'}
+              </Text>
+            )}
             {periodEndLabel && (
               <Text style={[styles.statusDetail, { color: subtext }]}>
                 {cancellationScheduled ? 'Access until:' : 'Renews:'} {periodEndLabel}
@@ -218,9 +231,24 @@ export function SubscriptionScreen() {
               {loading ? (
                 <LottieLoading size={24} />
               ) : (
-                <Text style={styles.manageButtonText}>Manage Subscription</Text>
+                <Text style={styles.manageButtonText}>{manageLabel}</Text>
               )}
             </TouchableOpacity>
+            {provider === 'apple' && restorePurchases && (
+              <TouchableOpacity
+                style={[styles.restoreButton, { borderColor: brandBlue }]}
+                onPress={handleRestorePurchases}
+                disabled={loading}
+              >
+                {loading ? (
+                  <LottieLoading size={20} />
+                ) : (
+                  <Text style={[styles.restoreButtonText, { color: brandBlue }]}>
+                    Restore Purchases
+                  </Text>
+                )}
+              </TouchableOpacity>
+            )}
           </View>
         ) : null}
 

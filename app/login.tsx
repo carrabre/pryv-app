@@ -48,17 +48,13 @@ export default function LoginScreen() {
   const text = useThemeColor({}, 'text');
   const brandBlue = useThemeColor({}, 'brandBlue');
 
-  // Navigate to beta waitlist when authenticated
+  // Navigate to chat when authenticated
   useEffect(() => {
     if (isAuthenticated) {
-      console.log('✅ [LOGIN] Authentication successful! Redirecting to beta waitlist...');
+      console.log('✅ [LOGIN] Authentication successful! Redirecting to chat...');
       console.log('👤 [LOGIN] User authenticated');
-      
-      // DEBUG: Log password gate status
-      console.log('🔍 [DEBUG] PASSWORD_GATE_ENABLED env var:', process.env.EXPO_PUBLIC_PASSWORD_GATE_ENABLED);
-      console.log('🔍 [DEBUG] Should show password gate?', process.env.EXPO_PUBLIC_PASSWORD_GATE_ENABLED === 'true');
-      
-      router.replace('/beta-waitlist');
+
+      router.replace('/chat');
     } else {
       console.log('🔐 [LOGIN] User not authenticated, showing login screen');
     }

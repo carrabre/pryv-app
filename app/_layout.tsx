@@ -20,7 +20,6 @@ import { AccountProvider, useAccount } from "@/providers/AccountProvider";
 import { ThemeProvider, useTheme } from "@/providers/ThemeProvider";
 import { SubscriptionProvider } from "@/providers/SubscriptionProvider";
 import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
-import { PASSWORD_GATE_ENABLED } from "@/constants/api";
 import { LoadingScreen } from "@/components/LoadingScreen";
 
 import { ErrorScreen } from "@/components/ErrorScreen";
@@ -131,32 +130,15 @@ function RootLayoutNav() {
 	}, [router]);
 
 	useEffect(() => {
-		const inAuthGroup = segments[0] === 'login';
-		const inPasswordGateGroup = segments[0] === 'beta-waitlist';
-		const inChatGroup = segments[0] === 'chat' || segments[0] === 'manage';
-		const inSubscriptionGroup = segments[0] === 'subscription';
+		const firstSegment = segments[0];
+		const inAuthGroup = firstSegment === 'login';
 
 		if (!isAuthenticated && !inAuthGroup) {
-			// Redirect to login if not authenticated
 			console.log('🔒 [LAYOUT] Not authenticated, redirecting to login');
 			router.replace('/login');
 		} else if (isAuthenticated && inAuthGroup) {
-			// After successful login, check if password gate is enabled
-			if (PASSWORD_GATE_ENABLED) {
-				console.log('✅ [LAYOUT] Authenticated, password gate enabled, redirecting to password gate');
-				router.replace('/beta-waitlist');
-			} else {
-				console.log('✅ [LAYOUT] Authenticated, password gate disabled, redirecting to chat');
-				router.replace('/chat');
-			}
-		} else if (isAuthenticated && inPasswordGateGroup && !PASSWORD_GATE_ENABLED) {
-			// If user somehow ends up on password gate screen but it's disabled, redirect to chat
-			console.log('⚠️ [LAYOUT] Password gate is disabled, redirecting to chat');
+			console.log('✅ [LAYOUT] Authenticated, redirecting to chat');
 			router.replace('/chat');
-		} else if (!isAuthenticated && (inPasswordGateGroup || inChatGroup || inSubscriptionGroup)) {
-			// Ensure user is authenticated before accessing password gate, chat, or subscription
-			console.log('🔒 [LAYOUT] Attempting to access protected route without authentication, redirecting to login');
-			router.replace('/login');
 		}
 	}, [isAuthenticated, segments]);
 
@@ -180,7 +162,6 @@ function RootLayoutNav() {
 			/>
 			<Stack screenOptions={{ headerShown: false }}>
 				<Stack.Screen name="login" />
-				<Stack.Screen name="beta-waitlist" />
 				<Stack.Screen name="chat" />
 				<Stack.Screen name="manage" />
 				<Stack.Screen name="subscription" />
