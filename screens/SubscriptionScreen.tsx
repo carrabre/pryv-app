@@ -141,8 +141,9 @@ export function SubscriptionScreen() {
   };
 
   const isAppleProvider = provider === 'apple';
+  const appleEntitlementDetected = subscription?.provider === 'apple';
   const needsAppleSync =
-    isAppleProvider &&
+    appleEntitlementDetected &&
     (!isSubscribed || (subscription?.tier ?? 'free') === 'free');
   const canRestore = isAppleProvider && typeof restorePurchases === 'function';
   const manageLabel = isAppleProvider ? 'Manage on Apple' : 'Manage Subscription';

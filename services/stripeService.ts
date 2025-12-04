@@ -29,6 +29,7 @@ export interface CheckoutResponse {
 
 export interface SubscriptionStatus {
   hasSubscription: boolean;
+  provider?: 'apple' | 'stripe' | string;
   status?: 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete';
   periodEnd?: number;
   tier?: 'free' | 'basic' | 'pro';

@@ -53,6 +53,7 @@ const mapEntitlementToSubscriptionStatus = (
 
   return {
     hasSubscription: entitlement.has_subscription ?? false,
+    provider: entitlement.provider as SubscriptionStatus['provider'],
     status: (entitlement.status as SubscriptionStatus['status']) ?? undefined,
     periodEnd,
     tier: (entitlement.tier as SubscriptionStatus['tier']) ?? 'free',
@@ -72,9 +73,10 @@ const mapEntitlementToSubscriptionStatus = (
 
 export function useAppleIapSubscription({
   userId,
+  walletAddress,
   enabled = true,
 }: UseSubscriptionOptions = {}): UseSubscriptionReturn {
-  const shouldEnable = enabled && isIos && Boolean(userId);
+  const shouldEnable = enabled && isIos && Boolean(userId && walletAddress);
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(
     null
   );
@@ -158,7 +160,12 @@ export function useAppleIapSubscription({
 
   const handlePurchaseVerification = useCallback(
     async (purchase: SubscriptionPurchase) => {
-      if (!shouldEnable || !userId || purchaseProcessingRef.current) {
+      if (
+        !shouldEnable ||
+        !userId ||
+        !walletAddress ||
+        purchaseProcessingRef.current
+      ) {
         return;
       }
 
@@ -193,6 +200,7 @@ export function useAppleIapSubscription({
 
       const entitlement = await verifyApplePurchase({
         userId,
+        walletAddress,
         signedTransaction,
         productId: purchase.productId,
         appAccountToken: token,
@@ -212,7 +220,7 @@ export function useAppleIapSubscription({
         setLoading(false);
       }
     },
-    [shouldEnable, userId, appAccountToken]
+    [shouldEnable, userId, walletAddress, appAccountToken]
   );
 
   useEffect(() => {
