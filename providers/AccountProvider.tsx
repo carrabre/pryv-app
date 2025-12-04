@@ -106,7 +106,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const userFetchRequestRef = useRef<Promise<void> | null>(null);
   const hasFetchedUserRef = useRef(false);
 
-  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const sleep = useCallback((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)), []);
 
   const resetAuthState = useCallback(() => {
     setUserHash(null);
@@ -506,6 +506,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     ? `${account.address.slice(0, 6)}...${account.address.slice(-4)}`
     : '';
 
+  const refreshUser = useCallback(async () => {
+    setError(null);
+    await fetchUser({ force: true });
+  }, [fetchUser]);
+
   const value: AccountContextValue = {
     account,
     wallet,
@@ -515,10 +520,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     isLoading,
     error: error,
     walletAddressDisplayString,
-    refreshUser: async () => {
-      setError(null);
-      await fetchUser({ force: true });
-    },
+    refreshUser,
   };
 
   // Log authentication state changes

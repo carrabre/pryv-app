@@ -54,22 +54,22 @@ export default function ManageScreen() {
     account: false,
   });
 
-  // Refresh subscription + user data on mount so dashboard reflects latest state
+  // Refresh user data on mount so dashboard reflects latest state without auto-triggering the refresh CTA
   useEffect(() => {
     if (!account || !userHash) {
       return;
     }
 
-    console.log('📊 [MANAGE] Component mounted, refreshing subscription + user data');
+    console.log('📊 [MANAGE] Component mounted, refreshing user data');
     (async () => {
       try {
-        await Promise.all([refresh?.(), refreshUser()]);
-        console.log('✅ [MANAGE] Initial data refresh complete');
+        await refreshUser();
+        console.log('✅ [MANAGE] Initial user data load complete');
       } catch (error) {
-        console.error('❌ [MANAGE] Error refreshing initial data:', error);
+        console.error('❌ [MANAGE] Error refreshing initial user data:', error);
       }
     })();
-  }, [account, userHash, refresh, refreshUser]);
+  }, [account, userHash, refreshUser]);
 
   // Merge subscription status with user data (user data takes precedence)
   const usageData = React.useMemo(() => ({
@@ -94,12 +94,21 @@ export default function ManageScreen() {
     ? 'Cancelling at period end'
     : capitalize(subscriptionStatus.status) ||
       (subscriptionStatus.hasSubscription ? 'Active' : 'Free plan');
-  const isAppleProvider = provider === 'apple';
-  const providerLabel = isAppleProvider ? 'Apple In-App Purchase' : 'Stripe';
-  const manageCtaLabel = isAppleProvider ? 'Manage on Apple' : 'Manage Subscription';
-  const showRestorePurchases = isAppleProvider && typeof restorePurchases === 'function';
-  const needsAppleRestoreNotice = isAppleProvider && usageData.tier === 'free';
-  const showManageButton = isAppleProvider || usageData.tier !== 'free';
+  const normalizedProvider = subscriptionStatus.provider?.toLowerCase();
+  const entitlementProvider =
+    normalizedProvider === 'apple' || normalizedProvider === 'stripe'
+      ? normalizedProvider
+      : undefined;
+  const appleEntitlementDetected = entitlementProvider === 'apple';
+  const providerLabel = appleEntitlementDetected
+    ? 'Apple In-App Purchase'
+    : entitlementProvider === 'stripe'
+    ? 'Stripe'
+    : 'Not subscribed';
+  const manageCtaLabel = appleEntitlementDetected ? 'Manage on Apple' : 'Manage Subscription';
+  const showRestorePurchases = provider === 'apple' && typeof restorePurchases === 'function';
+  const needsAppleRestoreNotice = appleEntitlementDetected && usageData.tier === 'free';
+  const showManageButton = appleEntitlementDetected || usageData.tier !== 'free';
 
   // Debug logging for usage data
   React.useEffect(() => {

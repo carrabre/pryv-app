@@ -47,6 +47,7 @@ export interface SubscriptionStatusResponse {
 
 export interface VerifyApplePurchaseRequest {
   userId: string;
+  walletAddress: string;
   platform?: 'ios';
   environment?: AppleEnvironment;
   signedTransaction: string;
@@ -91,10 +92,20 @@ export async function fetchSubscriptionStatus(
 export async function verifyApplePurchase(
   payload: VerifyApplePurchaseRequest
 ): Promise<SubscriptionStatusResponse> {
+  if (!payload.walletAddress) {
+    throw new Error('walletAddress is required for Apple IAP verification');
+  }
+
+  const normalizedWalletAddress = payload.walletAddress.trim().toLowerCase();
+
   const body = {
     platform: 'ios',
-    environment: payload.environment || DEFAULT_APPLE_ENVIRONMENT,
-    ...payload,
+    environment: payload.environment ?? DEFAULT_APPLE_ENVIRONMENT,
+    userId: payload.userId,
+    walletAddress: normalizedWalletAddress,
+    signedTransaction: payload.signedTransaction,
+    productId: payload.productId,
+    appAccountToken: payload.appAccountToken,
   };
 
   const response = await fetch(buildUrl(APPLE_VERIFY_PATH), {
