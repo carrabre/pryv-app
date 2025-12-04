@@ -548,9 +548,6 @@ export default function ChatScreen() {
                 <MenuIcon size={22} color={text} />
               </TouchableOpacity>
               <PryvLogo size={28} />
-              <View style={styles.betaBadge}>
-                <Text style={styles.betaText}>Beta</Text>
-              </View>
             </View>
             <View style={styles.headerRight}>
               <ModelSelector
@@ -707,17 +704,6 @@ const styles = StyleSheet.create({
     padding: 6,
     marginRight: 6,
     marginLeft: -4,
-  },
-  betaBadge: {
-    backgroundColor: 'rgba(135, 206, 238, 0.2)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  betaText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: '#87CEEE',
   },
   headerRight: {
     flexDirection: 'row',
