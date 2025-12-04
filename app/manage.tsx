@@ -3,7 +3,7 @@
  * Account settings, subscription, and preferences
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,7 @@ import {
   Pressable,
   Linking,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
@@ -28,6 +29,7 @@ import { calculateUsagePercentage } from '@/utils/api';
 import { LottieLoading } from '@/components/LottieLoading';
 import { RewardsCard } from '@/components/RewardsCard';
 import { formatHumanDate } from '@/utils/time';
+import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 
 type SectionKey = 'subscription' | 'preferences' | 'rewards' | 'account';
 
@@ -109,6 +111,8 @@ export default function ManageScreen() {
   const showRestorePurchases = provider === 'apple' && typeof restorePurchases === 'function';
   const needsAppleRestoreNotice = appleEntitlementDetected && usageData.tier === 'free';
   const showManageButton = appleEntitlementDetected || usageData.tier !== 'free';
+  const showBillingRow =
+    Boolean(periodEndLabel) && (!appleEntitlementDetected || cancellationScheduled);
 
   // Debug logging for usage data
   React.useEffect(() => {
@@ -128,6 +132,24 @@ export default function ManageScreen() {
   const card = useThemeColor({}, 'card');
   const brandBlue = useThemeColor({}, 'brandBlue');
 
+  const performLocalLogout = useCallback(async () => {
+    try {
+      await AsyncStorage.clear();
+    } catch (storageError) {
+      console.warn('⚠️ [MANAGE] Failed to clear AsyncStorage before logout:', storageError);
+    }
+
+    if (wallet) {
+      await disconnect(wallet);
+    }
+
+    router.replace('/login');
+  }, [wallet, disconnect, router]);
+
+  const handleAccountDeleted = useCallback(async () => {
+    await performLocalLogout();
+  }, [performLocalLogout]);
+
   const handleSignOut = async () => {
     Alert.alert(
       'Sign Out',
@@ -138,10 +160,7 @@ export default function ManageScreen() {
           text: 'Sign Out',
           style: 'destructive',
           onPress: async () => {
-            if (wallet) {
-              await disconnect(wallet);
-            }
-            router.replace('/login');
+            await performLocalLogout();
           },
         },
       ]
@@ -317,7 +336,7 @@ export default function ManageScreen() {
                 <Text style={[styles.cardLabel, { color: subtext }]}>Provider</Text>
                 <Text style={[styles.cardValue, { color: text }]}>{providerLabel}</Text>
               </View>
-              {periodEndLabel && (
+              {showBillingRow && (
                 <View style={styles.cardRow}>
                   <Text style={[styles.cardLabel, { color: subtext }]}>{billingLabel}</Text>
                   <Text style={[styles.cardValue, { color: text }]}>{periodEndLabel}</Text>
@@ -456,33 +475,51 @@ export default function ManageScreen() {
           'account',
           'Account',
           'Wallet, email, and explorer link',
-          <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
-            <View style={styles.cardRow}>
-              <Text style={[styles.cardLabel, { color: subtext }]}>Wallet Address</Text>
-              <Text style={[styles.cardValue, { color: text }]}>
-                {walletAddressDisplayString}
-              </Text>
-            </View>
-            
-            {user?.email && (
+          <>
+            <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
               <View style={styles.cardRow}>
-                <Text style={[styles.cardLabel, { color: subtext }]}>Email</Text>
-                <Text style={[styles.cardValue, { color: text }]}>{user.email}</Text>
+                <Text style={[styles.cardLabel, { color: subtext }]}>Wallet Address</Text>
+                <Text style={[styles.cardValue, { color: text }]}>
+                  {walletAddressDisplayString}
+                </Text>
               </View>
-            )}
+              
+              {user?.email && (
+                <View style={styles.cardRow}>
+                  <Text style={[styles.cardLabel, { color: subtext }]}>Email</Text>
+                  <Text style={[styles.cardValue, { color: text }]}>{user.email}</Text>
+                </View>
+              )}
 
-            <TouchableOpacity
-              style={[
-                styles.explorerButton,
-                { borderColor: brandBlue, backgroundColor: card },
-              ]}
-              onPress={handleOpenExplorer}
-            >
-              <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
-                View account on explorer
+              <TouchableOpacity
+                style={[
+                  styles.explorerButton,
+                  { borderColor: brandBlue, backgroundColor: card },
+                ]}
+                onPress={handleOpenExplorer}
+              >
+                <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
+                  View account on explorer
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={[styles.dangerCard, { borderColor: border, backgroundColor: card }]}>
+              <Text style={[styles.dangerTitle, { color: text }]}>Delete account</Text>
+              <Text style={[styles.dangerDescription, { color: subtext }]}>
+                Permanently delete your chats, subscription, and profile data. This action cannot be
+                undone.
               </Text>
-            </TouchableOpacity>
-          </View>
+
+              <DeleteAccountButton userId={userHash} onAccountDeleted={handleAccountDeleted} />
+
+              {!userHash && (
+                <Text style={[styles.helperText, { color: subtext }]}>
+                  Connect your wallet to enable account deletion.
+                </Text>
+              )}
+            </View>
+          </>
         )}
 
         {/* Sign Out */}
@@ -753,5 +790,25 @@ const styles = StyleSheet.create({
   accordionContent: {
     marginTop: 8,
     gap: 12,
+  },
+  dangerCard: {
+    marginTop: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 16,
+    gap: 12,
+  },
+  dangerTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  dangerDescription: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  helperText: {
+    fontSize: 12,
+    textAlign: 'center',
+    fontStyle: 'italic',
   },
 });

@@ -14,7 +14,7 @@ import {
   type PurchaseError,
   type SubscriptionPurchase,
 } from 'react-native-iap';
-import type { SubscriptionStatus } from '@/services/stripeService';
+import { openCustomerPortal, type SubscriptionStatus } from '@/services/stripeService';
 import { TIER_TO_PRODUCT_ID, isIos } from '@/subscriptions/constants';
 import {
   fetchSubscriptionStatus,
@@ -26,6 +26,8 @@ import type {
   UseSubscriptionOptions,
   UseSubscriptionReturn,
 } from './useStripeSubscription';
+
+type PurchaseResult = 'success' | 'cancelled' | 'error';
 
 const defaultStatus: SubscriptionStatus = {
   hasSubscription: false,
@@ -74,6 +76,7 @@ const mapEntitlementToSubscriptionStatus = (
 export function useAppleIapSubscription({
   userId,
   walletAddress,
+  signMessage,
   enabled = true,
 }: UseSubscriptionOptions = {}): UseSubscriptionReturn {
   const shouldEnable = enabled && isIos && Boolean(userId && walletAddress);
@@ -85,6 +88,53 @@ export function useAppleIapSubscription({
   const [error, setError] = useState<string | null>(null);
   const [appAccountToken, setAppAccountToken] = useState<string | null>(null);
   const purchaseProcessingRef = useRef(false);
+  const pendingPurchaseRef = useRef<{
+    resolve: (result: PurchaseResult) => void;
+    timeoutId?: ReturnType<typeof setTimeout>;
+  } | null>(null);
+
+  const settlePendingPurchase = useCallback(
+    (result: PurchaseResult) => {
+      if (!pendingPurchaseRef.current) {
+        return;
+      }
+      pendingPurchaseRef.current.resolve(result);
+      if (pendingPurchaseRef.current.timeoutId) {
+        clearTimeout(pendingPurchaseRef.current.timeoutId);
+      }
+      pendingPurchaseRef.current = null;
+    },
+    []
+  );
+
+  const waitForPurchaseResult = useCallback(() => {
+    if (pendingPurchaseRef.current) {
+      console.warn('[IAP] Previous purchase promise still pending, forcing error');
+      settlePendingPurchase('error');
+    }
+
+    return new Promise<PurchaseResult>((resolve) => {
+      const timeoutId = setTimeout(() => {
+        if (pendingPurchaseRef.current?.resolve === resolve) {
+          console.warn('[IAP] Purchase flow timed out without StoreKit response');
+          pendingPurchaseRef.current = null;
+          setError((prev) => prev ?? 'Purchase timed out. Please try again.');
+          resolve('error');
+        }
+      }, 60000);
+
+      pendingPurchaseRef.current = { resolve, timeoutId };
+    });
+  }, [settlePendingPurchase, setError]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingPurchaseRef.current?.timeoutId) {
+        clearTimeout(pendingPurchaseRef.current.timeoutId);
+      }
+      pendingPurchaseRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!shouldEnable || !userId) {
@@ -211,16 +261,18 @@ export function useAppleIapSubscription({
         setError(null);
         await finishTransaction({ purchase, isConsumable: false });
         console.log('[IAP] Finished transaction for', purchase.transactionId);
+        settlePendingPurchase('success');
       } catch (err: any) {
         console.error('[IAP] Failed to verify purchase', err);
         setError(err?.message || 'Purchase verification failed');
         Alert.alert('Purchase Error', err?.message || 'Verification failed');
+        settlePendingPurchase('error');
       } finally {
         purchaseProcessingRef.current = false;
         setLoading(false);
       }
     },
-    [shouldEnable, userId, walletAddress, appAccountToken]
+    [shouldEnable, userId, walletAddress, appAccountToken, settlePendingPurchase]
   );
 
   useEffect(() => {
@@ -235,16 +287,19 @@ export function useAppleIapSubscription({
 
     const errorSub = purchaseErrorListener((err: PurchaseError) => {
       console.error('[IAP] Purchase error', err);
-      if (err.code !== 'E_USER_CANCELLED') {
-        setError(err.message);
+      if (err.code === 'E_USER_CANCELLED') {
+        settlePendingPurchase('cancelled');
+        return;
       }
+      setError(err.message);
+      settlePendingPurchase('error');
     });
 
     return () => {
       purchaseSub.remove();
       errorSub.remove();
     };
-  }, [shouldEnable, handlePurchaseVerification]);
+  }, [shouldEnable, handlePurchaseVerification, settlePendingPurchase]);
 
   const subscribe = useCallback<
     UseSubscriptionReturn['subscribe']
@@ -265,6 +320,7 @@ export function useAppleIapSubscription({
 
       setLoading(true);
       setError(null);
+      const purchaseResultPromise = waitForPurchaseResult();
 
       try {
         console.log('[IAP] Starting purchase', {
@@ -283,24 +339,50 @@ export function useAppleIapSubscription({
           },
         });
         console.log('[IAP] requestPurchase invoked successfully');
-        return 'success';
+        const outcome = await purchaseResultPromise;
+        return outcome;
       } catch (err: any) {
         console.error('[IAP] Failed to start purchase', err);
-        setError(err?.message || 'Unable to start purchase');
         if (err?.code === 'E_USER_CANCELLED') {
+          settlePendingPurchase('cancelled');
+          await purchaseResultPromise;
           return 'cancelled';
         }
+        settlePendingPurchase('error');
+        setError(err?.message || 'Unable to start purchase');
+        await purchaseResultPromise;
         return 'error';
       } finally {
         setLoading(false);
       }
     },
-    [shouldEnable, userId, appAccountToken]
+    [shouldEnable, userId, appAccountToken, waitForPurchaseResult, settlePendingPurchase]
   );
 
   const manageSubscription = useCallback(async () => {
     if (!shouldEnable) {
       throw new Error('Apple subscriptions not available');
+    }
+
+    // If the backend reports a Stripe subscription (e.g. existing web subscriber),
+    // route management through the Stripe customer portal instead of Apple's UI.
+    if (subscription?.provider === 'stripe') {
+      if (!walletAddress || !signMessage || !userId) {
+        throw new Error('Stripe subscription management requires wallet connection');
+      }
+
+      try {
+        console.log('[IAP] Stripe subscription detected, opening customer portal');
+        await openCustomerPortal(walletAddress, signMessage, userId);
+        setTimeout(() => {
+          console.log('[IAP] Refreshing subscription after Stripe portal');
+          refresh();
+        }, 2000);
+        return;
+      } catch (err) {
+        console.error('[IAP] Failed to open Stripe customer portal', err);
+        throw err;
+      }
     }
 
     try {
@@ -309,7 +391,7 @@ export function useAppleIapSubscription({
       console.warn('[IAP] Failed to deep link to subscriptions, using fallback');
       await Linking.openURL(fallbackManageUrl);
     }
-  }, [shouldEnable]);
+  }, [shouldEnable, subscription?.provider, walletAddress, signMessage, userId, refresh]);
 
   const restorePurchases = useCallback(async () => {
     if (!shouldEnable || !userId) {
