@@ -18,13 +18,15 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import Toast from 'react-native-toast-message';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useDisconnect } from 'thirdweb/react';
 import { useTheme, ThemeMode } from '@/providers/ThemeProvider';
 import { Button } from '@/components/ui/Button';
-import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon, RefreshIcon } from '@/components/icons';
+import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon, RefreshIcon, CopyIcon } from '@/components/icons';
 import { calculateUsagePercentage } from '@/utils/api';
 import { LottieLoading } from '@/components/LottieLoading';
 import { RewardsCard } from '@/components/RewardsCard';
@@ -36,6 +38,10 @@ type SectionKey = 'subscription' | 'preferences' | 'rewards' | 'account';
 export default function ManageScreen() {
   const router = useRouter();
   const { account, wallet, user, userHash, walletAddressDisplayString, refreshUser } = useAccount();
+  const explorerBaseUrl = 'https://explorer.appchain.xyz';
+  const pryvSiteUrl = 'https://pryv.ai';
+  const pryvDisplayHost = pryvSiteUrl.replace(/^https?:\/\//, '');
+  const explorerUrl = account?.address ? `${explorerBaseUrl}/address/${account.address}` : explorerBaseUrl;
   const { disconnect } = useDisconnect();
   // Use global subscription context - data is already prefetched at app level
   const {
@@ -131,6 +137,49 @@ export default function ManageScreen() {
   const border = useThemeColor({}, 'border');
   const card = useThemeColor({}, 'card');
   const brandBlue = useThemeColor({}, 'brandBlue');
+
+  const openExternalUrl = useCallback(
+    async (
+      url: string,
+      messages?: { unavailable?: string; failure?: string }
+    ) => {
+      try {
+        const supported = await Linking.canOpenURL(url);
+        if (!supported) {
+          Alert.alert(
+            'Unavailable',
+            messages?.unavailable ?? 'Unable to open this link.'
+          );
+          return;
+        }
+        await Linking.openURL(url);
+      } catch (error) {
+        console.error('❌ [MANAGE] Error opening link:', error);
+        Alert.alert('Error', messages?.failure ?? 'Failed to open link.');
+      }
+    },
+    []
+  );
+
+  const copyLinkToClipboard = useCallback(
+    async (label: string, value: string) => {
+      try {
+        await Clipboard.setStringAsync(value);
+        const preview = value.length > 60 ? `${value.slice(0, 57)}…` : value;
+        Toast.show({
+          type: 'success',
+          text1: `${label || 'Link'} copied`,
+          text2: preview,
+          position: 'bottom',
+          visibilityTime: 2000,
+        });
+      } catch (error) {
+        console.error('❌ [MANAGE] Failed to copy link:', error);
+        Alert.alert('Copy failed', 'Unable to copy link to clipboard right now.');
+      }
+    },
+    []
+  );
 
   const performLocalLogout = useCallback(async () => {
     try {
@@ -237,39 +286,19 @@ export default function ManageScreen() {
     }
   };
 
-  const handleOpenExplorer = async () => {
-    const baseUrl = 'https://explorer.appchain.xyz';
-    const address = account?.address;
-    const url = address ? `${baseUrl}/address/${address}` : baseUrl;
+  const handleOpenExplorer = useCallback(async () => {
+    await openExternalUrl(explorerUrl, {
+      unavailable: 'Unable to open the block explorer.',
+      failure: 'Failed to open the block explorer',
+    });
+  }, [explorerUrl, openExternalUrl]);
 
-    try {
-      const supported = await Linking.canOpenURL(url);
-      if (!supported) {
-        Alert.alert('Unavailable', 'Unable to open the block explorer.');
-        return;
-      }
-      await Linking.openURL(url);
-    } catch (error) {
-      console.error('❌ [MANAGE] Error opening block explorer:', error);
-      Alert.alert('Error', 'Failed to open the block explorer');
-    }
-  };
-
-  const handleLearnMore = async () => {
-    const url = 'https://pryv.ai';
-
-    try {
-      const supported = await Linking.canOpenURL(url);
-      if (!supported) {
-        Alert.alert('Unavailable', 'Unable to open the learn more link.');
-        return;
-      }
-      await Linking.openURL(url);
-    } catch (error) {
-      console.error('❌ [MANAGE] Error opening learn more link:', error);
-      Alert.alert('Error', 'Failed to open the learn more link');
-    }
-  };
+  const handleLearnMore = useCallback(async () => {
+    await openExternalUrl(pryvSiteUrl, {
+      unavailable: 'Unable to open the Pryv website.',
+      failure: 'Failed to open the Pryv website',
+    });
+  }, [openExternalUrl, pryvSiteUrl]);
 
   const toggleSection = (key: SectionKey) => {
     setOpenSections((prev) => ({
@@ -452,13 +481,28 @@ export default function ManageScreen() {
                 styles.preferenceRow,
                 { borderBottomColor: border, borderBottomWidth: 0 },
               ]}
-              onPress={handleLearnMore}
+              onPress={() => void handleLearnMore()}
+              onLongPress={() => void copyLinkToClipboard('Pryv link', pryvSiteUrl)}
+              delayLongPress={250}
             >
               <Text style={[styles.preferenceLabel, { color: text }]}>
                 Learn more about pryv
               </Text>
               <View style={[styles.learnMoreButton, { backgroundColor: brandBlue }]}>
-                <Text style={styles.learnMoreLink}>pryv.ai</Text>
+                <Text style={styles.learnMoreLink} selectable>
+                  {pryvDisplayHost}
+                </Text>
+                <TouchableOpacity
+                  onPress={(event) => {
+                    event.stopPropagation();
+                    void copyLinkToClipboard('Pryv link', pryvSiteUrl);
+                  }}
+                  style={styles.linkCopyButton}
+                  accessibilityLabel="Copy Pryv website link"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <CopyIcon size={14} color="#FFFFFF" />
+                </TouchableOpacity>
               </View>
             </TouchableOpacity>
           </>
@@ -496,12 +540,31 @@ export default function ManageScreen() {
                   styles.explorerButton,
                   { borderColor: brandBlue, backgroundColor: card },
                 ]}
-                onPress={handleOpenExplorer}
+                onPress={() => void handleOpenExplorer()}
+                onLongPress={() => void copyLinkToClipboard('Explorer link', explorerUrl)}
+                delayLongPress={250}
               >
                 <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
                   View account on explorer
                 </Text>
               </TouchableOpacity>
+              <View style={styles.linkPreviewRow}>
+                <Text
+                  style={[styles.linkPreviewText, { color: subtext }]}
+                  numberOfLines={1}
+                  selectable
+                >
+                  {explorerUrl}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => void copyLinkToClipboard('Explorer link', explorerUrl)}
+                  style={styles.linkPreviewCopyButton}
+                  accessibilityLabel="Copy explorer link"
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <CopyIcon size={14} color={subtext} />
+                </TouchableOpacity>
+              </View>
             </View>
 
             <View style={[styles.dangerCard, { borderColor: border, backgroundColor: card }]}>
@@ -712,7 +775,13 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     letterSpacing: 0.3,
   },
+  linkCopyButton: {
+    padding: 4,
+    borderRadius: 999,
+  },
   learnMoreButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
@@ -721,6 +790,21 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.12,
     shadowRadius: 8,
     elevation: 6,
+    gap: 8,
+  },
+  linkPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  linkPreviewText: {
+    flex: 1,
+    fontSize: 12,
+  },
+  linkPreviewCopyButton: {
+    padding: 4,
+    borderRadius: 999,
   },
   buttonContent: {
     flexDirection: 'row',
