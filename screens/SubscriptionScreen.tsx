@@ -72,6 +72,10 @@ export function SubscriptionScreen() {
   const statusLabel = cancellationScheduled
     ? 'Cancelling at period end'
     : subscription?.status || 'active';
+  const subscriptionProvider = (subscription?.provider ?? provider)?.toLowerCase();
+  const isAppleSubscription = subscriptionProvider === 'apple';
+  const showPeriodEndLabel =
+    Boolean(periodEndLabel) && (!isAppleSubscription || cancellationScheduled);
 
   // Helper function to determine button text based on current tier
   const getButtonText = (planId: Tier): string => {
@@ -251,7 +255,7 @@ export function SubscriptionScreen() {
                 Provider: {provider === 'apple' ? 'Apple In-App Purchase' : 'Stripe'}
               </Text>
             )}
-            {periodEndLabel && (
+            {showPeriodEndLabel && (
               <Text style={[styles.statusDetail, { color: subtext }]}>
                 {cancellationScheduled ? 'Access until:' : 'Renews:'} {periodEndLabel}
               </Text>
