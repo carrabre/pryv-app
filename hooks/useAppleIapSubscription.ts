@@ -227,21 +227,37 @@ export function useAppleIapSubscription({
           transactionId: purchase.transactionId,
           productId: purchase.productId,
         });
-      const token =
-        appAccountToken || (await getOrCreateAppAccountToken(userId));
+        const token =
+          appAccountToken || (await getOrCreateAppAccountToken(userId));
 
-      let signedTransaction = purchase.purchaseToken;
-      if (!signedTransaction) {
-        console.log(
-          '[IAP] purchaseToken missing – fetching JWS via getTransactionJwsIOS',
-          purchase.productId
-        );
-        signedTransaction = await getTransactionJwsIOS(purchase.productId);
-      }
+        // The backend validates StoreKit 2 JWS blobs; `purchaseToken` on iOS is
+        // the legacy Base64 receipt, so we always fetch the signed transaction by ID.
+        const transactionIdentifier =
+          purchase.transactionId ||
+          (purchase as Partial<SubscriptionPurchase> & {
+            originalTransactionIdentifierIOS?: string | null;
+          }).originalTransactionIdentifierIOS ||
+          purchase.productId;
 
-      if (!signedTransaction) {
-        throw new Error('Unable to load signed transaction for purchase');
-      }
+        if (!transactionIdentifier) {
+          throw new Error(
+            'Purchase payload missing transaction identifier. Please try again.'
+          );
+        }
+
+        console.log('[IAP] Fetching StoreKit JWS', {
+          transactionIdentifier,
+          productId: purchase.productId,
+        });
+
+        const signedTransaction =
+          await getTransactionJwsIOS(transactionIdentifier);
+
+        if (!signedTransaction || signedTransaction.split('.').length !== 3) {
+          throw new Error(
+            'Unable to load signed transaction for purchase. Please try again.'
+          );
+        }
 
       console.log(
         '[IAP] Received transaction JWS (length)',
@@ -309,6 +325,39 @@ export function useAppleIapSubscription({
         throw new Error('Apple subscriptions not available');
       }
 
+      if (subscription?.provider === 'stripe') {
+        if (!walletAddress || !signMessage) {
+          throw new Error(
+            'Stripe subscription management requires wallet connection'
+          );
+        }
+
+        try {
+          console.log(
+            '[IAP] Stripe subscription detected – opening customer portal instead of Apple purchase'
+          );
+          await openCustomerPortal(walletAddress, signMessage, userId);
+          setTimeout(() => {
+            console.log(
+              '[IAP] Refreshing subscription after Stripe portal from subscribe() guard'
+            );
+            refresh();
+          }, 2000);
+          return 'success';
+        } catch (err: any) {
+          console.error(
+            '[IAP] Failed to open Stripe customer portal from subscribe() guard',
+            err
+          );
+          setError(err?.message || 'Unable to open Stripe customer portal');
+          Alert.alert(
+            'Subscription Error',
+            err?.message || 'Unable to open Stripe portal'
+          );
+          return 'error';
+        }
+      }
+
       const tier = params?.tier ?? 'basic';
       const productId = TIER_TO_PRODUCT_ID[tier];
       if (!productId) {
@@ -356,7 +405,17 @@ export function useAppleIapSubscription({
         setLoading(false);
       }
     },
-    [shouldEnable, userId, appAccountToken, waitForPurchaseResult, settlePendingPurchase]
+    [
+      shouldEnable,
+      userId,
+      appAccountToken,
+      waitForPurchaseResult,
+      settlePendingPurchase,
+      subscription?.provider,
+      walletAddress,
+      signMessage,
+      refresh,
+    ]
   );
 
   const manageSubscription = useCallback(async () => {
