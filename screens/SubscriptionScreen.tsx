@@ -12,6 +12,7 @@ import {
   Alert,
   StyleSheet,
   SafeAreaView,
+  Linking,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
@@ -35,6 +36,10 @@ const PRICING_PLANS = SUBSCRIPTION_PRODUCTS.map((product) => ({
   stripePriceId: STRIPE_PRICE_IDS[product.tier],
   popular: product.tier === 'pro',
 }));
+
+const PRIVACY_POLICY_URL = 'https://www.pryv.ai/privacy-policy';
+const APPLE_TERMS_URL =
+  'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 
 export function SubscriptionScreen() {
   const router = useRouter();
@@ -151,6 +156,20 @@ export function SubscriptionScreen() {
     (!isSubscribed || (subscription?.tier ?? 'free') === 'free');
   const canRestore = isAppleProvider && typeof restorePurchases === 'function';
   const manageLabel = isAppleProvider ? 'Manage on Apple' : 'Manage Subscription';
+
+  const handleOpenLink = async (url: string) => {
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+      } else {
+        Alert.alert('Unable to open link', 'Please try again later.');
+      }
+    } catch (err: any) {
+      console.error('❌ [SUBSCRIPTION_SCREEN] Link open error:', err);
+      Alert.alert('Unable to open link', err.message || 'Please try again later.');
+    }
+  };
 
   if (!account) {
     return (
@@ -361,6 +380,23 @@ export function SubscriptionScreen() {
           <Text style={[styles.helpText, { color: subtext }]}>
             Payments are processed securely through Apple In-App Purchases on iOS and Stripe elsewhere.
           </Text>
+        </View>
+
+        <View style={[styles.legalContainer, { borderColor: border }]}>
+          <Text style={[styles.legalHeading, { color: text }]}>Legal & Compliance</Text>
+          <Text style={[styles.legalDescription, { color: subtext }]}>
+            By subscribing you agree to the Apple Standard EULA. Review our policies any time:
+          </Text>
+          <View style={styles.legalLinks}>
+            <TouchableOpacity onPress={() => handleOpenLink(APPLE_TERMS_URL)}>
+              <Text style={[styles.legalLink, { color: brandBlue }]}>
+                Apple Terms of Use (EULA)
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => handleOpenLink(PRIVACY_POLICY_URL)}>
+              <Text style={[styles.legalLink, { color: brandBlue }]}>Privacy Policy</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View style={{ height: 40 }} />
@@ -635,5 +671,28 @@ const styles = StyleSheet.create({
   helpText: {
     fontSize: 14,
     textAlign: 'center',
+  },
+  legalContainer: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 8,
+  },
+  legalHeading: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  legalDescription: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  legalLinks: {
+    gap: 8,
+  },
+  legalLink: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });
