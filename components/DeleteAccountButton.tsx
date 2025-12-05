@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 
 import {
@@ -21,6 +21,13 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
 }) => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const destructive = useThemeColor({}, 'destructive');
   const destructiveForeground = useThemeColor({}, 'destructiveForeground');
@@ -72,27 +79,37 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
         return;
       }
 
-      Alert.alert(
-        '✅ Account Deleted',
-        formatDeletionSummary(result),
-        [
-          {
-            text: 'OK',
-            onPress: () => {
-              Promise.resolve(onAccountDeleted?.(result)).catch((err) => {
-                console.warn('[DeleteAccountButton] onAccountDeleted handler threw:', err);
-              });
-            },
-          },
-        ],
-        { cancelable: false }
-      );
+      let signOutMessage =
+        'You have been securely signed out. Please sign back in to continue using Pryv.';
+
+      if (onAccountDeleted) {
+        try {
+          await Promise.resolve(onAccountDeleted(result));
+        } catch (callbackError) {
+          console.warn('[DeleteAccountButton] onAccountDeleted handler threw:', callbackError);
+          signOutMessage =
+            'Your data was deleted, but we could not sign you out automatically. Please close and reopen the app to finish.';
+        }
+      } else {
+        console.warn(
+          '[DeleteAccountButton] No onAccountDeleted handler provided. User will remain signed in after deletion.'
+        );
+        signOutMessage = 'Please sign out to complete the deletion process.';
+      }
+
+      const successBody = [formatDeletionSummary(result), signOutMessage].filter(Boolean).join('\n\n');
+
+      Alert.alert('✅ Account Deleted', successBody, [{ text: 'OK', style: 'default' }], {
+        cancelable: false,
+      });
     } catch (err) {
       const message = handleDeleteAccountError(err);
       setError(message);
       Alert.alert('❌ Deletion Failed', message);
     } finally {
-      setIsDeleting(false);
+      if (isMountedRef.current) {
+        setIsDeleting(false);
+      }
     }
   };
 

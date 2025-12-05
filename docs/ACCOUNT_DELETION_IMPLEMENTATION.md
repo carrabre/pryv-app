@@ -28,7 +28,7 @@ We expose the backend `DELETE /account` endpoint through a typed service and sur
 1. **User ID Source** – We reuse the hashed `userHash` provided by `AccountProvider`. The button is disabled until this ID is available to prevent malformed requests.
 2. **Confirmation UX** – Tapping the button opens an `Alert` describing the irreversible action. Users must explicitly choose “Delete Forever”.
 3. **API Request** – `deleteUserAccount` builds the TEE enclave URL via `buildTeeEnclaveUrl('/account')`, enforces the `"DELETE"` confirmation token, and validates the 64-char hash before sending the `DELETE` request.
-4. **Success Handling** – The backend response is summarized (chats removed, subscription removed, etc.) inside a follow-up alert. After the user acknowledges, we clear `AsyncStorage`, disconnect the wallet, and redirect to `/login`.
+4. **Success Handling** – As soon as the backend confirms `success: true` we clear `AsyncStorage`, disconnect the wallet, and redirect to `/login`, then show a summary alert (chats removed, subscription removed, etc.) so the user knows what was deleted.
 5. **Partial Failures** – If the API returns `success: false` but responds with 200, we surface the returned `errors[]`, keep the user signed in, and prompt them to contact support.
 6. **Error Handling** – Network/server/validation errors are normalized via `handleDeleteAccountError` to keep alerts user-friendly.
 
