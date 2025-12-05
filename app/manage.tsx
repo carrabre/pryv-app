@@ -41,6 +41,8 @@ export default function ManageScreen() {
   const explorerBaseUrl = 'https://explorer.appchain.xyz';
   const pryvSiteUrl = 'https://pryv.ai';
   const pryvDisplayHost = pryvSiteUrl.replace(/^https?:\/\//, '');
+  const telegramSupportUrl = 'https://t.me/+8ooW6L1oXElmNTMx';
+  const telegramDisplayHost = telegramSupportUrl.replace(/^https?:\/\//, '');
   const explorerUrl = account?.address ? `${explorerBaseUrl}/address/${account.address}` : explorerBaseUrl;
   const { disconnect } = useDisconnect();
   // Use global subscription context - data is already prefetched at app level
@@ -473,6 +475,35 @@ export default function ManageScreen() {
                   {getThemeLabel(themeMode)}
                 </Text>
                 <ChevronDownIcon size={16} color={subtext} />
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.preferenceRow,
+                { borderBottomColor: border },
+              ]}
+              onPress={() =>
+                void openExternalUrl(telegramSupportUrl, {
+                  unavailable: 'Unable to open Telegram support.',
+                  failure: 'Failed to open Telegram support',
+                })
+              }
+              onLongPress={() =>
+                void copyLinkToClipboard('Telegram support', telegramSupportUrl)
+              }
+              delayLongPress={250}
+            >
+              <Text style={[styles.preferenceLabel, { color: text }]}>
+                Contact support on Telegram
+              </Text>
+              <View style={styles.preferenceRight}>
+                <Text
+                  style={[styles.preferenceValue, { color: brandBlue }]}
+                  numberOfLines={1}
+                >
+                  {telegramDisplayHost}
+                </Text>
               </View>
             </TouchableOpacity>
 
