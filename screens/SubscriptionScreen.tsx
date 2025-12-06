@@ -79,6 +79,9 @@ export function SubscriptionScreen() {
     : subscription?.status || 'active';
   const subscriptionProvider = (subscription?.provider ?? provider)?.toLowerCase();
   const isAppleSubscription = subscriptionProvider === 'apple';
+  const hasStripeSubscription = subscriptionProvider === 'stripe';
+  const hasAccountContext = Boolean(account && userHash);
+  const shouldUseStripePortal = hasStripeSubscription && hasAccountContext;
   const showPeriodEndLabel =
     Boolean(periodEndLabel) && (!isAppleSubscription || cancellationScheduled);
 
@@ -124,6 +127,14 @@ export function SubscriptionScreen() {
   };
 
   const handleManage = async () => {
+    if (hasStripeSubscription && !shouldUseStripePortal) {
+      Alert.alert(
+        'Sign in required',
+        'Connect your Pryv account before managing your Stripe subscription.'
+      );
+      return;
+    }
+
     try {
       console.log('🔧 [SUBSCRIPTION_SCREEN] Manage clicked');
       await manageSubscription();
@@ -150,12 +161,18 @@ export function SubscriptionScreen() {
   };
 
   const isAppleProvider = provider === 'apple';
-  const appleEntitlementDetected = subscription?.provider === 'apple';
+  const appleEntitlementDetected = subscriptionProvider === 'apple';
   const needsAppleSync =
     appleEntitlementDetected &&
+    !hasStripeSubscription &&
     (!isSubscribed || (subscription?.tier ?? 'free') === 'free');
-  const canRestore = isAppleProvider && typeof restorePurchases === 'function';
-  const manageLabel = isAppleProvider ? 'Manage on Apple' : 'Manage Subscription';
+  const canRestore =
+    isAppleProvider && !hasStripeSubscription && typeof restorePurchases === 'function';
+  const manageLabel = shouldUseStripePortal
+    ? 'Manage on Stripe'
+    : isAppleProvider
+    ? 'Manage on Apple'
+    : 'Manage Subscription';
 
   const handleOpenLink = async (url: string) => {
     try {
@@ -284,17 +301,19 @@ export function SubscriptionScreen() {
                 Cancels on: {cancellationDateLabel}
               </Text>
             )}
-            <TouchableOpacity
-              style={[styles.manageButton, { backgroundColor: brandBlue }]}
-              onPress={handleManage}
-              disabled={loading}
-            >
-              {loading ? (
-                <LottieLoading size={24} />
-              ) : (
-                <Text style={styles.manageButtonText}>{manageLabel}</Text>
-              )}
-            </TouchableOpacity>
+            {(!hasStripeSubscription || shouldUseStripePortal) && (
+              <TouchableOpacity
+                style={[styles.manageButton, { backgroundColor: brandBlue }]}
+                onPress={handleManage}
+                disabled={loading}
+              >
+                {loading ? (
+                  <LottieLoading size={24} />
+                ) : (
+                  <Text style={styles.manageButtonText}>{manageLabel}</Text>
+                )}
+              </TouchableOpacity>
+            )}
             {canRestore && (
               <TouchableOpacity
                 style={[styles.restoreButton, { borderColor: brandBlue }]}

@@ -354,7 +354,7 @@ export default function ManageScreen() {
                 <Text style={[styles.cardLabel, { color: subtext }]}>Current Plan</Text>
                 <View style={styles.tierBadge}>
                   <Text style={[styles.tierText, { color: brandBlue }]}>
-                    {usageData.tier.toUpperCase()}
+                    {(usageData.tier ?? 'free').toUpperCase()}
                   </Text>
                 </View>
               </View>
@@ -478,34 +478,50 @@ export default function ManageScreen() {
               </View>
             </TouchableOpacity>
 
-            <TouchableOpacity
+            <View
               style={[
                 styles.preferenceRow,
+                styles.supportRow,
                 { borderBottomColor: border },
               ]}
-              onPress={() =>
-                void openExternalUrl(telegramSupportUrl, {
-                  unavailable: 'Unable to open Telegram support.',
-                  failure: 'Failed to open Telegram support',
-                })
-              }
-              onLongPress={() =>
-                void copyLinkToClipboard('Telegram support', telegramSupportUrl)
-              }
-              delayLongPress={250}
             >
-              <Text style={[styles.preferenceLabel, { color: text }]}>
-                Contact support on Telegram
-              </Text>
-              <View style={styles.preferenceRight}>
-                <Text
-                  style={[styles.preferenceValue, { color: brandBlue }]}
-                  numberOfLines={1}
-                >
-                  {telegramDisplayHost}
+              <View style={styles.preferenceColumn}>
+                <Text style={[styles.preferenceLabel, { color: text }]}>
+                  Contact support on Telegram
                 </Text>
+                <View style={styles.supportLinkRow}>
+                  <Text
+                    style={[styles.supportLinkText, { color: subtext }]}
+                    numberOfLines={1}
+                    selectable
+                  >
+                    {telegramDisplayHost}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      void copyLinkToClipboard('Telegram support', telegramSupportUrl)
+                    }
+                    style={styles.supportCopyButton}
+                    accessibilityLabel="Copy Telegram support link"
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <CopyIcon size={14} color={subtext} />
+                  </TouchableOpacity>
+                </View>
               </View>
-            </TouchableOpacity>
+              <Button
+                title="Open Telegram"
+                size="sm"
+                style={[styles.supportButton, { backgroundColor: brandBlue }]}
+                textStyle={{ color: '#FFFFFF' }}
+                onPress={() =>
+                  void openExternalUrl(telegramSupportUrl, {
+                    unavailable: 'Unable to open Telegram support.',
+                    failure: 'Failed to open Telegram support',
+                  })
+                }
+              />
+            </View>
 
             <TouchableOpacity
               style={[
@@ -789,6 +805,10 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     borderBottomWidth: 1,
   },
+  preferenceColumn: {
+    flex: 1,
+    gap: 8,
+  },
   preferenceLabel: {
     fontSize: 16,
   },
@@ -846,6 +866,27 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '500',
+  },
+  supportRow: {
+    alignItems: 'flex-start',
+    gap: 16,
+  },
+  supportLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  supportLinkText: {
+    fontSize: 13,
+    flexShrink: 1,
+  },
+  supportCopyButton: {
+    padding: 4,
+    borderRadius: 999,
+  },
+  supportButton: {
+    minWidth: 140,
+    paddingHorizontal: 20,
   },
   modalOverlay: {
     flex: 1,
