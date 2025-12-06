@@ -161,11 +161,6 @@ export function SubscriptionScreen() {
   };
 
   const isAppleProvider = provider === 'apple';
-  const appleEntitlementDetected = subscriptionProvider === 'apple';
-  const needsAppleSync =
-    appleEntitlementDetected &&
-    !hasStripeSubscription &&
-    (!isSubscribed || (subscription?.tier ?? 'free') === 'free');
   const canRestore =
     isAppleProvider && !hasStripeSubscription && typeof restorePurchases === 'function';
   const manageLabel = shouldUseStripePortal
@@ -237,37 +232,6 @@ export function SubscriptionScreen() {
             Private interaction with state-of-the-art models lets you harness cutting-edge intelligence for sensitive tasks while keeping your data confidential, removing 24 pieces of PII from text, images, and PDFs.
           </Text>
         </View>
-
-        {needsAppleSync && (
-          <View style={[styles.appleNoticeCard, { borderColor: brandBlue, backgroundColor: card }]}>
-            <Text style={[styles.appleNoticeTitle, { color: brandBlue }]}>
-              Apple subscription detected
-            </Text>
-            <Text style={[styles.appleNoticeText, { color: subtext }]}>
-              We noticed an Apple purchase on this device that hasn&apos;t synced with Pryv yet. Restore purchases or open Apple&apos;s subscription screen to manage your plan.
-            </Text>
-            <View style={styles.appleNoticeActions}>
-              <TouchableOpacity
-                style={[styles.appleActionButton, { borderColor: brandBlue }]}
-                onPress={handleManage}
-                disabled={loading}
-              >
-                <Text style={[styles.appleActionText, { color: brandBlue }]}>{manageLabel}</Text>
-              </TouchableOpacity>
-              {canRestore && (
-                <TouchableOpacity
-                  style={[styles.appleActionButton, { borderColor: brandBlue }]}
-                  onPress={handleRestorePurchases}
-                  disabled={loading}
-                >
-                  <Text style={[styles.appleActionText, { color: brandBlue }]}>
-                    Restore
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-        )}
 
         {/* Current Subscription Status */}
         {checking ? (
@@ -654,38 +618,6 @@ const styles = StyleSheet.create({
   privacyText: {
     fontSize: 14,
     lineHeight: 20,
-  },
-  appleNoticeCard: {
-    marginHorizontal: 16,
-    marginBottom: 16,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 8,
-  },
-  appleNoticeTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  appleNoticeText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  appleNoticeActions: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  appleActionButton: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingVertical: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  appleActionText: {
-    fontSize: 14,
-    fontWeight: '600',
   },
   helpText: {
     fontSize: 14,
