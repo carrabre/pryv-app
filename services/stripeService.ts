@@ -32,6 +32,7 @@ export interface SubscriptionStatus {
   provider?: 'apple' | 'stripe' | string;
   status?: 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete';
   periodEnd?: number;
+  updatedAt?: number | null;
   tier?: 'free' | 'basic' | 'pro';
   priceId?: string;
   isActive?: boolean;
@@ -252,6 +253,41 @@ export async function getSubscriptionStatus(
   }
 }
 
+const parsePortalErrorMessage = (payload: any): string | undefined => {
+  if (!payload) {
+    return undefined;
+  }
+
+  if (typeof payload.error === 'string') {
+    return payload.error;
+  }
+
+  if (typeof payload.message === 'string') {
+    return payload.message;
+  }
+
+  const nestedDetails = payload.details;
+
+  if (typeof nestedDetails === 'string') {
+    try {
+      const parsed = JSON.parse(nestedDetails);
+      if (parsed?.error?.message && typeof parsed.error.message === 'string') {
+        return parsed.error.message;
+      }
+    } catch {
+      return nestedDetails;
+    }
+  } else if (
+    nestedDetails &&
+    typeof nestedDetails === 'object' &&
+    typeof (nestedDetails as any).error?.message === 'string'
+  ) {
+    return (nestedDetails as any).error.message as string;
+  }
+
+  return undefined;
+};
+
 /**
  * Opens the Stripe Customer Portal for subscription management
  * User can update payment method, cancel subscription, etc.
@@ -270,8 +306,17 @@ export async function openCustomerPortal(
     
     const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
     
-    const url = `${API_BASE_URL}/stripe/create-portal-session`;
+    const url = `${API_BASE_URL}/api/mobile/create-portal-session`;
     console.log('🌐 [STRIPE] POST', url);
+
+    const body: Record<string, unknown> = {
+      walletAddress: walletAddress.toLowerCase(),
+      returnUrl: `${APP_SCHEME}://manage`,
+    };
+
+    if (userId) {
+      body.userId = userId;
+    }
     
     const response = await fetch(url, {
       method: 'POST',
@@ -281,23 +326,23 @@ export async function openCustomerPortal(
         'x-auth-sig': signature,
         'x-auth-ts': timestamp.toString(),
       },
-      body: JSON.stringify({
-        userId: userId,
-        returnUrl: `${APP_SCHEME}://manage`,
-      }),
+      body: JSON.stringify(body),
     });
     
     console.log('📡 [STRIPE] Portal response:', response.status);
+
+    const payload = await response.json().catch(() => null);
     
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-      console.error('❌ [STRIPE] Portal creation failed:', errorData);
-      throw new Error(errorData.error || 'Failed to create portal session');
+      const errorMessage =
+        parsePortalErrorMessage(payload) || 'Failed to create portal session';
+      console.error('❌ [STRIPE] Portal creation failed:', payload);
+      throw new Error(errorMessage);
     }
     
-    const { url: portalUrl } = await response.json();
+    const portalUrl = payload?.url;
     
-    if (!portalUrl) {
+    if (!portalUrl || typeof portalUrl !== 'string') {
       throw new Error('No portal URL returned');
     }
     

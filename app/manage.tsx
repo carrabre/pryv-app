@@ -42,7 +42,6 @@ export default function ManageScreen() {
   const pryvSiteUrl = 'https://pryv.ai';
   const pryvDisplayHost = pryvSiteUrl.replace(/^https?:\/\//, '');
   const telegramSupportUrl = 'https://t.me/+8ooW6L1oXElmNTMx';
-  const telegramDisplayHost = telegramSupportUrl.replace(/^https?:\/\//, '');
   const explorerUrl = account?.address ? `${explorerBaseUrl}/address/${account.address}` : explorerBaseUrl;
   const { disconnect } = useDisconnect();
   // Use global subscription context - data is already prefetched at app level
@@ -489,30 +488,11 @@ export default function ManageScreen() {
                 <Text style={[styles.preferenceLabel, { color: text }]}>
                   Contact support on Telegram
                 </Text>
-                <View style={styles.supportLinkRow}>
-                  <Text
-                    style={[styles.supportLinkText, { color: subtext }]}
-                    numberOfLines={1}
-                    selectable
-                  >
-                    {telegramDisplayHost}
-                  </Text>
-                  <TouchableOpacity
-                    onPress={() =>
-                      void copyLinkToClipboard('Telegram support', telegramSupportUrl)
-                    }
-                    style={styles.supportCopyButton}
-                    accessibilityLabel="Copy Telegram support link"
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <CopyIcon size={14} color={subtext} />
-                  </TouchableOpacity>
-                </View>
               </View>
               <Button
                 title="Open Telegram"
                 size="sm"
-                style={[styles.supportButton, { backgroundColor: brandBlue }]}
+                style={[styles.externalLinkButton, { backgroundColor: brandBlue }]}
                 textStyle={{ color: '#FFFFFF' }}
                 onPress={() =>
                   void openExternalUrl(telegramSupportUrl, {
@@ -523,35 +503,24 @@ export default function ManageScreen() {
               />
             </View>
 
-            <TouchableOpacity
+            <View
               style={[
                 styles.preferenceRow,
                 { borderBottomColor: border, borderBottomWidth: 0 },
               ]}
-              onPress={() => void handleLearnMore()}
-              onLongPress={() => void copyLinkToClipboard('Pryv link', pryvSiteUrl)}
-              delayLongPress={250}
             >
               <Text style={[styles.preferenceLabel, { color: text }]}>
                 Learn more about pryv
               </Text>
-              <View style={[styles.learnMoreButton, { backgroundColor: brandBlue }]}>
-                <Text style={styles.learnMoreLink} selectable>
-                  {pryvDisplayHost}
-                </Text>
-                <TouchableOpacity
-                  onPress={(event) => {
-                    event.stopPropagation();
-                    void copyLinkToClipboard('Pryv link', pryvSiteUrl);
-                  }}
-                  style={styles.linkCopyButton}
-                  accessibilityLabel="Copy Pryv website link"
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <CopyIcon size={14} color="#FFFFFF" />
-                </TouchableOpacity>
-              </View>
-            </TouchableOpacity>
+              <Button
+                title={`Visit ${pryvDisplayHost}`}
+                size="sm"
+                style={[styles.externalLinkButton, { backgroundColor: brandBlue }]}
+                textStyle={{ color: '#FFFFFF' }}
+                accessibilityLabel="Open pryv.ai"
+                onPress={() => void handleLearnMore()}
+              />
+            </View>
           </>
         )}
 
@@ -820,29 +789,6 @@ const styles = StyleSheet.create({
   preferenceValue: {
     fontSize: 14,
   },
-  learnMoreLink: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
-  },
-  linkCopyButton: {
-    padding: 4,
-    borderRadius: 999,
-  },
-  learnMoreButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    elevation: 6,
-    gap: 8,
-  },
   linkPreviewRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -871,20 +817,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 16,
   },
-  supportLinkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  supportLinkText: {
-    fontSize: 13,
-    flexShrink: 1,
-  },
-  supportCopyButton: {
-    padding: 4,
-    borderRadius: 999,
-  },
-  supportButton: {
+  externalLinkButton: {
     minWidth: 140,
     paddingHorizontal: 20,
   },
