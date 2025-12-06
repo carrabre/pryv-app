@@ -562,7 +562,7 @@ export async function openCustomerPortal(
     const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage)
     
     const response = await fetch(
-      `${API_BASE_URL}/api/mobile/customer-portal`,
+      `${API_BASE_URL}/api/mobile/create-portal-session`,
       {
         method: 'POST',
         headers: {

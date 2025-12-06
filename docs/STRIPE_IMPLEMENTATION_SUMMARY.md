@@ -188,7 +188,7 @@ Your backend must implement these endpoints:
    - Validates wallet signature
    - Returns `{ hasSubscription, status, tier, periodEnd, ... }`
 
-3. **`POST /api/mobile/customer-portal`**
+3. **`POST /api/mobile/create-portal-session`**
    - Creates Stripe customer portal session
    - Validates wallet signature
    - Returns `{ url }`

@@ -36,6 +36,7 @@ const defaultStatus: SubscriptionStatus = {
   usdLeftInPeriod: 0,
   usdSpentInPeriod: 0,
   maxUsdSpent: 0,
+  updatedAt: undefined,
 };
 
 const fallbackManageUrl =
@@ -60,6 +61,7 @@ const mapEntitlementToSubscriptionStatus = (
     periodEnd,
     tier: (entitlement.tier as SubscriptionStatus['tier']) ?? 'free',
     priceId: entitlement.plan_id,
+    updatedAt: entitlement.updated_at ?? undefined,
     isActive:
       entitlement.status === 'active' ||
       entitlement.status === 'trialing' ||
@@ -88,10 +90,78 @@ export function useAppleIapSubscription({
   const [error, setError] = useState<string | null>(null);
   const [appAccountToken, setAppAccountToken] = useState<string | null>(null);
   const purchaseProcessingRef = useRef(false);
+  const lastServerUpdateRef = useRef<number | null>(null);
   const pendingPurchaseRef = useRef<{
     resolve: (result: PurchaseResult) => void;
     timeoutId?: ReturnType<typeof setTimeout>;
   } | null>(null);
+
+  const applyEntitlementResponse = useCallback(
+    (entitlement?: SubscriptionStatusResponse | null) => {
+      setSubscription(mapEntitlementToSubscriptionStatus(entitlement));
+      lastServerUpdateRef.current = entitlement?.updated_at ?? null;
+      return entitlement;
+    },
+    []
+  );
+
+  const pollForUpdatedStatus = useCallback(
+    async (previousUpdatedAt: number | null) => {
+      if (!shouldEnable || !userId) {
+        throw new Error('Apple subscriptions not available');
+      }
+
+      const maxAttempts = 5;
+      let delayMs = 2000;
+
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        const status = await fetchSubscriptionStatus(userId);
+        const updatedAt = status?.updated_at ?? null;
+
+        if (previousUpdatedAt === null || (updatedAt && updatedAt > previousUpdatedAt)) {
+          return applyEntitlementResponse(status);
+        }
+
+        if (attempt < maxAttempts - 1) {
+          await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+          delayMs *= 2;
+        }
+      }
+
+      throw new Error('Subscription update not detected');
+    },
+    [applyEntitlementResponse, shouldEnable, userId]
+  );
+
+  const ensureServerUpdated = useCallback(
+    async (entitlement?: SubscriptionStatusResponse | null) => {
+      const previousUpdatedAt = lastServerUpdateRef.current;
+      const updatedAt = entitlement?.updated_at ?? null;
+
+      if (updatedAt && (!previousUpdatedAt || updatedAt > previousUpdatedAt)) {
+        return applyEntitlementResponse(entitlement);
+      }
+
+      if (!shouldEnable || !userId) {
+        return applyEntitlementResponse(entitlement);
+      }
+
+      console.log(
+        '[IAP] Subscription timestamp did not advance, polling for backend confirmation'
+      );
+
+      try {
+        return await pollForUpdatedStatus(previousUpdatedAt);
+      } catch (pollError) {
+        console.warn(
+          '[IAP] Polling did not confirm subscription update, proceeding with optimistic state',
+          pollError
+        );
+        return applyEntitlementResponse(entitlement);
+      }
+    },
+    [applyEntitlementResponse, pollForUpdatedStatus, shouldEnable, userId]
+  );
 
   const settlePendingPurchase = useCallback(
     (result: PurchaseResult) => {
@@ -159,6 +229,7 @@ export function useAppleIapSubscription({
   const refresh = useCallback(async () => {
     if (!shouldEnable || !userId) {
       setSubscription(null);
+      lastServerUpdateRef.current = null;
       return;
     }
 
@@ -167,7 +238,7 @@ export function useAppleIapSubscription({
       console.log('[IAP] Refreshing subscription status', { userId, shouldEnable });
       const entitlement = await fetchSubscriptionStatus(userId);
       console.log('[IAP] Subscription status response', entitlement);
-      setSubscription(mapEntitlementToSubscriptionStatus(entitlement));
+      applyEntitlementResponse(entitlement);
       setError(null);
     } catch (err: any) {
       console.error('[IAP] Failed to fetch subscription status', err);
@@ -175,15 +246,17 @@ export function useAppleIapSubscription({
     } finally {
       setChecking(false);
     }
-  }, [shouldEnable, userId]);
+  }, [shouldEnable, userId, applyEntitlementResponse]);
 
   const normalizedProvider = (subscription?.provider ?? '').toLowerCase();
   const hasStripeEntitlement = normalizedProvider === 'stripe';
+
 
   useEffect(() => {
     if (!shouldEnable) {
       setSubscription(null);
       setError(null);
+      lastServerUpdateRef.current = null;
     }
   }, [shouldEnable]);
 
@@ -263,20 +336,28 @@ export function useAppleIapSubscription({
           (purchase as Partial<SubscriptionPurchase> & {
             originalTransactionIdentifierIOS?: string | null;
           }).originalTransactionIdentifierIOS;
+        // `getTransactionJwsIOS` expects the StoreKit SKU (product identifier), not the
+        // numeric transaction id returned by StoreKit events.
+        const storeKitSku = purchase.productId;
+
+        if (!storeKitSku) {
+          throw new Error(
+            'Purchase payload missing product identifier. Please try again.'
+          );
+        }
 
         if (!transactionIdentifier) {
-          throw new Error(
-            'Purchase payload missing transaction identifier. Please try again.'
+          console.warn(
+            '[IAP] Purchase missing transaction identifier, proceeding with SKU only'
           );
         }
 
         console.log('[IAP] Fetching StoreKit JWS', {
-          transactionIdentifier,
-          productId: purchase.productId,
+          sku: storeKitSku,
+          transactionId: transactionIdentifier,
         });
 
-        const signedTransaction =
-          await getTransactionJwsIOS(transactionIdentifier);
+        const signedTransaction = await getTransactionJwsIOS(storeKitSku);
 
         if (!signedTransaction || signedTransaction.split('.').length !== 3) {
           throw new Error(
@@ -284,21 +365,21 @@ export function useAppleIapSubscription({
           );
         }
 
-      console.log(
-        '[IAP] Received transaction JWS (length)',
-        signedTransaction.length
-      );
+        console.log(
+          '[IAP] Received transaction JWS (length)',
+          signedTransaction.length
+        );
 
-      const entitlement = await verifyApplePurchase({
-        userId,
-        walletAddress,
-        signedTransaction,
-        productId: purchase.productId,
-        appAccountToken: token,
-      });
+        const entitlement = await verifyApplePurchase({
+          userId,
+          walletAddress,
+          signedTransaction,
+          productId: purchase.productId,
+          appAccountToken: token,
+        });
         console.log('[IAP] Backend verification response', entitlement);
 
-        setSubscription(mapEntitlementToSubscriptionStatus(entitlement));
+        await ensureServerUpdated(entitlement);
         setError(null);
         await finishTransaction({ purchase, isConsumable: false });
         console.log('[IAP] Finished transaction for', purchase.transactionId);
@@ -306,7 +387,6 @@ export function useAppleIapSubscription({
       } catch (err: any) {
         console.error('[IAP] Failed to verify purchase', err);
         setError(err?.message || 'Purchase verification failed');
-        Alert.alert('Purchase Error', err?.message || 'Verification failed');
         settlePendingPurchase('error');
       } finally {
         purchaseProcessingRef.current = false;
@@ -320,6 +400,7 @@ export function useAppleIapSubscription({
       appAccountToken,
       settlePendingPurchase,
       hasStripeEntitlement,
+      ensureServerUpdated,
     ]
   );
 
@@ -513,6 +594,25 @@ export function useAppleIapSubscription({
         return;
       }
 
+      const latestTx = Math.max(
+        ...matching
+          .map((p) => Number(p.transactionDate ?? 0))
+          .filter((n) => Number.isFinite(n) && n > 0),
+        0
+      );
+      const lastUpdate =
+        lastServerUpdateRef.current ??
+        (subscription?.updatedAt ?? null) ??
+        null;
+
+      if (subscription?.hasSubscription && lastUpdate && latestTx <= lastUpdate) {
+        console.log(
+          '[IAP] Apple subscription already recorded and no newer transaction found; refreshing status only'
+        );
+        await refresh();
+        return;
+      }
+
       console.log('[IAP] Restoring matching purchases', matching);
       await Promise.all(
         matching.map((purchase) =>
@@ -526,7 +626,14 @@ export function useAppleIapSubscription({
     } finally {
       setLoading(false);
     }
-  }, [shouldEnable, userId, refresh, handlePurchaseVerification, hasStripeEntitlement]);
+  }, [
+    shouldEnable,
+    userId,
+    refresh,
+    handlePurchaseVerification,
+    hasStripeEntitlement,
+    subscription,
+  ]);
 
   const legacyStatus: SubscriptionStatus = useMemo(() => {
     if (!subscription) return defaultStatus;
@@ -536,6 +643,7 @@ export function useAppleIapSubscription({
       ...subscription,
       hasSubscription: subscription.hasSubscription ?? false,
       tier: subscription.tier ?? 'free',
+      updatedAt: subscription.updatedAt,
       status: subscription.status,
       periodEnd: subscription.periodEnd,
       cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,

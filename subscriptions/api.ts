@@ -31,6 +31,7 @@ export interface SubscriptionStatusResponse {
   tier?: 'free' | Tier;
   plan_id?: string;
   provider?: 'apple' | 'stripe' | string;
+  updated_at?: number;
   expires_at?: number;
   current_period_start?: number;
   current_period_end?: number;
