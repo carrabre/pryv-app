@@ -80,14 +80,42 @@ export default function ManageScreen() {
     })();
   }, [account, userHash, refreshUser]);
 
-  // Merge subscription status with user data (user data takes precedence)
-  const usageData = React.useMemo(() => ({
-    tier: subscriptionStatus.tier,
-    isActive: subscriptionStatus.isActive,
-    usdLeftInPeriod: user?.usdLeftInPeriod ?? subscriptionStatus.usdLeftInPeriod,
-    usdSpentInPeriod: user?.usdSpentInPeriod ?? subscriptionStatus.usdSpentInPeriod,
-    maxUsdSpent: user?.maxUsdSpent ?? subscriptionStatus.maxUsdSpent,
-  }), [subscriptionStatus, user]);
+  const capitalize = (value?: string) =>
+    value ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : '';
+
+  // Normalize entitlement/provider
+  const normalizedProvider = subscriptionStatus.provider?.toLowerCase();
+  const entitlementProvider =
+    normalizedProvider === 'apple' || normalizedProvider === 'stripe'
+      ? normalizedProvider
+      : undefined;
+  const appleEntitlementDetected = entitlementProvider === 'apple';
+
+  const entitlementTier = subscriptionStatus.tier;
+  const entitlementStatus = subscriptionStatus.status;
+  const hasActiveEntitlement =
+    subscriptionStatus.hasSubscription &&
+    entitlementProvider &&
+    (entitlementStatus === 'active' ||
+      entitlementStatus === 'trialing' ||
+      !entitlementStatus);
+
+  const effectiveTier =
+    (hasActiveEntitlement && entitlementTier) ||
+    user?.tier ||
+    'free';
+
+  // Merge subscription status with user data for usage numbers; tier is from effectiveTier
+  const usageData = React.useMemo(
+    () => ({
+      tier: effectiveTier,
+      isActive: subscriptionStatus.isActive,
+      usdLeftInPeriod: user?.usdLeftInPeriod ?? subscriptionStatus.usdLeftInPeriod,
+      usdSpentInPeriod: user?.usdSpentInPeriod ?? subscriptionStatus.usdSpentInPeriod,
+      maxUsdSpent: user?.maxUsdSpent ?? subscriptionStatus.maxUsdSpent,
+    }),
+    [subscriptionStatus, user, effectiveTier]
+  );
 
   const cancellationScheduled = Boolean(
     subscriptionStatus.cancelAtPeriodEnd ?? subscriptionStatus.cancel_at_period_end ?? false
@@ -97,25 +125,18 @@ export default function ManageScreen() {
   );
   const periodEndLabel = formatHumanDate(subscriptionStatus.periodEnd);
   const billingLabel = cancellationScheduled ? 'Access until' : 'Renews';
-  const capitalize = (value?: string) =>
-    value ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : '';
   const statusLabel = cancellationScheduled
     ? 'Cancelling at period end'
     : capitalize(subscriptionStatus.status) ||
       (subscriptionStatus.hasSubscription ? 'Active' : 'Free plan');
-  const normalizedProvider = subscriptionStatus.provider?.toLowerCase();
-  const entitlementProvider =
-    normalizedProvider === 'apple' || normalizedProvider === 'stripe'
-      ? normalizedProvider
-      : undefined;
-  const appleEntitlementDetected = entitlementProvider === 'apple';
   const providerLabel = appleEntitlementDetected
     ? 'Apple In-App Purchase'
     : entitlementProvider === 'stripe'
     ? 'Stripe'
     : 'Not subscribed';
   const manageCtaLabel = appleEntitlementDetected ? 'Manage on Apple' : 'Manage Subscription';
-  const showRestorePurchases = provider === 'apple' && typeof restorePurchases === 'function';
+  // Temporarily hide Restore Purchases to avoid duplicate rewards issuances.
+  const showRestorePurchases = false;
   const needsAppleRestoreNotice = appleEntitlementDetected && usageData.tier === 'free';
   const showManageButton = appleEntitlementDetected || usageData.tier !== 'free';
   const showBillingRow =
@@ -123,14 +144,60 @@ export default function ManageScreen() {
 
   // Debug logging for usage data
   React.useEffect(() => {
+    const planChangedAt =
+      (subscriptionStatus as any).planChangedAt ??
+      (subscriptionStatus as any).plan_changed_at;
     console.log('📊 [SETTINGS] Usage Data:', {
       tier: usageData.tier,
       usdLeftInPeriod: usageData.usdLeftInPeriod,
       usdSpentInPeriod: usageData.usdSpentInPeriod,
       maxUsdSpent: usageData.maxUsdSpent,
       hasMaxLimit: typeof usageData.maxUsdSpent === 'number' && usageData.maxUsdSpent > 0,
+      userTier: user?.tier,
+      entitlementTier: subscriptionStatus.tier,
+      entitlementProvider: subscriptionStatus.provider,
+      entitlementStatus,
+      hasActiveEntitlement,
+      appleEntitlementDetected,
+      needsAppleRestoreNotice,
+      subscriptionUpdatedAt: subscriptionStatus.updatedAt,
+      planChangedAt,
     });
-  }, [usageData]);
+  }, [usageData, hasActiveEntitlement, entitlementStatus, subscriptionStatus.updatedAt, user?.tier, subscriptionStatus]);
+
+  // Warn when backend user tier and entitlement disagree, to aid backend sync
+  React.useEffect(() => {
+    const planChangedAt =
+      (subscriptionStatus as any).planChangedAt ??
+      (subscriptionStatus as any).plan_changed_at;
+    if (!hasActiveEntitlement || !entitlementTier) {
+      return;
+    }
+    if (user?.tier && user.tier !== entitlementTier) {
+      console.warn('[SETTINGS] Tier mismatch: entitlement vs user payload', {
+        userTier: user.tier,
+        entitlementTier,
+        entitlementProvider,
+        entitlementStatus,
+        subscriptionUpdatedAt: subscriptionStatus.updatedAt,
+        planChangedAt,
+        walletAddress: account?.address,
+        userHash,
+        message:
+          'Backend should reconcile user.tier with entitlement to avoid UI divergence.',
+      });
+    }
+  }, [
+    hasActiveEntitlement,
+    entitlementTier,
+    entitlementProvider,
+    entitlementStatus,
+    subscriptionStatus.updatedAt,
+    user?.tier,
+    account?.address,
+    userHash,
+    subscriptionStatus,
+  ]);
 
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -517,7 +584,6 @@ export default function ManageScreen() {
                 size="sm"
                 style={[styles.externalLinkButton, { backgroundColor: brandBlue }]}
                 textStyle={{ color: '#FFFFFF' }}
-                accessibilityLabel="Open pryv.ai"
                 onPress={() => void handleLearnMore()}
               />
             </View>
