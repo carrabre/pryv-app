@@ -177,6 +177,16 @@ export function useAppleIapSubscription({
     }
   }, [shouldEnable, userId]);
 
+  const normalizedProvider = (subscription?.provider ?? '').toLowerCase();
+  const hasStripeEntitlement = normalizedProvider === 'stripe';
+
+  useEffect(() => {
+    if (!shouldEnable) {
+      setSubscription(null);
+      setError(null);
+    }
+  }, [shouldEnable]);
+
   useEffect(() => {
     if (!shouldEnable) {
       return;
@@ -219,6 +229,22 @@ export function useAppleIapSubscription({
         return;
       }
 
+      if (hasStripeEntitlement) {
+        console.log(
+          '[IAP] Stripe subscription detected, ignoring StoreKit purchase update'
+        );
+        settlePendingPurchase('success');
+        try {
+          await finishTransaction({ purchase, isConsumable: false });
+        } catch (finishErr) {
+          console.warn(
+            '[IAP] Failed to finish ignored Apple purchase transaction',
+            finishErr
+          );
+        }
+        return;
+      }
+
       purchaseProcessingRef.current = true;
       setLoading(true);
 
@@ -236,8 +262,7 @@ export function useAppleIapSubscription({
           purchase.transactionId ||
           (purchase as Partial<SubscriptionPurchase> & {
             originalTransactionIdentifierIOS?: string | null;
-          }).originalTransactionIdentifierIOS ||
-          purchase.productId;
+          }).originalTransactionIdentifierIOS;
 
         if (!transactionIdentifier) {
           throw new Error(
@@ -288,7 +313,14 @@ export function useAppleIapSubscription({
         setLoading(false);
       }
     },
-    [shouldEnable, userId, walletAddress, appAccountToken, settlePendingPurchase]
+    [
+      shouldEnable,
+      userId,
+      walletAddress,
+      appAccountToken,
+      settlePendingPurchase,
+      hasStripeEntitlement,
+    ]
   );
 
   useEffect(() => {
@@ -325,7 +357,7 @@ export function useAppleIapSubscription({
         throw new Error('Apple subscriptions not available');
       }
 
-      if (subscription?.provider === 'stripe') {
+      if (hasStripeEntitlement) {
         if (!walletAddress || !signMessage) {
           throw new Error(
             'Stripe subscription management requires wallet connection'
@@ -411,7 +443,7 @@ export function useAppleIapSubscription({
       appAccountToken,
       waitForPurchaseResult,
       settlePendingPurchase,
-      subscription?.provider,
+      hasStripeEntitlement,
       walletAddress,
       signMessage,
       refresh,
@@ -425,7 +457,7 @@ export function useAppleIapSubscription({
 
     // If the backend reports a Stripe subscription (e.g. existing web subscriber),
     // route management through the Stripe customer portal instead of Apple's UI.
-    if (subscription?.provider === 'stripe') {
+    if (hasStripeEntitlement) {
       if (!walletAddress || !signMessage || !userId) {
         throw new Error('Stripe subscription management requires wallet connection');
       }
@@ -450,11 +482,18 @@ export function useAppleIapSubscription({
       console.warn('[IAP] Failed to deep link to subscriptions, using fallback');
       await Linking.openURL(fallbackManageUrl);
     }
-  }, [shouldEnable, subscription?.provider, walletAddress, signMessage, userId, refresh]);
+  }, [shouldEnable, hasStripeEntitlement, walletAddress, signMessage, userId, refresh]);
 
   const restorePurchases = useCallback(async () => {
     if (!shouldEnable || !userId) {
       throw new Error('Apple subscriptions not available');
+    }
+
+    if (hasStripeEntitlement) {
+      console.log(
+        '[IAP] Stripe subscription detected, skipping Apple purchase restore'
+      );
+      return;
     }
 
     setLoading(true);
@@ -487,7 +526,7 @@ export function useAppleIapSubscription({
     } finally {
       setLoading(false);
     }
-  }, [shouldEnable, userId, refresh, handlePurchaseVerification]);
+  }, [shouldEnable, userId, refresh, handlePurchaseVerification, hasStripeEntitlement]);
 
   const legacyStatus: SubscriptionStatus = useMemo(() => {
     if (!subscription) return defaultStatus;
@@ -528,7 +567,7 @@ export function useAppleIapSubscription({
     loading,
     checking,
     error,
-    provider: 'apple',
+    provider: hasStripeEntitlement ? 'stripe' : 'apple',
     status: legacyStatus,
     isLoading: loading || checking,
     subscribe,

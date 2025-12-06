@@ -11,6 +11,7 @@ import {
   ViewStyle,
   TextStyle,
   View,
+  StyleProp,
 } from 'react-native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { LottieLoading } from '@/components/LottieLoading';
@@ -26,8 +27,8 @@ export interface ButtonProps {
   disabled?: boolean;
   loading?: boolean;
   children?: React.ReactNode;
-  style?: ViewStyle;
-  textStyle?: TextStyle;
+  style?: StyleProp<ViewStyle>;
+  textStyle?: StyleProp<TextStyle>;
 }
 
 export function Button({
