@@ -46,6 +46,7 @@ import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
 export default function ChatScreen() {
   const router = useRouter();
   const scrollViewRef = useRef<ScrollView>(null);
+  const shouldAutoScrollRef = useRef(true);
   const { account, isAuthenticated, userHash } = useAccount();
   const { colorScheme, setThemeMode } = useTheme();
   const chatIdRef = useRef<string | null>(null);
@@ -57,6 +58,7 @@ export default function ChatScreen() {
   const [showPiiModal, setShowPiiModal] = useState(false);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const [streamingChatId, setStreamingChatId] = useState<string | null>(null);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
 
   const modelsWithoutWebSearch = useMemo(
     () => chatModels.filter((model) => !model.supportsWebSearch).map((model) => model.id),
@@ -223,12 +225,12 @@ export default function ChatScreen() {
     }
   }, [isAuthenticated, router]);
 
-  // Auto-scroll to bottom when messages change
+  // Auto-scroll to bottom when messages change, unless the user is reading older content
   useEffect(() => {
-    if (scrollViewRef.current && messages.length > 0) {
+    if (scrollViewRef.current && messages.length > 0 && shouldAutoScrollRef.current) {
       setTimeout(() => {
         scrollViewRef.current?.scrollToEnd({ animated: true });
-      }, 100);
+      }, 80);
     }
   }, [messages, dataStream]);
 
@@ -441,6 +443,23 @@ export default function ChatScreen() {
     setStreamingChatId(null);
   };
 
+  const handleScroll = useCallback((event: any) => {
+    const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+    const distanceFromBottom =
+      contentSize.height - (layoutMeasurement.height + contentOffset.y);
+
+    const nearBottom = distanceFromBottom < 120;
+    shouldAutoScrollRef.current = nearBottom;
+    setShowScrollToBottom(!nearBottom);
+  }, []);
+
+  const handleScrollToBottom = useCallback(() => {
+    if (!scrollViewRef.current) return;
+    scrollViewRef.current.scrollToEnd({ animated: true });
+    shouldAutoScrollRef.current = true;
+    setShowScrollToBottom(false);
+  }, []);
+
   const refreshActiveChat = useCallback(async () => {
     if (!userHash || !chatId) {
       console.log('⚠️ [CHAT SCREEN] Missing user or chat ID, skipping foreground refresh');
@@ -473,11 +492,14 @@ export default function ChatScreen() {
   useEffect(() => {
     const currentStreaming = status === 'streaming' || status === 'submitted';
     isStreamingRef.current = currentStreaming;
-    if (!currentStreaming && shouldRefreshOnActiveRef.current) {
-      console.log('ℹ️ [CHAT SCREEN] Request finished while active, clearing refresh flag');
+
+    const appIsActive = appStateRef.current === 'active';
+    if (!currentStreaming && shouldRefreshOnActiveRef.current && appIsActive) {
+      console.log('✅ [CHAT SCREEN] Stream finished while active; running deferred refresh');
       shouldRefreshOnActiveRef.current = false;
+      refreshActiveChat();
     }
-  }, [status]);
+  }, [status, refreshActiveChat]);
 
   useEffect(() => {
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
@@ -492,8 +514,16 @@ export default function ChatScreen() {
       const returningToActive =
         nextAppState === 'active' && (previousState === 'background' || previousState === 'inactive');
 
-      if (returningToActive && shouldRefreshOnActiveRef.current) {
+    if (returningToActive) {
+      if (isStreamingRef.current) {
+        console.log('⏯️ [CHAT SCREEN] Returned to foreground mid-stream; deferring refresh');
+        return;
+      }
+
+      if (shouldRefreshOnActiveRef.current) {
+        shouldRefreshOnActiveRef.current = false;
         refreshActiveChat();
+      }
       }
     };
 
@@ -576,31 +606,45 @@ export default function ChatScreen() {
           </View>
 
         {/* Messages */}
-        <ScrollView
-          ref={scrollViewRef}
-          style={styles.messagesContainer}
-          contentContainerStyle={styles.messagesContent}
-          showsVerticalScrollIndicator={false}
-        >
-          {messages.length === 0 && !dataStream && <Greeting />}
-          
-          {messages.map((message) => (
-            <View key={message.id}>
-              <Message message={message} />
-              <MessageActions message={message} />
-            </View>
-          ))}
+        <View style={styles.messagesWrapper}>
+          <ScrollView
+            ref={scrollViewRef}
+            style={styles.messagesContainer}
+            contentContainerStyle={styles.messagesContent}
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onScroll={handleScroll}
+          >
+            {messages.length === 0 && !dataStream && <Greeting />}
+            
+            {messages.map((message) => (
+              <View key={message.id}>
+                <Message message={message} />
+                <MessageActions message={message} />
+              </View>
+            ))}
 
-          {/* Show loading animation when submitted OR when streaming but no data yet */}
-          {(status === 'submitted' ||
-            (status === 'streaming' && (!dataStream || !dataStream.content)) ||
-            (streamingChatId !== null && streamingChatId === chatId)) && <ThinkingMessage />}
-          
-          {/* Show streaming message once we have data */}
-          {status === 'streaming' && dataStream && dataStream.content && (
-            <Message dataStream={dataStream} isLoading />
+            {/* Show loading animation when submitted OR when streaming but no data yet */}
+            {(status === 'submitted' ||
+              (status === 'streaming' && (!dataStream || !dataStream.content)) ||
+              (streamingChatId !== null && streamingChatId === chatId)) && <ThinkingMessage />}
+            
+            {/* Show streaming message once we have data */}
+            {status === 'streaming' && dataStream && dataStream.content && (
+              <Message dataStream={dataStream} isLoading />
+            )}
+          </ScrollView>
+
+          {showScrollToBottom && (
+            <TouchableOpacity
+              style={[styles.scrollToBottomButton, { backgroundColor: brandBlue }]}
+              onPress={handleScrollToBottom}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.scrollToBottomText}>Jump to latest</Text>
+            </TouchableOpacity>
           )}
-        </ScrollView>
+        </View>
 
           {/* Input */}
           <View style={styles.inputWrapper}>
@@ -716,9 +760,30 @@ const styles = StyleSheet.create({
   messagesContainer: {
     flex: 1,
   },
+  messagesWrapper: {
+    flex: 1,
+  },
   messagesContent: {
     flexGrow: 1,
     paddingVertical: 16,
+  },
+  scrollToBottomButton: {
+    position: 'absolute',
+    right: 16,
+    bottom: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  scrollToBottomText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
   },
   inputWrapper: {
     padding: 16,

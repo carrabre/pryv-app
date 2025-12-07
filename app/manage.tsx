@@ -577,7 +577,7 @@ export default function ManageScreen() {
               ]}
             >
               <Text style={[styles.preferenceLabel, { color: text }]}>
-                Learn more about pryv
+                Learn more about Pryv
               </Text>
               <Button
                 title={`Visit ${pryvDisplayHost}`}
