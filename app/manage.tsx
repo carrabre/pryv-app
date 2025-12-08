@@ -42,6 +42,8 @@ export default function ManageScreen() {
   const pryvSiteUrl = 'https://pryv.ai';
   const pryvDisplayHost = pryvSiteUrl.replace(/^https?:\/\//, '');
   const telegramSupportUrl = 'https://t.me/+8ooW6L1oXElmNTMx';
+  const privacyPolicyUrl = 'https://www.pryv.ai/privacy-policy';
+  const termsOfUseUrl = 'https://www.pryv.ai/terms-of-use';
   const explorerUrl = account?.address ? `${explorerBaseUrl}/address/${account.address}` : explorerBaseUrl;
   const { disconnect } = useDisconnect();
   // Use global subscription context - data is already prefetched at app level
@@ -458,6 +460,42 @@ export default function ManageScreen() {
               </View>
             </View>
 
+            <View style={[styles.subscriptionLegalCard, { borderColor: border, backgroundColor: card }]}>
+              <Text style={[styles.subscriptionLegalHeading, { color: text }]}>
+                Subscription terms
+              </Text>
+              <Text style={[styles.subscriptionLegalText, { color: subtext }]}>
+                Subscriptions auto-renew until canceled. Manage in Apple or Stripe settings depending
+                on your provider. Review our policies any time:
+              </Text>
+              <View style={styles.subscriptionLegalLinks}>
+                <TouchableOpacity
+                  onPress={() =>
+                    void openExternalUrl(privacyPolicyUrl, {
+                      unavailable: 'Unable to open Privacy Policy.',
+                      failure: 'Failed to open Privacy Policy.',
+                    })
+                  }
+                >
+                  <Text style={[styles.subscriptionLegalLink, { color: brandBlue }]}>
+                    Privacy Policy
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() =>
+                    void openExternalUrl(termsOfUseUrl, {
+                      unavailable: 'Unable to open Terms of Use.',
+                      failure: 'Failed to open Terms of Use.',
+                    })
+                  }
+                >
+                  <Text style={[styles.subscriptionLegalLink, { color: brandBlue }]}>
+                    Terms of Use
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
             {needsAppleRestoreNotice && (
               <View style={[styles.appleNotice, { borderColor: brandBlue, backgroundColor: card }]}>
                 <Text style={[styles.appleNoticeTitle, { color: brandBlue }]}>
@@ -812,6 +850,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   restorePurchaseText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  subscriptionLegalCard: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 8,
+  },
+  subscriptionLegalHeading: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  subscriptionLegalText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  subscriptionLegalLinks: {
+    flexDirection: 'row',
+    gap: 16,
+  },
+  subscriptionLegalLink: {
     fontSize: 14,
     fontWeight: '600',
   },
