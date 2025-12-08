@@ -38,8 +38,7 @@ const PRICING_PLANS = SUBSCRIPTION_PRODUCTS.map((product) => ({
 }));
 
 const PRIVACY_POLICY_URL = 'https://www.pryv.ai/privacy-policy';
-const APPLE_TERMS_URL =
-  'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
+const TERMS_OF_USE_URL = 'https://www.pryv.ai/terms-of-use';
 
 export function SubscriptionScreen() {
   const router = useRouter();
@@ -368,13 +367,12 @@ export function SubscriptionScreen() {
         <View style={[styles.legalContainer, { borderColor: border }]}>
           <Text style={[styles.legalHeading, { color: text }]}>Legal & Compliance</Text>
           <Text style={[styles.legalDescription, { color: subtext }]}>
-            By subscribing you agree to the Apple Standard EULA. Review our policies any time:
+            By subscribing you agree to the Pryv Terms of Use and Privacy Policy. Review them any
+            time:
           </Text>
           <View style={styles.legalLinks}>
-            <TouchableOpacity onPress={() => handleOpenLink(APPLE_TERMS_URL)}>
-              <Text style={[styles.legalLink, { color: brandBlue }]}>
-                Apple Terms of Use (EULA)
-              </Text>
+            <TouchableOpacity onPress={() => handleOpenLink(TERMS_OF_USE_URL)}>
+              <Text style={[styles.legalLink, { color: brandBlue }]}>Terms of Use</Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={() => handleOpenLink(PRIVACY_POLICY_URL)}>
               <Text style={[styles.legalLink, { color: brandBlue }]}>Privacy Policy</Text>
