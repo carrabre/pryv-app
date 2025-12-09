@@ -23,6 +23,7 @@ import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
 import { LoadingScreen } from "@/components/LoadingScreen";
 
 import { ErrorScreen } from "@/components/ErrorScreen";
+import { client, chain } from "@/lib/thirdweb";
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -140,7 +141,7 @@ function RootLayoutNav() {
 			console.log('✅ [LAYOUT] Authenticated, redirecting to chat');
 			router.replace('/chat');
 		}
-	}, [isAuthenticated, segments]);
+	}, [isAuthenticated, router, segments]);
 
 	if (error) {
 		return (
@@ -188,7 +189,7 @@ export default function RootLayout() {
 
 	return (
 		<GestureHandlerRootView style={{ flex: 1 }}>
-			<ThirdwebProvider>
+			<ThirdwebProvider client={client} activeChain={chain}>
 				<AccountProvider>
 					<SubscriptionProvider>
 						<ChatHistoryProvider>

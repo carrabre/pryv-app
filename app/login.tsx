@@ -13,16 +13,14 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ConnectEmbed } from 'thirdweb/react';
-import { client } from '@/lib/thirdweb';
+import { client, walletRedirectUrl } from '@/lib/thirdweb';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import { inAppWallet } from 'thirdweb/wallets/in-app';
 import { createWallet } from 'thirdweb/wallets';
-import { baseSepolia } from 'thirdweb/chains';
 import { PryvLogo } from '@/components/PryvLogo';
 import { LoadingScreen } from '@/components/LoadingScreen';
-import { walletRedirectUrl } from '@/lib/thirdweb';
 
 const wallets = [
   inAppWallet({
@@ -58,12 +56,14 @@ export default function LoginScreen() {
     } else {
       console.log('🔐 [LOGIN] User not authenticated, showing login screen');
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, router]);
 
   // Show branded loading animation while we finish auth and route to beta gate/chat
-  if (isAuthenticated || isLoading) {
+  if (isAuthenticated) {
     return <LoadingScreen />;
   }
+
+  const showAuthProgress = isLoading;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
@@ -82,6 +82,13 @@ export default function LoginScreen() {
 
         {/* Connect wallet */}
         <View style={styles.connectContainer}>
+          {showAuthProgress ? (
+            <View style={styles.inlineNotice}>
+              <Text style={[styles.noticeText, { color: brandBlue }]}>
+                Finishing sign-in...
+              </Text>
+            </View>
+          ) : null}
           <ConnectEmbed
             client={client}
             theme={colorScheme || 'dark'}
@@ -127,5 +134,13 @@ const styles = StyleSheet.create({
   connectContainer: {
     flex: 1,
     justifyContent: 'center',
+  },
+  inlineNotice: {
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  noticeText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });
