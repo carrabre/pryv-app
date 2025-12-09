@@ -143,13 +143,17 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     console.log('🔒 [AUTH] Logging out');
     authConfigMissingRef.current = false;
     try {
-      await disconnect();
+      if (wallet) {
+        await disconnect(wallet);
+      } else {
+        await disconnect();
+      }
     } catch (err) {
       console.warn('⚠️ [AUTH] Wallet disconnect failed:', err);
     }
     await clearAuthStorage();
     resetAuthState();
-  }, [clearAuthStorage, disconnect, resetAuthState]);
+  }, [clearAuthStorage, disconnect, resetAuthState, wallet]);
 
   // Clear user data when account changes or disconnects
   useEffect(() => {
