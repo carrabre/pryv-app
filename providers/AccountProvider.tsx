@@ -115,6 +115,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const resetAuthState = useCallback(() => {
     setUserHash(null);
     setUser(null);
+    setIsLoading(false);
     setError(null);
     userHashCacheRef.current = null;
     userHashRequestRef.current = null;
