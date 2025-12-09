@@ -37,10 +37,11 @@
  */
 
 import React, { createContext, useContext, useEffect, useState, ReactNode, useRef, useCallback } from 'react';
-import { useActiveAccount, useActiveWallet } from 'thirdweb/react';
+import { useActiveAccount, useActiveWallet, useDisconnect } from 'thirdweb/react';
 import type { Account, Wallet } from 'thirdweb/wallets';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildTeeEnclaveUrl } from '@/constants/api';
+import { TEE_ENCLAVE_URL } from '@/constants/api';
 import { generateUuid, isValidUserHash, debugUserHash } from '@/utils/api';
 
 const USER_HASH_STORAGE_KEY_PREFIX = 'pryv_user_hash_';
@@ -90,6 +91,7 @@ export interface AccountContextValue {
   walletAddressDisplayString: string;
   error: string | null;
   refreshUser: () => Promise<void>;
+  logout: () => Promise<void>;
 }
 
 const AccountContext = createContext<AccountContextValue | null>(null);
@@ -97,6 +99,7 @@ const AccountContext = createContext<AccountContextValue | null>(null);
 export function AccountProvider({ children }: { children: ReactNode }) {
   const account = useActiveAccount();
   const wallet = useActiveWallet();
+  const { disconnect } = useDisconnect();
   const [userHash, setUserHash] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -105,6 +108,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const userHashRequestRef = useRef<Promise<string | null> | null>(null);
   const userFetchRequestRef = useRef<Promise<void> | null>(null);
   const hasFetchedUserRef = useRef(false);
+  const authConfigMissingRef = useRef(false);
 
   const sleep = useCallback((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)), []);
 
@@ -117,6 +121,35 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     userFetchRequestRef.current = null;
     hasFetchedUserRef.current = false;
   }, []);
+
+  const clearAuthStorage = useCallback(async () => {
+    try {
+      const keys = await AsyncStorage.getAllKeys();
+      const keysToRemove = keys.filter(
+        (key) =>
+          key.startsWith(USER_HASH_STORAGE_KEY_PREFIX) ||
+          key.startsWith('pryv_password_verified_') ||
+          key === 'walletAddress'
+      );
+      if (keysToRemove.length) {
+        await AsyncStorage.multiRemove(keysToRemove);
+      }
+    } catch (err) {
+      console.warn('⚠️ [AUTH] Failed to clear auth storage:', err);
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    console.log('🔒 [AUTH] Logging out');
+    authConfigMissingRef.current = false;
+    try {
+      await disconnect();
+    } catch (err) {
+      console.warn('⚠️ [AUTH] Wallet disconnect failed:', err);
+    }
+    await clearAuthStorage();
+    resetAuthState();
+  }, [clearAuthStorage, disconnect, resetAuthState]);
 
   // Clear user data when account changes or disconnects
   useEffect(() => {
@@ -135,7 +168,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   // Hydrate user hash from storage so returning users can skip the signature round-trip
   useEffect(() => {
-    if (!account?.address || userHash || userHashCacheRef.current || userHashRequestRef.current) {
+    if (
+      !account?.address ||
+      userHash ||
+      userHashCacheRef.current ||
+      userHashRequestRef.current ||
+      authConfigMissingRef.current
+    ) {
       return;
     }
 
@@ -149,7 +188,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, [account?.address, userHash]);
 
   const requestUserHash = useCallback(async (): Promise<string | null> => {
-    if (!account) return null;
+    if (!account || authConfigMissingRef.current) return null;
     if (userHashCacheRef.current) {
       if (!userHash) {
         setUserHash(userHashCacheRef.current);
@@ -161,6 +200,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     }
 
     const requestPromise = (async () => {
+      if (!TEE_ENCLAVE_URL) {
+        authConfigMissingRef.current = true;
+        setError('App auth configuration missing. Please update and try again.');
+        console.error('❌ [AUTH] Missing EXPO_PUBLIC_TEE_ENCLAVE_URL - cannot request user hash');
+        return null;
+      }
+
       setIsLoading(true);
       setError(null);
       const retryDelaysMs = [0, 500, 1500];
@@ -325,7 +371,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   // Generate user hash from wallet signature
   useEffect(() => {
-    if (!account || userHash || userHashCacheRef.current || userHashRequestRef.current) return;
+    if (
+      !account ||
+      userHash ||
+      userHashCacheRef.current ||
+      userHashRequestRef.current ||
+      authConfigMissingRef.current
+    )
+      return;
     requestUserHash().catch((err) => {
       console.error('❌ [AUTH] Unhandled user hash error:', err);
     });
@@ -521,6 +574,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     error: error,
     walletAddressDisplayString,
     refreshUser,
+    logout,
   };
 
   // Log authentication state changes

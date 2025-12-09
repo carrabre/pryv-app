@@ -16,14 +16,12 @@ import {
   Pressable,
   Linking,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
-import { useDisconnect } from 'thirdweb/react';
 import { useTheme, ThemeMode } from '@/providers/ThemeProvider';
 import { Button } from '@/components/ui/Button';
 import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon, RefreshIcon, CopyIcon } from '@/components/icons';
@@ -37,7 +35,14 @@ type SectionKey = 'subscription' | 'preferences' | 'rewards' | 'account';
 
 export default function ManageScreen() {
   const router = useRouter();
-  const { account, wallet, user, userHash, walletAddressDisplayString, refreshUser } = useAccount();
+  const {
+    account,
+    user,
+    userHash,
+    walletAddressDisplayString,
+    refreshUser,
+    logout,
+  } = useAccount();
   const explorerBaseUrl = 'https://explorer.appchain.xyz';
   const pryvSiteUrl = 'https://pryv.ai';
   const pryvDisplayHost = pryvSiteUrl.replace(/^https?:\/\//, '');
@@ -45,14 +50,12 @@ export default function ManageScreen() {
   const privacyPolicyUrl = 'https://www.pryv.ai/privacy-policy';
   const termsOfUseUrl = 'https://www.pryv.ai/terms-of-use';
   const explorerUrl = account?.address ? `${explorerBaseUrl}/address/${account.address}` : explorerBaseUrl;
-  const { disconnect } = useDisconnect();
   // Use global subscription context - data is already prefetched at app level
   const {
     status: subscriptionStatus,
     refresh,
     checking,
     manageSubscription,
-    provider,
     restorePurchases,
   } = useSubscriptionContext();
   const { themeMode, setThemeMode } = useTheme();
@@ -251,23 +254,19 @@ export default function ManageScreen() {
     []
   );
 
-  const performLocalLogout = useCallback(async () => {
+  const performLogout = useCallback(async () => {
     try {
-      await AsyncStorage.clear();
-    } catch (storageError) {
-      console.warn('⚠️ [MANAGE] Failed to clear AsyncStorage before logout:', storageError);
+      await logout();
+      router.replace('/login');
+    } catch (error) {
+      console.error('❌ [MANAGE] Error during logout:', error);
+      Alert.alert('Logout failed', 'Please try again.');
     }
-
-    if (wallet) {
-      await disconnect(wallet);
-    }
-
-    router.replace('/login');
-  }, [wallet, disconnect, router]);
+  }, [logout, router]);
 
   const handleAccountDeleted = useCallback(async () => {
-    await performLocalLogout();
-  }, [performLocalLogout]);
+    await performLogout();
+  }, [performLogout]);
 
   const handleSignOut = async () => {
     Alert.alert(
@@ -279,7 +278,7 @@ export default function ManageScreen() {
           text: 'Sign Out',
           style: 'destructive',
           onPress: async () => {
-            await performLocalLogout();
+            await performLogout();
           },
         },
       ]
