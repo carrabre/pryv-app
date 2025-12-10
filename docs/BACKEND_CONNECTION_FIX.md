@@ -22,7 +22,7 @@ curl -X POST http://127.0.0.1:5003/prompt \
   -H "Content-Type: application/json" \
   -d '{
     "message": {"content": "test", "role": "user"},
-    "modelId": "gpt-5",
+    "modelId": "gpt-5.1",
     "userId": "test"
   }'
 ```
@@ -115,7 +115,7 @@ nc -zv 127.0.0.1 5003
 # Test what backend actually returns
 curl -v -X POST http://127.0.0.1:5003/prompt \
   -H "Content-Type: application/json" \
-  -d '{"message":{"content":"hi","role":"user"},"modelId":"gpt-5"}'
+  -d '{"message":{"content":"hi","role":"user"},"modelId":"gpt-5.1"}'
 ```
 
 Look for:

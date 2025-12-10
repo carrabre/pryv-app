@@ -203,14 +203,14 @@ Here's what a successful chat looks like in the logs:
 
 ```bash
 ✅ [CHAT SCREEN] Authenticated, user: 0x1234...
-📤 [CHAT SCREEN] Submitting message: { prompt: "What is AI?", model: "gpt-5", ... }
-🚀 [CHAT] Starting chat request: { prompt: "What is AI?", modelId: "gpt-5", ... }
+📤 [CHAT SCREEN] Submitting message: { prompt: "What is AI?", model: "gpt-5.1", ... }
+🚀 [CHAT] Starting chat request: { prompt: "What is AI?", modelId: "gpt-5.1", ... }
 📝 [CHAT] User message created: msg_abc123
 🌐 [CHAT] Sending request to: https://backend.com/prompt
 📦 [CHAT] Payload: {
   "context": "",
   "message": { ... },
-  "modelId": "gpt-5",
+  "modelId": "gpt-5.1",
   ...
 }
 🔄 [CHAT] Starting stream, ID: stream_xyz789

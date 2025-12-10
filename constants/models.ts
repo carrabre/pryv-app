@@ -4,13 +4,11 @@
  */
 
 export type ModelId =
-  | 'gpt-5'
   | 'gpt-5.1'
   | 'gemini-2.5-pro'
   | 'gemini-3-pro-preview'
   | 'claude-sonnet-4-5'
   | 'claude-opus-4-5'
-  | 'gpt-5-pro'
   | 'grok-4'
   | 'grok-4-fast-reasoning'
   | 'grok-4-1-fast-reasoning';
@@ -27,15 +25,6 @@ export interface Model {
 }
 
 export const Models: Record<ModelId, Model> = {
-  'gpt-5': {
-    id: 'gpt-5',
-    name: 'GPT 5',
-    provider: 'openai',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Most capable GPT model',
-  },
   'gpt-5.1': {
     id: 'gpt-5.1',
     name: 'GPT 5.1',
@@ -80,15 +69,6 @@ export const Models: Record<ModelId, Model> = {
     supportsPdf: true,
     supportsWebSearch: false,
     description: 'Anthropic\'s frontier model',
-  },
-  'gpt-5-pro': {
-    id: 'gpt-5-pro',
-    name: 'GPT 5 Pro',
-    provider: 'openai',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Premium GPT model',
   },
   'grok-4': {
     id: 'grok-4',

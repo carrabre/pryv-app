@@ -93,7 +93,7 @@ const response = await fetch(buildTeeEnclaveUrl('/prompt'), {
     userId: userHash,  // User hash in body
     chatId: chatId,
     message: message,
-    modelId: 'gpt-5',
+    modelId: 'gpt-5.1',
     // ... other options
   })
 });
