@@ -5,6 +5,7 @@
 
 export type ModelId =
   | 'gpt-5.1'
+  | 'gpt-5.2'
   | 'gemini-2.5-pro'
   | 'gemini-3-pro-preview'
   | 'claude-sonnet-4-5'
@@ -32,7 +33,16 @@ export const Models: Record<ModelId, Model> = {
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    description: 'Latest GPT model with improved reasoning',
+    description: 'Previous GPT generation with strong reasoning',
+  },
+  'gpt-5.2': {
+    id: 'gpt-5.2',
+    name: 'GPT 5.2',
+    provider: 'openai',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    description: 'Newest GPT model with enhanced reasoning and tools',
   },
   'gemini-2.5-pro': {
     id: 'gemini-2.5-pro',
