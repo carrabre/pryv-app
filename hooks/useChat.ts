@@ -203,7 +203,7 @@ export function useChat({
   const askAi = useCallback(
     async (prompt: string, options: AskAiOptions = {}) => {
       const {
-        modelId = 'gpt-5.1',
+        modelId = 'gpt-5.2',
         attachments = [],
         webSearch = false,
         piiSettings,

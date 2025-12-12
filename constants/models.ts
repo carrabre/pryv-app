@@ -112,12 +112,12 @@ export const Models: Record<ModelId, Model> = {
 export const chatModels: Model[] = Object.values(Models);
 
 export function getModel(id: ModelId): Model {
-  return Models[id] || Models['gpt-5.1'];
+  return Models[id] || Models['gpt-5.2'];
 }
 
-export const DEFAULT_VISION_MODEL: ModelId = 'gpt-5.1';
+export const DEFAULT_VISION_MODEL: ModelId = 'gpt-5.2';
 export const DEFAULT_PDF_MODEL: ModelId = 'claude-sonnet-4-5';
-export const DEFAULT_WEB_SEARCH_MODEL: ModelId = 'gpt-5.1';
+export const DEFAULT_WEB_SEARCH_MODEL: ModelId = 'gpt-5.2';
 
 /**
  * Check if a model supports vision (image input)
