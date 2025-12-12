@@ -184,6 +184,31 @@ export const CopyIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   </Svg>
 );
 
+export const EditIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
+  <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
+    <Path
+      d="M10.873 2.46004C11.2156 2.11745 11.7715 2.11745 12.1141 2.46004L13.5399 3.88586C13.8825 4.22845 13.8825 4.78436 13.5399 5.12695L6.7796 11.8873C6.64403 12.0228 6.46673 12.1078 6.27714 12.1274L3.75 12.3924L4.01502 9.86527C4.03457 9.67568 4.11954 9.49838 4.25512 9.3628L10.873 2.46004Z"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M9.5 3.75L12.25 6.5"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M3 14H13"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
+  </Svg>
+);
+
 export const PlusIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
     <Path

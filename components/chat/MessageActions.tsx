@@ -7,14 +7,15 @@ import React, { useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { CopyIcon, ThumbUpIcon, ThumbDownIcon } from '@/components/icons';
+import { CopyIcon, ThumbUpIcon, ThumbDownIcon, EditIcon } from '@/components/icons';
 import type { ChatMessage } from '@/hooks/useChat';
 
 export interface MessageActionsProps {
   message: ChatMessage;
+  onEdit?: (message: ChatMessage) => void;
 }
 
-export function MessageActions({ message }: MessageActionsProps) {
+export function MessageActions({ message, onEdit }: MessageActionsProps) {
   const [copied, setCopied] = useState(false);
   const [vote, setVote] = useState<'up' | 'down' | null>(null);
 
@@ -38,10 +39,19 @@ export function MessageActions({ message }: MessageActionsProps) {
     }
   };
 
-  // For user messages, only show copy button
+  // For user messages, show edit + copy
   if (isUser) {
     return (
       <View style={[styles.container, styles.userActionsContainer]}>
+        {onEdit && (
+          <TouchableOpacity
+            onPress={() => onEdit(message)}
+            style={styles.button}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <EditIcon size={16} color={brandBlue} />
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           onPress={handleCopy}
           style={styles.button}
