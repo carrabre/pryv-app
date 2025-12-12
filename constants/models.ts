@@ -6,12 +6,9 @@
 export type ModelId =
   | 'gpt-5.1'
   | 'gpt-5.2'
-  | 'gemini-2.5-pro'
   | 'gemini-3-pro-preview'
   | 'claude-sonnet-4-5'
   | 'claude-opus-4-5'
-  | 'grok-4'
-  | 'grok-4-fast-reasoning'
   | 'grok-4-1-fast-reasoning';
 
 export interface Model {
@@ -44,15 +41,6 @@ export const Models: Record<ModelId, Model> = {
     supportsWebSearch: true,
     description: 'Newest GPT model with enhanced reasoning and tools',
   },
-  'gemini-2.5-pro': {
-    id: 'gemini-2.5-pro',
-    name: 'Gemini 2.5 Pro',
-    provider: 'google',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Google\'s most advanced model',
-  },
   'gemini-3-pro-preview': {
     id: 'gemini-3-pro-preview',
     name: 'Gemini 3 Pro Preview',
@@ -79,24 +67,6 @@ export const Models: Record<ModelId, Model> = {
     supportsPdf: true,
     supportsWebSearch: false,
     description: 'Anthropic\'s frontier model',
-  },
-  'grok-4': {
-    id: 'grok-4',
-    name: 'Grok 4',
-    provider: 'xai',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'xAI\'s Grok model',
-  },
-  'grok-4-fast-reasoning': {
-    id: 'grok-4-fast-reasoning',
-    name: 'Grok 4 Fast Reasoning',
-    provider: 'xai',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Fast reasoning variant of Grok 4',
   },
   'grok-4-1-fast-reasoning': {
     id: 'grok-4-1-fast-reasoning',

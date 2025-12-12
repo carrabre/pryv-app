@@ -4,12 +4,15 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, Image, Linking, Alert } from 'react-native';
+import { View, Text, StyleSheet, Image, Linking, Alert, Platform, TouchableOpacity } from 'react-native';
 import Markdown, { MarkdownIt } from 'react-native-markdown-display';
+import * as Clipboard from 'expo-clipboard';
+import Toast from 'react-native-toast-message';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import type { ChatMessage, StreamData, PiiSegment } from '@/hooks/useChat';
 import { PiiHighlight } from '@/components/chat/PiiHighlight';
 import { PiiRedactionSummary } from '@/components/chat/PiiRedactionSummary';
+import { CopyIcon } from '@/components/icons';
 
 export interface MessageProps {
   message?: ChatMessage;
@@ -110,6 +113,22 @@ interface ParsedMarker {
   value: string;
 }
 
+const ruleStyles = StyleSheet.create({
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: '100%',
+  },
+  copyIconButton: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
+
 const PII_START_TAG = '[[PII|';
 const PII_END_TAG = '[[/PII]]';
 
@@ -205,7 +224,13 @@ const parseMarkedContent = (content: string | undefined): (string | ParsedMarker
   return parts;
 };
 
-const createMarkdownRules = () => ({
+const createMarkdownRules = ({
+  copyIconColor,
+  copyButtonBg,
+}: {
+  copyIconColor: string;
+  copyButtonBg: string;
+}) => ({
   text: (node: any, _children: React.ReactNode, _parent: any, styles: any, inheritedStyles = {}) => {
     const fragments = parseMarkedContent(node.content);
     return (
@@ -225,9 +250,74 @@ const createMarkdownRules = () => ({
       </Text>
     );
   },
-});
+  link: (node: any, children: React.ReactNode[], _parent: any, styles: any) => {
+    const href: string =
+      node?.attributes?.href ??
+      node?.attributes?.src ??
+      node?.attributes?.url ??
+      '';
 
-const markdownRules = createMarkdownRules();
+    // Best-effort fallback: sometimes the child text is the URL itself.
+    const fallbackText =
+      typeof children?.[0] === 'string' ? (children[0] as string) : '';
+    const url = String(href || fallbackText || '').trim();
+
+    const openUrl = async () => {
+      if (!url) return;
+      try {
+        const supported = await Linking.canOpenURL(url);
+        if (!supported) {
+          Alert.alert('Cannot open link', `Unable to open: ${url}`);
+          return;
+        }
+        await Linking.openURL(url);
+      } catch (error) {
+        console.error('❌ [MESSAGE] Error opening URL:', error);
+        Alert.alert('Error', 'Failed to open link');
+      }
+    };
+
+    const copyUrl = async () => {
+      if (!url) return;
+      try {
+        await Clipboard.setStringAsync(url);
+        const preview = url.length > 60 ? `${url.slice(0, 57)}…` : url;
+        Toast.show({
+          type: 'success',
+          text1: 'Link copied',
+          text2: preview,
+          position: 'bottom',
+          visibilityTime: 2000,
+        });
+      } catch (error) {
+        console.error('❌ [MESSAGE] Failed to copy link:', error);
+        Alert.alert('Copy failed', 'Unable to copy link to clipboard right now.');
+      }
+    };
+
+    return (
+      <View key={node.key} style={ruleStyles.linkRow}>
+        <Text
+          style={styles.link}
+          onPress={openUrl}
+          onLongPress={Platform.OS !== 'web' ? copyUrl : undefined}
+        >
+          {children}
+        </Text>
+        <TouchableOpacity
+          onPress={copyUrl}
+          style={[ruleStyles.copyIconButton, { backgroundColor: copyButtonBg }]}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel="Copy link"
+          accessibilityHint="Copies this link to your clipboard"
+        >
+          <CopyIcon size={14} color={copyIconColor} />
+        </TouchableOpacity>
+      </View>
+    );
+  },
+});
 
 export function Message({ message, dataStream, isLoading = false }: MessageProps) {
   const messageRole = message?.role ?? 'assistant';
@@ -248,10 +338,24 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
     { light: '#27272A', dark: '#D4D4D8' },
     'border'
   );
+  const linkCopyBg = useThemeColor(
+    { light: 'rgba(59,130,246,0.12)', dark: 'rgba(96,165,250,0.25)' },
+    'hover'
+  );
 
   const isUser = messageRole === 'user';
   const displayContent = dataStream ? streamContent : messageContent;
   const activePiiSegments = dataStream?.piiSegments ?? message?.metadata?.piiSegments;
+  const activePiiCounts = dataStream?.piiRedactionCounts ?? message?.metadata?.piiRedactionCounts;
+  const copyIconColor = isUser ? primaryForeground : brandBlue;
+  const markdownRules = React.useMemo(
+    () =>
+      createMarkdownRules({
+        copyIconColor,
+        copyButtonBg: linkCopyBg,
+      }),
+    [copyIconColor, linkCopyBg]
+  );
   const contentWithMarkers = React.useMemo(
     () => insertPiiMarkersIntoContent(displayContent, activePiiSegments),
     [displayContent, activePiiSegments]
@@ -314,10 +418,6 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
         markdownit={markdownItInstance}
         style={isUserMessage ? userMarkdownStyles : assistantMarkdownStyles}
         rules={markdownRules}
-        onLinkPress={(url) => {
-          handleLinkPress(url);
-          return false;
-        }}
       >
         {content || ''}
       </Markdown>
@@ -367,8 +467,13 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
 
           {/* Text content */}
           {renderMarkdownContent(contentWithMarkers, isUser)}
-          {!isUser && activePiiSegments && activePiiSegments.length > 0 && (
-            <PiiRedactionSummary segments={activePiiSegments} />
+          {!isUser &&
+            ((activePiiSegments && activePiiSegments.length > 0) ||
+              (activePiiCounts && activePiiCounts.length > 0)) && (
+              <PiiRedactionSummary segments={activePiiSegments} counts={activePiiCounts} />
+            )}
+          {isUser && activePiiCounts && activePiiCounts.length > 0 && (
+            <PiiRedactionSummary counts={activePiiCounts} variant="user" />
           )}
         </View>
       </View>

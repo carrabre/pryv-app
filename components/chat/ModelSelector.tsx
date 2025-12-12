@@ -25,6 +25,10 @@ export function ModelSelector({
     value: model.id,
     description: model.description,
     disabled: disabledModels?.includes(model.id),
+    disabledReason:
+      disabledModels?.includes(model.id) && !model.supportsWebSearch
+        ? "Disabled because it doesn’t currently support search."
+        : undefined,
   }));
 
   return (

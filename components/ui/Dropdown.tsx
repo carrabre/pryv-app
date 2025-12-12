@@ -5,7 +5,9 @@
 
 import React, { useState } from 'react';
 import {
+  Alert,
   Modal,
+  Platform,
   TouchableOpacity,
   View,
   Text,
@@ -14,13 +16,14 @@ import {
   TouchableWithoutFeedback,
 } from 'react-native';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { ChevronDownIcon, CheckIcon } from '../icons';
+import { ChevronDownIcon, CheckIcon, InfoIcon } from '../icons';
 
 export interface DropdownItem {
   label: string;
   value: string;
   description?: string;
   disabled?: boolean;
+  disabledReason?: string;
 }
 
 export interface DropdownProps {
@@ -39,6 +42,7 @@ export function Dropdown({
   disabled = false,
 }: DropdownProps) {
   const [visible, setVisible] = useState(false);
+  const [hoveredValue, setHoveredValue] = useState<string | null>(null);
 
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -56,6 +60,8 @@ export function Dropdown({
     onSelect(value);
     setVisible(false);
   };
+
+  const isWeb = Platform.OS === 'web';
 
   return (
     <>
@@ -99,11 +105,17 @@ export function Dropdown({
                   {items.map((item) => {
                     const isSelected = item.value === selectedValue;
                     const isItemDisabled = item.disabled;
+                    const showDisabledReasonIcon =
+                      !!isItemDisabled && !!item.disabledReason;
+                    const isTooltipVisible =
+                      isWeb && hoveredValue === item.value && showDisabledReasonIcon;
                     return (
                       <TouchableOpacity
                         key={item.value}
-                        onPress={() => !isItemDisabled && handleSelect(item.value)}
-                        disabled={isItemDisabled}
+                        onPress={() =>
+                          !isItemDisabled ? handleSelect(item.value) : undefined
+                        }
+                        accessibilityState={{ disabled: !!isItemDisabled, selected: isSelected }}
                         style={[
                           styles.item,
                           isSelected && {
@@ -139,9 +151,48 @@ export function Dropdown({
                             </Text>
                           )}
                         </View>
-                        {isSelected && (
-                          <CheckIcon size={16} color={brandBlue} />
-                        )}
+                        <View style={styles.rightSide}>
+                          {showDisabledReasonIcon && (
+                            <View style={styles.infoWrap}>
+                              <TouchableOpacity
+                                accessibilityRole="button"
+                                accessibilityLabel="Why is this model disabled?"
+                                onPress={() => {
+                                  if (!item.disabledReason) return;
+                                  if (!isWeb) {
+                                    Alert.alert('Model unavailable', item.disabledReason);
+                                  }
+                                }}
+                                onHoverIn={() => {
+                                  if (isWeb) setHoveredValue(item.value);
+                                }}
+                                onHoverOut={() => {
+                                  if (isWeb) setHoveredValue(null);
+                                }}
+                                activeOpacity={0.7}
+                                style={styles.infoButton}
+                              >
+                                <InfoIcon size={16} color={mutedForeground} />
+                              </TouchableOpacity>
+                              {isTooltipVisible && (
+                                <View
+                                  style={[
+                                    styles.tooltip,
+                                    {
+                                      backgroundColor: popoverForeground,
+                                      borderColor: border,
+                                    },
+                                  ]}
+                                >
+                                  <Text style={[styles.tooltipText, { color: popover }]}>
+                                    {item.disabledReason}
+                                  </Text>
+                                </View>
+                              )}
+                            </View>
+                          )}
+                          {isSelected && <CheckIcon size={16} color={brandBlue} />}
+                        </View>
                       </TouchableOpacity>
                     );
                   })}
@@ -213,5 +264,39 @@ const styles = StyleSheet.create({
   itemDescription: {
     fontSize: 12,
     marginTop: 4,
+  },
+  rightSide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  infoWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  infoButton: {
+    padding: 4,
+    borderRadius: 999,
+  },
+  tooltip: {
+    position: 'absolute',
+    right: 22,
+    top: -8,
+    maxWidth: 220,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 6,
+    zIndex: 10,
+  },
+  tooltipText: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });

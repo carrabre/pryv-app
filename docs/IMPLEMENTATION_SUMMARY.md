@@ -137,11 +137,10 @@ Complete SVG icon library:
 ### ✅ Model Configuration (`constants/models.ts`)
 Available models:
 - GPT-5 (OpenAI)
-- Gemini 2.5 Pro (Google)
 - Gemini 3 Pro Preview (Google)
 - Claude Sonnet 4.5 (Anthropic)
 - GPT-5 Pro (OpenAI)
-- Grok 4 (xAI)
+- Grok 4.1 Fast Reasoning (xAI)
 
 ### ✅ Polish & UX
 - **Haptic feedback** on all interactions

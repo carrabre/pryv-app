@@ -372,6 +372,22 @@ export const XIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   </Svg>
 );
 
+export const InfoIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
+  <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
+    <Circle cx="8" cy="8" r="6.5" stroke={color} strokeWidth="1.25" />
+    <Circle cx="8" cy="5" r="0.9" fill={color} />
+    <Line
+      x1="8"
+      y1="7"
+      x2="8"
+      y2="11"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
+  </Svg>
+);
+
 export const SearchIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
     <Circle cx="7" cy="7" r="4" stroke={color} strokeWidth="1.5" />
