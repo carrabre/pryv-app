@@ -59,6 +59,8 @@ export default function ChatScreen() {
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const [streamingChatId, setStreamingChatId] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingMessagePreview, setEditingMessagePreview] = useState<string | null>(null);
 
   const modelsWithoutWebSearch = useMemo(
     () => chatModels.filter((model) => !model.supportsWebSearch).map((model) => model.id),
@@ -109,7 +111,19 @@ export default function ChatScreen() {
     [cacheChatPiiParameters, cacheMessagePiiSegments, upsertLocalChat]
   );
 
-  const { messages, status, dataStream, chatId, askAi, stop, loadChat, startNewChat, limitInfo, clearLimitInfo } = useChat({
+  const {
+    messages,
+    status,
+    dataStream,
+    chatId,
+    askAi,
+    stop,
+    loadChat,
+    startNewChat,
+    limitInfo,
+    clearLimitInfo,
+    setMessages,
+  } = useChat({
     userId: userHash || undefined,
     onFinish: handleAssistantFinish,
   });
@@ -253,6 +267,7 @@ export default function ChatScreen() {
       return;
     }
 
+    const wasEditingMessageId = editingMessageId;
     const prompt = input;
     const optimisticTitle = buildChatTitle(prompt);
     lastPromptTitleRef.current = optimisticTitle;
@@ -266,6 +281,11 @@ export default function ChatScreen() {
         isPlaceholder: true,
       });
       setStreamingChatId(chatId);
+    }
+    // Hide edit banner as soon as we submit a new request
+    if (editingMessageId) {
+      setEditingMessageId(null);
+      setEditingMessagePreview(null);
     }
     setInput('');
 
@@ -308,6 +328,11 @@ export default function ChatScreen() {
         piiSettings,
       });
       console.log('✅ [CHAT SCREEN] Message submitted successfully');
+      if (wasEditingMessageId) {
+        console.log('✏️ [CHAT SCREEN] Edited message re-sent, exiting edit mode');
+        setEditingMessageId(null);
+        setEditingMessagePreview(null);
+      }
       setPromptStatus({
         type: 'success',
         message: `Chat ${chatId} stored (status: ready)`,
@@ -341,6 +366,47 @@ export default function ChatScreen() {
     }
     setSelectedModel(modelId);
   };
+
+  const handleStartEditMessage = useCallback(
+    (message: ChatHookMessage) => {
+      if (message.role !== 'user') {
+        return;
+      }
+
+      if (status === 'streaming' || status === 'submitted') {
+        stop();
+        setStreamingChatId(null);
+      }
+
+      console.log('✏️ [CHAT SCREEN] Editing message', message.id);
+      setEditingMessageId(message.id);
+      setEditingMessagePreview(message.content);
+      setInput(message.content);
+      setPromptStatus({
+        type: 'info',
+        message: 'Editing previous message — send to regenerate response',
+      });
+
+      setMessages((prev) => {
+        const targetIndex = prev.findIndex((m) => m.id === message.id);
+        if (targetIndex === -1) {
+          return prev;
+        }
+        return prev.slice(0, targetIndex);
+      });
+
+      shouldAutoScrollRef.current = true;
+      setShowScrollToBottom(false);
+    },
+    [setMessages, status, stop, setStreamingChatId, setPromptStatus, setShowScrollToBottom]
+  );
+
+  const handleCancelEdit = useCallback(() => {
+    console.log('↩️ [CHAT SCREEN] Cancelled edit mode');
+    setEditingMessageId(null);
+    setEditingMessagePreview(null);
+    setPromptStatus(null);
+  }, []);
 
   const mapApiMessagesToChatMessages = useCallback(
     (
@@ -620,7 +686,7 @@ export default function ChatScreen() {
             {messages.map((message) => (
               <View key={message.id}>
                 <Message message={message} />
-                <MessageActions message={message} />
+                <MessageActions message={message} onEdit={handleStartEditMessage} />
               </View>
             ))}
 
@@ -648,6 +714,29 @@ export default function ChatScreen() {
 
           {/* Input */}
           <View style={styles.inputWrapper}>
+            {editingMessageId && (
+              <View
+                style={[
+                  styles.editingBanner,
+                  { backgroundColor: card, borderColor: border },
+                ]}
+              >
+                <View style={styles.editingTextContainer}>
+                  <Text style={[styles.editingLabel, { color: text }]}>Editing previous message</Text>
+                  {editingMessagePreview ? (
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.editingPreview, { color: subtleText }]}
+                    >
+                      {editingMessagePreview}
+                    </Text>
+                  ) : null}
+                </View>
+                <TouchableOpacity onPress={handleCancelEdit} style={styles.editingCancelButton}>
+                  <Text style={[styles.editingCancelText, { color: destructive }]}>Cancel</Text>
+                </TouchableOpacity>
+              </View>
+            )}
             <MultimodalInput
               value={input}
               onChangeText={setInput}
@@ -788,6 +877,35 @@ const styles = StyleSheet.create({
   inputWrapper: {
     padding: 16,
     paddingBottom: Platform.OS === 'ios' ? 8 : 16,
+  },
+  editingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+    gap: 12,
+  },
+  editingTextContainer: {
+    flex: 1,
+    gap: 2,
+  },
+  editingLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  editingPreview: {
+    fontSize: 12,
+  },
+  editingCancelButton: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  editingCancelText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   modalOverlay: {
     flex: 1,
