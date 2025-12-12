@@ -52,7 +52,7 @@ export default function ChatScreen() {
   const chatIdRef = useRef<string | null>(null);
   const lastPromptTitleRef = useRef('New chat');
   const [input, setInput] = useState('');
-  const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-5.1');
+  const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-5.2');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showLimitModal, setShowLimitModal] = useState(false);
   const [showPiiModal, setShowPiiModal] = useState(false);
