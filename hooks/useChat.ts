@@ -22,11 +22,18 @@ import type { PiiSettings } from '@/constants/pii';
 import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
 import {
   hydrateContentWithPii,
+  summarizePiiPlaceholders,
   type PiiSegment,
   type DetectedPiiEntity,
 } from '@/utils/piiSegments';
 
 export type { PiiSegment, DetectedPiiEntity } from '@/utils/piiSegments';
+
+export interface PiiRedactionCount {
+  entityType: DetectedPiiEntity;
+  label: string;
+  count: number;
+}
 
 const extractPdfBase64 = (dataUrl: string) => {
   const [, base64] = dataUrl.split(',');
@@ -94,6 +101,46 @@ const appendChunkWithSpacing = (current: string, nextChunk: string): string => {
 };
 
 /**
+ * Markdown renderers typically won't linkify URLs inside fenced code blocks.
+ * This unwraps code fences ONLY when the fence contains a link (or link markdown) and nothing else.
+ * Real code blocks are preserved.
+ */
+const unwrapLinkOnlyCodeFences = (content: string): string => {
+  if (!content || !content.includes('```')) {
+    return content;
+  }
+
+  const isBareUrl = (value: string) =>
+    /^(https?:\/\/\S+|www\.\S+)$/i.test(value.trim());
+  const isMarkdownLink = (value: string) =>
+    /^\[[^\]]+\]\(((https?:\/\/|www\.)[^)\s]+)\)$/i.test(value.trim());
+
+  return content.replace(/```[a-zA-Z0-9_-]*\n([\s\S]*?)\n```/g, (_match, inner: string) => {
+    const trimmed = String(inner ?? '').trim();
+    if (!trimmed) {
+      return _match;
+    }
+
+    // Allow a single line, or multiple lines that are each link-like (common with wrapped markdown output).
+    const lines = trimmed
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    if (lines.length === 0) {
+      return _match;
+    }
+
+    const allLinky = lines.every((line) => isBareUrl(line) || isMarkdownLink(line));
+    if (!allLinky) {
+      return _match;
+    }
+
+    return `${lines.join('\n')}\n`;
+  });
+};
+
+/**
  * Build condensed context from previous messages
  * Takes the last 5 messages and formats them as a readable string
  */
@@ -118,6 +165,11 @@ export interface ChatMessageMetadata {
   assistantMessageId?: string;
   piiParameters?: Record<string, string>;
   piiSegments?: PiiSegment[];
+  /**
+   * Summary of what PII types were redacted (type + count).
+   * This is safe to display because it does not include raw PII values.
+   */
+  piiRedactionCounts?: PiiRedactionCount[];
   geminiMetadata?: Record<string, any>;
   xaiMetadata?: Record<string, any>;
   stoppedEarly?: boolean;
@@ -138,6 +190,7 @@ export interface StreamData {
   messageId: string;
   content: string;
   piiSegments?: PiiSegment[];
+  piiRedactionCounts?: PiiRedactionCount[];
 }
 
 export interface UsageLimitInfo {
@@ -366,6 +419,7 @@ export function useChat({
       };
 
       const piiCache: Record<string, Record<string, string>> = {};
+      const piiCountsByMessageId: Record<string, PiiRedactionCount[]> = {};
       const registerPiiParameters = (assistantId: string, params: Record<string, string>) => {
         piiCache[assistantId] = {
           ...(piiCache[assistantId] || {}),
@@ -376,6 +430,11 @@ export function useChat({
       const getPiiParametersForAssistant = (assistantId?: string) => {
         if (!assistantId) return undefined;
         return piiCache[assistantId];
+      };
+
+      const getPiiCountsForMessage = (messageId?: string) => {
+        if (!messageId) return undefined;
+        return piiCountsByMessageId[messageId];
       };
 
       let streamContent = '';
@@ -400,9 +459,12 @@ export function useChat({
         }
 
         const resolvedAssistantId = resolveAssistantId(assistant?.id);
-        const rawContent = assistant?.content ?? streamContent;
+        const rawContent = unwrapLinkOnlyCodeFences(assistant?.content ?? streamContent);
         const replacements = getPiiParametersForAssistant(resolvedAssistantId);
         const { text: finalContent, segments } = hydrateContentWithPii(rawContent, replacements);
+        const piiRedactionCounts =
+          getPiiCountsForMessage(resolvedAssistantId) ??
+          (replacements ? summarizePiiPlaceholders(Object.keys(replacements)) : undefined);
 
         const finalMessage: ChatMessage = {
           id: resolvedAssistantId,
@@ -413,6 +475,7 @@ export function useChat({
             assistantMessageId: resolvedAssistantId,
             piiParameters: getPiiParametersForAssistant(resolvedAssistantId),
             piiSegments: segments.length > 0 ? segments : undefined,
+            piiRedactionCounts: piiRedactionCounts && piiRedactionCounts.length > 0 ? piiRedactionCounts : undefined,
             geminiMetadata: geminiMetadata || undefined,
             xaiMetadata: xaiMetadata || undefined,
             stoppedEarly: options?.forcedStop,
@@ -453,6 +516,26 @@ export function useChat({
           if (obj.piiParameters) {
             const targetId = obj.assistantMessageId || assistantMessageId || fallbackStreamId;
             registerPiiParameters(targetId, obj.piiParameters);
+
+            const nextCounts = summarizePiiPlaceholders(Object.keys(obj.piiParameters));
+            piiCountsByMessageId[targetId] = nextCounts;
+
+            // Also attach to the user's prompt message so they can see what PII triggered.
+            if (nextCounts.length > 0) {
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === userMessage.id
+                    ? {
+                        ...msg,
+                        metadata: {
+                          ...(msg.metadata || {}),
+                          piiRedactionCounts: nextCounts,
+                        },
+                      }
+                    : msg
+                )
+              );
+            }
           }
 
           if (obj.geminiMetadata) {
@@ -469,13 +552,17 @@ export function useChat({
             const liveAssistantId = resolveAssistantId();
             const replacements = getPiiParametersForAssistant(liveAssistantId);
             const { text: displayContent, segments } = hydrateContentWithPii(
-              streamContent,
+              unwrapLinkOnlyCodeFences(streamContent),
               replacements
             );
+            const countsForStream =
+              getPiiCountsForMessage(liveAssistantId) ??
+              (replacements ? summarizePiiPlaceholders(Object.keys(replacements)) : undefined);
             setDataStream({
               messageId: liveAssistantId,
               content: displayContent,
               piiSegments: segments.length > 0 ? segments : undefined,
+              piiRedactionCounts: countsForStream && countsForStream.length > 0 ? countsForStream : undefined,
             });
             continue;
           }

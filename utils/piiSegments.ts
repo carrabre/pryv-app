@@ -37,11 +37,56 @@ const formatEntityLabel = (entityType: DetectedPiiEntity): string => {
 };
 
 const extractEntityTypeFromPlaceholder = (placeholder: string): DetectedPiiEntity => {
-  const match = placeholder.match(/<([A-Z_]+)_\d+>/);
+  if (!placeholder) {
+    return 'UNKNOWN';
+  }
+
+  // Common placeholder shape: <ENTITY_TYPE_1>
+  let match = placeholder.match(/<([A-Z_]+)_\d+>/);
+  if (match) {
+    return (match[1] as PiiEntity) || 'UNKNOWN';
+  }
+
+  // Tolerant fallbacks: allow missing angle brackets or alternate delimiters.
+  match = placeholder.match(/\b([A-Z_]+)_\d+\b/);
   if (!match) {
     return 'UNKNOWN';
   }
   return (match[1] as PiiEntity) || 'UNKNOWN';
+};
+
+export interface PiiRedactionCount {
+  entityType: DetectedPiiEntity;
+  label: string;
+  count: number;
+}
+
+/**
+ * Summarize a list of placeholder keys into redaction counts (type + count).
+ * Safe to display: includes no raw PII values.
+ */
+export const summarizePiiPlaceholders = (placeholders: string[]): PiiRedactionCount[] => {
+  if (!placeholders || placeholders.length === 0) {
+    return [];
+  }
+
+  const counts = placeholders.reduce<Record<string, number>>((acc, placeholder) => {
+    const entityType = extractEntityTypeFromPlaceholder(placeholder);
+    const key = entityType;
+    acc[key] = (acc[key] ?? 0) + 1;
+    return acc;
+  }, {});
+
+  return Object.entries(counts)
+    .map(([entityType, count]) => {
+      const typed = (entityType as DetectedPiiEntity) || 'UNKNOWN';
+      return {
+        entityType: typed,
+        label: formatEntityLabel(typed),
+        count,
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
 };
 
 export const hydrateContentWithPii = (
