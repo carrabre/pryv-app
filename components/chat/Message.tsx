@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, Image, Linking, Alert, Platform, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Image, Linking, Alert, Platform } from 'react-native';
 import Markdown, { MarkdownIt } from 'react-native-markdown-display';
 import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
@@ -12,7 +12,6 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 import type { ChatMessage, StreamData, PiiSegment } from '@/hooks/useChat';
 import { PiiHighlight } from '@/components/chat/PiiHighlight';
 import { PiiRedactionSummary } from '@/components/chat/PiiRedactionSummary';
-import { CopyIcon } from '@/components/icons';
 
 export interface MessageProps {
   message?: ChatMessage;
@@ -51,6 +50,7 @@ const createMarkdownStyles = ({
       color: linkColor,
       fontWeight: '600',
       textDecorationLine: 'underline',
+      flexShrink: 1,
     },
     strong: {
       color: textColor,
@@ -112,22 +112,6 @@ interface ParsedMarker {
   label: string;
   value: string;
 }
-
-const ruleStyles = StyleSheet.create({
-  linkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    maxWidth: '100%',
-  },
-  copyIconButton: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
 
 const PII_START_TAG = '[[PII|';
 const PII_END_TAG = '[[/PII]]';
@@ -224,13 +208,7 @@ const parseMarkedContent = (content: string | undefined): (string | ParsedMarker
   return parts;
 };
 
-const createMarkdownRules = ({
-  copyIconColor,
-  copyButtonBg,
-}: {
-  copyIconColor: string;
-  copyButtonBg: string;
-}) => ({
+const createMarkdownRules = () => ({
   text: (node: any, _children: React.ReactNode, _parent: any, styles: any, inheritedStyles = {}) => {
     const fragments = parseMarkedContent(node.content);
     return (
@@ -296,25 +274,14 @@ const createMarkdownRules = ({
     };
 
     return (
-      <View key={node.key} style={ruleStyles.linkRow}>
-        <Text
-          style={styles.link}
-          onPress={openUrl}
-          onLongPress={Platform.OS !== 'web' ? copyUrl : undefined}
-        >
-          {children}
-        </Text>
-        <TouchableOpacity
-          onPress={copyUrl}
-          style={[ruleStyles.copyIconButton, { backgroundColor: copyButtonBg }]}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          accessibilityRole="button"
-          accessibilityLabel="Copy link"
-          accessibilityHint="Copies this link to your clipboard"
-        >
-          <CopyIcon size={14} color={copyIconColor} />
-        </TouchableOpacity>
-      </View>
+      <Text
+        key={node.key}
+        style={styles.link}
+        onPress={openUrl}
+        onLongPress={Platform.OS !== 'web' ? copyUrl : undefined}
+      >
+        {children}
+      </Text>
     );
   },
 });
@@ -338,24 +305,12 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
     { light: '#27272A', dark: '#D4D4D8' },
     'border'
   );
-  const linkCopyBg = useThemeColor(
-    { light: 'rgba(59,130,246,0.12)', dark: 'rgba(96,165,250,0.25)' },
-    'hover'
-  );
 
   const isUser = messageRole === 'user';
   const displayContent = dataStream ? streamContent : messageContent;
   const activePiiSegments = dataStream?.piiSegments ?? message?.metadata?.piiSegments;
   const activePiiCounts = dataStream?.piiRedactionCounts ?? message?.metadata?.piiRedactionCounts;
-  const copyIconColor = isUser ? primaryForeground : brandBlue;
-  const markdownRules = React.useMemo(
-    () =>
-      createMarkdownRules({
-        copyIconColor,
-        copyButtonBg: linkCopyBg,
-      }),
-    [copyIconColor, linkCopyBg]
-  );
+  const markdownRules = React.useMemo(() => createMarkdownRules(), []);
   const contentWithMarkers = React.useMemo(
     () => insertPiiMarkersIntoContent(displayContent, activePiiSegments),
     [displayContent, activePiiSegments]
@@ -394,23 +349,6 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
 
     return instance;
   }, []);
-
-  const handleLinkPress = async (url: string) => {
-    console.log('🔗 [MESSAGE] Link pressed:', url);
-    try {
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-        console.log('✅ [MESSAGE] Opened URL:', url);
-      } else {
-        console.warn('⚠️ [MESSAGE] Cannot open URL:', url);
-        Alert.alert('Cannot open link', `Unable to open: ${url}`);
-      }
-    } catch (error) {
-      console.error('❌ [MESSAGE] Error opening URL:', error);
-      Alert.alert('Error', 'Failed to open link');
-    }
-  };
 
   const renderMarkdownContent = (content: string, isUserMessage: boolean = false) => {
     return (
