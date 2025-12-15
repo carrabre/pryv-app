@@ -47,6 +47,9 @@ export default function ChatScreen() {
   const router = useRouter();
   const scrollViewRef = useRef<ScrollView>(null);
   const shouldAutoScrollRef = useRef(true);
+  const autoScrollPausedRef = useRef(false);
+  const isDraggingRef = useRef(false);
+  const lastDistanceFromBottomRef = useRef(0);
   const { account, isAuthenticated, userHash } = useAccount();
   const { colorScheme, setThemeMode } = useTheme();
   const chatIdRef = useRef<string | null>(null);
@@ -241,7 +244,12 @@ export default function ChatScreen() {
 
   // Auto-scroll to bottom when messages change, unless the user is reading older content
   useEffect(() => {
-    if (scrollViewRef.current && messages.length > 0 && shouldAutoScrollRef.current) {
+    if (
+      scrollViewRef.current &&
+      messages.length > 0 &&
+      shouldAutoScrollRef.current &&
+      !autoScrollPausedRef.current
+    ) {
       setTimeout(() => {
         scrollViewRef.current?.scrollToEnd({ animated: true });
       }, 80);
@@ -395,6 +403,7 @@ export default function ChatScreen() {
         return prev.slice(0, targetIndex);
       });
 
+      autoScrollPausedRef.current = false;
       shouldAutoScrollRef.current = true;
       setShowScrollToBottom(false);
     },
@@ -501,6 +510,9 @@ export default function ChatScreen() {
   const handleNewChat = () => {
     console.log('✨ [CHAT SCREEN] Creating new chat');
     setPromptStatus(null);
+    autoScrollPausedRef.current = false;
+    shouldAutoScrollRef.current = true;
+    setShowScrollToBottom(false);
     startNewChat();
   };
 
@@ -509,19 +521,70 @@ export default function ChatScreen() {
     setStreamingChatId(null);
   };
 
+  const pauseAutoScrollIfNeeded = useCallback(() => {
+    // Only aggressively pause during streaming; otherwise keep existing behavior.
+    if (status !== 'streaming' && status !== 'submitted') {
+      return;
+    }
+
+    autoScrollPausedRef.current = true;
+    shouldAutoScrollRef.current = false;
+    setShowScrollToBottom(true);
+  }, [status]);
+
+  const handleScrollBeginDrag = useCallback(() => {
+    isDraggingRef.current = true;
+    pauseAutoScrollIfNeeded();
+  }, [pauseAutoScrollIfNeeded]);
+
+  const handleScrollEndDrag = useCallback(() => {
+    isDraggingRef.current = false;
+
+    // If the user ended the gesture at the bottom, resume auto-follow.
+    if (lastDistanceFromBottomRef.current < 24) {
+      autoScrollPausedRef.current = false;
+      shouldAutoScrollRef.current = true;
+      setShowScrollToBottom(false);
+    }
+  }, []);
+
+  const handleMomentumScrollBegin = useCallback(() => {
+    isDraggingRef.current = true;
+  }, []);
+
+  const handleMomentumScrollEnd = useCallback(() => {
+    isDraggingRef.current = false;
+
+    // If momentum finished at the bottom, resume auto-follow.
+    if (lastDistanceFromBottomRef.current < 24) {
+      autoScrollPausedRef.current = false;
+      shouldAutoScrollRef.current = true;
+      setShowScrollToBottom(false);
+    }
+  }, []);
+
   const handleScroll = useCallback((event: any) => {
     const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
     const distanceFromBottom =
       contentSize.height - (layoutMeasurement.height + contentOffset.y);
 
     const nearBottom = distanceFromBottom < 120;
-    shouldAutoScrollRef.current = nearBottom;
-    setShowScrollToBottom(!nearBottom);
+    const atBottom = distanceFromBottom < 24;
+    lastDistanceFromBottomRef.current = distanceFromBottom;
+
+    // Allow auto-follow to resume when the user manually returns to the bottom.
+    if (autoScrollPausedRef.current && atBottom && !isDraggingRef.current) {
+      autoScrollPausedRef.current = false;
+    }
+
+    shouldAutoScrollRef.current = nearBottom && !autoScrollPausedRef.current;
+    setShowScrollToBottom(autoScrollPausedRef.current ? !atBottom : !nearBottom);
   }, []);
 
   const handleScrollToBottom = useCallback(() => {
     if (!scrollViewRef.current) return;
     scrollViewRef.current.scrollToEnd({ animated: true });
+    autoScrollPausedRef.current = false;
     shouldAutoScrollRef.current = true;
     setShowScrollToBottom(false);
   }, []);
@@ -680,6 +743,10 @@ export default function ChatScreen() {
             showsVerticalScrollIndicator={false}
             scrollEventThrottle={16}
             onScroll={handleScroll}
+            onScrollBeginDrag={handleScrollBeginDrag}
+            onScrollEndDrag={handleScrollEndDrag}
+            onMomentumScrollBegin={handleMomentumScrollBegin}
+            onMomentumScrollEnd={handleMomentumScrollEnd}
           >
             {messages.length === 0 && !dataStream && <Greeting />}
             
