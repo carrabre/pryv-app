@@ -34,7 +34,7 @@ import { PiiSettingsModal } from '@/components/chat/PiiSettingsModal';
 import { PryvLogo } from '@/components/PryvLogo';
 import { ThemedButton } from '@/components/ThemedButton';
 import { ChatDrawer } from '@/components/ChatDrawer';
-import { SettingsIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
+import { SettingsIcon, SunIcon, MoonIcon, MenuIcon, PlusIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { supportsWebSearch, chatModels } from '@/constants/models';
 import type { Attachment } from '@/utils/attachments';
@@ -707,6 +707,16 @@ export default function ChatScreen() {
                 <MenuIcon size={22} color={text} />
               </TouchableOpacity>
               <PryvLogo size={28} />
+              <TouchableOpacity
+                onPress={handleNewChat}
+                style={styles.headerIconButton}
+                activeOpacity={0.6}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="New chat"
+              >
+                <PlusIcon size={20} color={text} />
+              </TouchableOpacity>
             </View>
             <View style={styles.headerRight}>
               <ModelSelector
@@ -904,6 +914,10 @@ const styles = StyleSheet.create({
     padding: 6,
     marginRight: 6,
     marginLeft: -4,
+  },
+  headerIconButton: {
+    padding: 8,
+    marginLeft: -6,
   },
   headerRight: {
     flexDirection: 'row',
