@@ -2,7 +2,7 @@
  * Bottom sheet style modal for configuring PII redaction
  */
 
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   View,
@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   ScrollView,
   Pressable,
+  TextInput,
 } from 'react-native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import {
@@ -39,17 +40,46 @@ export function PiiSettingsModal({
   const border = useThemeColor({}, 'border');
   const text = useThemeColor({}, 'text');
   const muted = useThemeColor({}, 'mutedForeground');
+  const inputBackground = useThemeColor({}, 'inputBackground');
   const brandBlue = useThemeColor({}, 'brandBlue');
 
+  const [searchQuery, setSearchQuery] = useState('');
+  const trimmedQuery = searchQuery.trim();
+  const isSearching = trimmedQuery.length > 0;
+
+  useEffect(() => {
+    if (!visible) {
+      setSearchQuery('');
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    if (settings.skipAll) {
+      setSearchQuery('');
+    }
+  }, [settings.skipAll]);
+
+  const matchesQuery = useMemo(() => {
+    if (!isSearching) {
+      return (_entity: PiiEntity) => true;
+    }
+    const needle = trimmedQuery.toLowerCase();
+    return (entity: PiiEntity) => entityLabels[entity].toLowerCase().includes(needle);
+  }, [isSearching, trimmedQuery]);
+
   const renderCategory = (title: string, entities: PiiEntity[]) => {
-    const enabledCount = entities.filter((entity) => settings.entities.includes(entity)).length;
+    const visibleEntities = entities.filter(matchesQuery);
+    if (visibleEntities.length === 0) {
+      return null;
+    }
+    const enabledCount = visibleEntities.filter((entity) => settings.entities.includes(entity)).length;
 
     return (
       <View key={title} style={{ marginBottom: 24 }}>
         <Text style={{ fontSize: 14, fontWeight: '600', color: muted, marginBottom: 12, textTransform: 'uppercase' }}>
-          {title} ({enabledCount}/{entities.length})
+          {title} ({enabledCount}/{visibleEntities.length})
         </Text>
-        {entities.map((entity) => {
+        {visibleEntities.map((entity) => {
           const active = settings.entities.includes(entity);
           return (
             <TouchableOpacity
@@ -85,6 +115,12 @@ export function PiiSettingsModal({
       </View>
     );
   };
+
+  const hasAnyMatches = useMemo(() => {
+    if (!isSearching) return true;
+    const categories = Object.values(entityCategories) as PiiEntity[][];
+    return categories.some((entities) => entities.some(matchesQuery));
+  }, [isSearching, matchesQuery]);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -167,6 +203,36 @@ export function PiiSettingsModal({
 
             {!settings.skipAll && (
               <>
+                <View style={{ marginBottom: 16 }}>
+                  <View
+                    style={{
+                      backgroundColor: inputBackground,
+                      borderColor: border,
+                      borderWidth: 1,
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                    }}
+                  >
+                    <TextInput
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                      placeholder="Search PII entities…"
+                      placeholderTextColor={muted}
+                      style={{ color: text, fontSize: 15 }}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      clearButtonMode="while-editing"
+                      returnKeyType="search"
+                      autoFocus={visible && !settings.skipAll}
+                    />
+                  </View>
+                  {isSearching && !hasAnyMatches && (
+                    <Text style={{ color: muted, fontSize: 13, marginTop: 10 }}>
+                      No entities match “{trimmedQuery}”.
+                    </Text>
+                  )}
+                </View>
                 {renderCategory('Financial', entityCategories.financial)}
                 {renderCategory('Personal IDs', entityCategories.personal)}
                 {renderCategory('Medical & Gov', entityCategories.medical)}
