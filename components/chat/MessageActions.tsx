@@ -4,11 +4,12 @@
  */
 
 import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { View, StyleSheet, TouchableOpacity } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { CopyIcon, ThumbUpIcon, ThumbDownIcon, EditIcon } from '@/components/icons';
 import type { ChatMessage } from '@/hooks/useChat';
+import { hapticLight } from '@/utils/haptics';
 
 export interface MessageActionsProps {
   message: ChatMessage;
@@ -25,12 +26,14 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
   const isUser = message.role === 'user';
 
   const handleCopy = async () => {
+    hapticLight();
     await Clipboard.setStringAsync(message.content);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleVote = (voteType: 'up' | 'down') => {
+    hapticLight();
     if (vote === voteType) {
       setVote(null);
     } else {
@@ -45,7 +48,10 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
       <View style={[styles.container, styles.userActionsContainer]}>
         {onEdit && (
           <TouchableOpacity
-            onPress={() => onEdit(message)}
+            onPress={() => {
+              hapticLight();
+              onEdit(message);
+            }}
             style={styles.button}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >

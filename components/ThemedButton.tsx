@@ -6,6 +6,7 @@ import {
 } from "react-native";
 import { ThemedText } from "./ThemedText";
 import { LottieLoading } from "@/components/LottieLoading";
+import { hapticLight } from "@/utils/haptics";
 
 export type ThemedButtonProps = {
 	lightColor?: string;
@@ -45,6 +46,7 @@ export function ThemedButton(props: ThemedButtonProps) {
 				},
 			]}
 			onPress={(e) => {
+				hapticLight();
 				props.onPress?.(e);
 			}}
 		>

@@ -5,6 +5,7 @@ import { formatAddress } from "@/utils/formatAddress";
 import type { NftInfo } from "@/hooks/useOnchainAssets";
 import { getPryvToken } from "@/constants/rewards";
 import { LottieLoading } from "./LottieLoading";
+import { hapticLight } from "@/utils/haptics";
 
 export function RewardsCard() {
 	const card = useThemeColor({}, "card");
@@ -31,7 +32,10 @@ export function RewardsCard() {
 				<Pressable
 					style={[styles.refreshButton, { borderColor: border }]}
 					disabled={loading}
-					onPress={refresh}
+					onPress={() => {
+						hapticLight();
+						refresh();
+					}}
 					hitSlop={8}
 				>
 					{loading ? (

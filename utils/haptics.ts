@@ -3,28 +3,42 @@
  */
 
 import * as Haptics from 'expo-haptics';
+import { Platform } from 'react-native';
+
+const canHaptic = () => Platform.OS !== 'web';
+
+const safeFireAndForget = (fn: () => Promise<unknown>) => {
+  if (!canHaptic()) return;
+  try {
+    void fn().catch(() => {
+      // no-op: haptics are best-effort and can fail on simulators/devices
+    });
+  } catch {
+    // no-op
+  }
+};
 
 export const hapticLight = () => {
-  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  safeFireAndForget(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
 };
 
 export const hapticMedium = () => {
-  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  safeFireAndForget(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
 };
 
 export const hapticHeavy = () => {
-  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+  safeFireAndForget(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy));
 };
 
 export const hapticSuccess = () => {
-  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  safeFireAndForget(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
 };
 
 export const hapticWarning = () => {
-  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+  safeFireAndForget(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning));
 };
 
 export const hapticError = () => {
-  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+  safeFireAndForget(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error));
 };
 

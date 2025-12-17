@@ -14,13 +14,6 @@ export function PiiRedactionSummary({
   counts,
   variant = 'assistant',
 }: PiiRedactionSummaryProps) {
-  const hasCounts = Boolean(counts && counts.length > 0);
-  const hasSegments = Boolean(segments && segments.length > 0);
-
-  if (!hasCounts && !hasSegments) {
-    return null;
-  }
-
   const border = useThemeColor({}, 'border');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const chipBg = useThemeColor(
@@ -34,6 +27,13 @@ export function PiiRedactionSummary({
     'text'
   );
   const subtleText = useThemeColor({}, 'textSecondary');
+
+  const hasCounts = Boolean(counts && counts.length > 0);
+  const hasSegments = Boolean(segments && segments.length > 0);
+
+  if (!hasCounts && !hasSegments) {
+    return null;
+  }
 
   const derivedCounts = hasCounts
     ? counts!

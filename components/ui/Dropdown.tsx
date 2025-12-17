@@ -8,6 +8,7 @@ import {
   Alert,
   Modal,
   Platform,
+  Pressable,
   TouchableOpacity,
   View,
   Text,
@@ -17,6 +18,7 @@ import {
 } from 'react-native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { ChevronDownIcon, CheckIcon, InfoIcon } from '../icons';
+import { hapticLight } from '@/utils/haptics';
 
 export interface DropdownItem {
   label: string;
@@ -57,6 +59,7 @@ export function Dropdown({
   const selectedItem = items.find((item) => item.value === selectedValue);
 
   const handleSelect = (value: string) => {
+    hapticLight();
     onSelect(value);
     setVisible(false);
   };
@@ -66,7 +69,11 @@ export function Dropdown({
   return (
     <>
       <TouchableOpacity
-        onPress={() => !disabled && setVisible(true)}
+        onPress={() => {
+          if (disabled) return;
+          hapticLight();
+          setVisible(true);
+        }}
         disabled={disabled}
         style={[
           styles.trigger,
@@ -89,7 +96,12 @@ export function Dropdown({
         animationType="fade"
         onRequestClose={() => setVisible(false)}
       >
-        <TouchableWithoutFeedback onPress={() => setVisible(false)}>
+        <TouchableWithoutFeedback
+          onPress={() => {
+            hapticLight();
+            setVisible(false);
+          }}
+        >
           <View style={styles.overlay}>
             <TouchableWithoutFeedback>
               <View
@@ -154,10 +166,11 @@ export function Dropdown({
                         <View style={styles.rightSide}>
                           {showDisabledReasonIcon && (
                             <View style={styles.infoWrap}>
-                              <TouchableOpacity
+                              <Pressable
                                 accessibilityRole="button"
                                 accessibilityLabel="Why is this model disabled?"
                                 onPress={() => {
+                                  hapticLight();
                                   if (!item.disabledReason) return;
                                   if (!isWeb) {
                                     Alert.alert('Model unavailable', item.disabledReason);
@@ -169,11 +182,10 @@ export function Dropdown({
                                 onHoverOut={() => {
                                   if (isWeb) setHoveredValue(null);
                                 }}
-                                activeOpacity={0.7}
                                 style={styles.infoButton}
                               >
                                 <InfoIcon size={16} color={mutedForeground} />
-                              </TouchableOpacity>
+                              </Pressable>
                               {isTooltipVisible && (
                                 <View
                                   style={[

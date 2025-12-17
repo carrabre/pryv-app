@@ -20,6 +20,7 @@ import {
   type PiiSettings,
 } from '@/constants/pii';
 import { CheckIcon, XIcon } from '@/components/icons';
+import { hapticLight } from '@/utils/haptics';
 
 interface PiiSettingsModalProps {
   visible: boolean;
@@ -90,7 +91,10 @@ export function PiiSettingsModal({
                 paddingVertical: 10,
                 opacity: settings.skipAll ? 0.5 : 1,
               }}
-              onPress={() => toggleEntity(entity)}
+              onPress={() => {
+                hapticLight();
+                toggleEntity(entity);
+              }}
               disabled={settings.skipAll}
             >
               <View
@@ -130,7 +134,10 @@ export function PiiSettingsModal({
           backgroundColor: 'rgba(0,0,0,0.5)',
           justifyContent: 'flex-end',
         }}
-        onPress={onClose}
+        onPress={() => {
+          hapticLight();
+          onClose();
+        }}
       >
         <Pressable
           style={{
@@ -159,14 +166,23 @@ export function PiiSettingsModal({
             <Text style={{ fontSize: 18, fontWeight: '600', color: text }}>
               PII Redaction Settings
             </Text>
-            <TouchableOpacity onPress={onClose} accessibilityLabel="Close PII settings">
+            <TouchableOpacity
+              onPress={() => {
+                hapticLight();
+                onClose();
+              }}
+              accessibilityLabel="Close PII settings"
+            >
               <XIcon size={20} color={muted} />
             </TouchableOpacity>
           </View>
 
           <ScrollView contentContainerStyle={{ padding: 20 }}>
             <TouchableOpacity
-              onPress={toggleSkipAll}
+              onPress={() => {
+                hapticLight();
+                toggleSkipAll();
+              }}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',

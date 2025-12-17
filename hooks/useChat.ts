@@ -26,6 +26,7 @@ import {
   type PiiSegment,
   type DetectedPiiEntity,
 } from '@/utils/piiSegments';
+import { hapticError, hapticLight, hapticMedium } from '@/utils/haptics';
 
 export type { PiiSegment, DetectedPiiEntity } from '@/utils/piiSegments';
 
@@ -299,6 +300,25 @@ export function useChat({
         return;
       }
 
+      let didHapticFirstToken = false;
+      let didHapticCompletion = false;
+      let didHapticError = false;
+      const hapticFirstTokenOnce = () => {
+        if (didHapticFirstToken) return;
+        didHapticFirstToken = true;
+        hapticLight();
+      };
+      const hapticCompletionOnce = () => {
+        if (didHapticCompletion) return;
+        didHapticCompletion = true;
+        hapticMedium();
+      };
+      const hapticErrorOnce = () => {
+        if (didHapticError) return;
+        didHapticError = true;
+        hapticError();
+      };
+
       console.log('🚀 [CHAT] Starting chat request:', {
         prompt: trimmedPrompt.substring(0, 100) + (trimmedPrompt.length > 100 ? '...' : ''),
         modelId,
@@ -308,6 +328,9 @@ export function useChat({
         piiRedactionEnabled: !sanitizedPiiSettings.skipAll,
         piiEntityCount: sanitizedPiiSettings.entities.length,
       });
+
+      // Request send haptic (after validation succeeds)
+      hapticMedium();
 
       if (webSearch) {
         console.log('🌐 [CHAT] Web search is ENABLED');
@@ -458,6 +481,11 @@ export function useChat({
           return;
         }
 
+        // Request completion haptic (skip if user explicitly stopped)
+        if (!options?.forcedStop) {
+          hapticCompletionOnce();
+        }
+
         const resolvedAssistantId = resolveAssistantId(assistant?.id);
         const rawContent = unwrapLinkOnlyCodeFences(assistant?.content ?? streamContent);
         const replacements = getPiiParametersForAssistant(resolvedAssistantId);
@@ -547,6 +575,7 @@ export function useChat({
           }
 
           if (obj.w) {
+            hapticFirstTokenOnce();
             const chunk = joinWordSegments(obj.w);
             streamContent = appendChunkWithSpacing(streamContent, chunk);
             const liveAssistantId = resolveAssistantId();
@@ -605,6 +634,7 @@ export function useChat({
 
           if (obj.error) {
             console.error('❌ [CHAT] Stream error:', obj.error);
+            hapticErrorOnce();
             abortStream();
             setStatus('error');
             setDataStream(null);
@@ -623,6 +653,7 @@ export function useChat({
           setStatus('ready');
         } else {
           console.error('Chat error:', error);
+          hapticErrorOnce();
           setStatus('error');
         }
         setDataStream(null);
