@@ -3,7 +3,7 @@
  * Wallet connection and authentication
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   StatusBar,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useFocusEffect } from '@react-navigation/native';
 import { ConnectEmbed } from 'thirdweb/react';
 import { client, walletRedirectUrl } from '@/lib/thirdweb';
 import { useThemeColor } from '@/hooks/useThemeColor';
@@ -21,6 +22,7 @@ import { inAppWallet } from 'thirdweb/wallets/in-app';
 import { createWallet } from 'thirdweb/wallets';
 import { PryvLogo } from '@/components/PryvLogo';
 import { LoadingScreen } from '@/components/LoadingScreen';
+import { hapticLight } from '@/utils/haptics';
 
 const wallets = [
   inAppWallet({
@@ -45,6 +47,12 @@ export default function LoginScreen() {
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const brandBlue = useThemeColor({}, 'brandBlue');
+
+  useFocusEffect(
+    useCallback(() => {
+      hapticLight();
+    }, [])
+  );
 
   // Navigate to chat when authenticated
   useEffect(() => {

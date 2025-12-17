@@ -26,7 +26,7 @@ import {
   type PiiSegment,
   type DetectedPiiEntity,
 } from '@/utils/piiSegments';
-import { hapticError, hapticLight, hapticMedium } from '@/utils/haptics';
+import { hapticError, hapticHeavy, hapticLight, hapticMedium } from '@/utils/haptics';
 
 export type { PiiSegment, DetectedPiiEntity } from '@/utils/piiSegments';
 
@@ -300,18 +300,20 @@ export function useChat({
         return;
       }
 
-      let didHapticFirstToken = false;
+      const STREAM_HAPTIC_MIN_INTERVAL_MS = 200;
+      let lastStreamHapticAt = 0;
       let didHapticCompletion = false;
       let didHapticError = false;
-      const hapticFirstTokenOnce = () => {
-        if (didHapticFirstToken) return;
-        didHapticFirstToken = true;
+      const hapticStreamTickThrottled = () => {
+        const now = Date.now();
+        if (now - lastStreamHapticAt < STREAM_HAPTIC_MIN_INTERVAL_MS) return;
+        lastStreamHapticAt = now;
         hapticLight();
       };
       const hapticCompletionOnce = () => {
         if (didHapticCompletion) return;
         didHapticCompletion = true;
-        hapticMedium();
+        hapticHeavy();
       };
       const hapticErrorOnce = () => {
         if (didHapticError) return;
@@ -575,7 +577,7 @@ export function useChat({
           }
 
           if (obj.w) {
-            hapticFirstTokenOnce();
+            hapticStreamTickThrottled();
             const chunk = joinWordSegments(obj.w);
             streamContent = appendChunkWithSpacing(streamContent, chunk);
             const liveAssistantId = resolveAssistantId();

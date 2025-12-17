@@ -19,6 +19,7 @@ import {
   AppStateStatus,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useFocusEffect } from '@react-navigation/native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useChat } from '@/hooks/useChat';
@@ -65,6 +66,12 @@ export default function ChatScreen() {
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessagePreview, setEditingMessagePreview] = useState<string | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      hapticLight();
+    }, [])
+  );
 
   const modelsWithoutWebSearch = useMemo(
     () => chatModels.filter((model) => !model.supportsWebSearch).map((model) => model.id),
