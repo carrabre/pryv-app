@@ -29,7 +29,7 @@ import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { ChatHistoryItem } from '@/components/chat/ChatHistoryItem';
 import { PlusIcon, SearchIcon, XIcon } from '@/components/icons';
 import type { ChatSummary } from '@/hooks/useChatHistory';
-import * as Haptics from 'expo-haptics';
+import { hapticLight, hapticMedium } from '@/utils/haptics';
 
 const DRAWER_WIDTH = Dimensions.get('window').width * 0.8;
 const MAX_DRAWER_WIDTH = 320;
@@ -148,21 +148,21 @@ export function ChatDrawer({
 
   const handleSelectChat = (chatId: string) => {
     console.log('📨 [DRAWER] Selected chat:', chatId);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    hapticLight();
     onSelectChat(chatId);
     onClose();
   };
 
   const handleNewChat = () => {
     console.log('✨ [DRAWER] New chat requested');
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    hapticMedium();
     onNewChat();
     onClose();
   };
 
   const handleClearSearch = () => {
     setSearchQuery('');
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    hapticLight();
   };
 
   if (!isOpen) {
@@ -185,7 +185,10 @@ export function ChatDrawer({
           <TouchableOpacity
             style={styles.backdropTouchable}
             activeOpacity={1}
-            onPress={onClose}
+            onPress={() => {
+              hapticLight();
+              onClose();
+            }}
           />
         </Animated.View>
 

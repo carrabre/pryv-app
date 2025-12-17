@@ -9,6 +9,7 @@ import {
 import { ThemedView } from "./ThemedView";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LottieLoading } from "@/components/LottieLoading";
+import { hapticLight } from "@/utils/haptics";
 
 export type ThemedInputProps = {
 	lightColor?: string;
@@ -53,7 +54,10 @@ export function ThemedInput(props: ThemedInputProps) {
 			/>
 			{onSubmit && (
 				<TouchableOpacity
-					onPress={() => onSubmit(val)}
+					onPress={() => {
+						hapticLight();
+						onSubmit(val);
+					}}
 					disabled={props.isSubmitting}
 					style={{
 						paddingVertical: 12,

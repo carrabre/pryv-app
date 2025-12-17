@@ -42,6 +42,7 @@ import { hydrateContentWithPii } from '@/utils/piiSegments';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { usePiiSettings } from '@/hooks/usePiiSettings';
 import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
+import { hapticLight } from '@/utils/haptics';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -700,7 +701,10 @@ export default function ChatScreen() {
           <View style={[styles.header, { borderBottomColor: border }]}>
             <View style={styles.headerLeft}>
               <TouchableOpacity
-                onPress={() => setIsDrawerOpen(true)}
+                onPress={() => {
+                  hapticLight();
+                  setIsDrawerOpen(true);
+                }}
                 style={styles.menuButton}
                 activeOpacity={0.6}
               >
@@ -708,7 +712,10 @@ export default function ChatScreen() {
               </TouchableOpacity>
               <PryvLogo size={28} />
               <TouchableOpacity
-                onPress={handleNewChat}
+                onPress={() => {
+                  hapticLight();
+                  handleNewChat();
+                }}
                 style={styles.headerIconButton}
                 activeOpacity={0.6}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -726,7 +733,10 @@ export default function ChatScreen() {
                 disabledModels={webSearchEnabled ? modelsWithoutWebSearch : undefined}
               />
               <TouchableOpacity
-                onPress={handleThemeToggle}
+                onPress={() => {
+                  hapticLight();
+                  handleThemeToggle();
+                }}
                 style={styles.iconButton}
               >
                 {colorScheme === 'dark' ? (
@@ -736,7 +746,10 @@ export default function ChatScreen() {
                 )}
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => router.push('/manage')}
+                onPress={() => {
+                  hapticLight();
+                  router.push('/manage');
+                }}
                 style={styles.iconButton}
               >
                 <SettingsIcon size={20} color={text} />
@@ -781,7 +794,10 @@ export default function ChatScreen() {
           {showScrollToBottom && (
             <TouchableOpacity
               style={[styles.scrollToBottomButton, { backgroundColor: brandBlue }]}
-              onPress={handleScrollToBottom}
+              onPress={() => {
+                hapticLight();
+                handleScrollToBottom();
+              }}
               activeOpacity={0.85}
             >
               <Text style={styles.scrollToBottomText}>Jump to latest</Text>
@@ -809,7 +825,13 @@ export default function ChatScreen() {
                     </Text>
                   ) : null}
                 </View>
-                <TouchableOpacity onPress={handleCancelEdit} style={styles.editingCancelButton}>
+                <TouchableOpacity
+                  onPress={() => {
+                    hapticLight();
+                    handleCancelEdit();
+                  }}
+                  style={styles.editingCancelButton}
+                >
                   <Text style={[styles.editingCancelText, { color: destructive }]}>Cancel</Text>
                 </TouchableOpacity>
               </View>
@@ -851,7 +873,13 @@ export default function ChatScreen() {
           animationType="fade"
           onRequestClose={handleCloseLimitModal}
         >
-          <Pressable style={styles.modalOverlay} onPress={handleCloseLimitModal}>
+          <Pressable
+            style={styles.modalOverlay}
+            onPress={() => {
+              hapticLight();
+              handleCloseLimitModal();
+            }}
+          >
             <Pressable
               style={[
                 styles.limitModalContent,

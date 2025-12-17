@@ -174,7 +174,6 @@ export function MultimodalInput({
       });
     }
     
-    hapticLight();
     onSubmit(attachments, webSearchEnabled);
     setAttachments([]);
   };
@@ -279,7 +278,11 @@ export function MultimodalInput({
 
           {/* Web search toggle */}
           <TouchableOpacity
-            onPress={onToggleWebSearch}
+            onPress={() => {
+              if (disabled || isStreaming || webSearchDisabled) return;
+              hapticLight();
+              onToggleWebSearch();
+            }}
             disabled={disabled || isStreaming || webSearchDisabled}
             style={[
               styles.actionButton,
@@ -313,6 +316,7 @@ export function MultimodalInput({
               onPress={handleSubmit}
               variant="default"
               size="icon"
+              haptic="none"
               disabled={!canSend}
               style={[
                 styles.sendButton,

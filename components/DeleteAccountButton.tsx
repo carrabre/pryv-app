@@ -7,6 +7,7 @@ import {
   handleDeleteAccountError,
 } from '@/services/accountDeletion';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { hapticLight } from '@/utils/haptics';
 
 interface DeleteAccountButtonProps {
   userId?: string | null;
@@ -34,6 +35,7 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
   const subtext = useThemeColor({}, 'subtext');
 
   const confirmDelete = () => {
+    hapticLight();
     if (!userId) {
       Alert.alert(
         'Missing Account',

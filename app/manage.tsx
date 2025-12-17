@@ -30,6 +30,7 @@ import { LottieLoading } from '@/components/LottieLoading';
 import { RewardsCard } from '@/components/RewardsCard';
 import { formatHumanDate } from '@/utils/time';
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
+import { hapticLight } from '@/utils/haptics';
 
 type SectionKey = 'subscription' | 'preferences' | 'rewards' | 'account';
 
@@ -383,7 +384,13 @@ export default function ManageScreen() {
     content: React.ReactNode
   ) => (
     <View style={styles.section}>
-      <TouchableOpacity style={styles.accordionHeader} onPress={() => toggleSection(key)}>
+      <TouchableOpacity
+        style={styles.accordionHeader}
+        onPress={() => {
+          hapticLight();
+          toggleSection(key);
+        }}
+      >
         <View style={{ flex: 1 }}>
           <Text style={[styles.sectionTitle, { color: text }]}>{title}</Text>
           {description ? (
@@ -403,7 +410,12 @@ export default function ManageScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: border }]}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity
+          onPress={() => {
+            hapticLight();
+            router.back();
+          }}
+        >
           <Text style={[styles.backButton, { color: brandBlue }]}>← Back</Text>
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: text }]}>Settings</Text>
@@ -469,24 +481,26 @@ export default function ManageScreen() {
               </Text>
               <View style={styles.subscriptionLegalLinks}>
                 <TouchableOpacity
-                  onPress={() =>
+                  onPress={() => {
+                    hapticLight();
                     void openExternalUrl(privacyPolicyUrl, {
                       unavailable: 'Unable to open Privacy Policy.',
                       failure: 'Failed to open Privacy Policy.',
-                    })
-                  }
+                    });
+                  }}
                 >
                   <Text style={[styles.subscriptionLegalLink, { color: brandBlue }]}>
                     Privacy Policy
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  onPress={() =>
+                  onPress={() => {
+                    hapticLight();
                     void openExternalUrl(termsOfUseUrl, {
                       unavailable: 'Unable to open Terms of Use.',
                       failure: 'Failed to open Terms of Use.',
-                    })
-                  }
+                    });
+                  }}
                 >
                   <Text style={[styles.subscriptionLegalLink, { color: brandBlue }]}>
                     Terms of Use
@@ -534,7 +548,10 @@ export default function ManageScreen() {
                     backgroundColor: card,
                   },
                 ]}
-                onPress={handleRefresh}
+                  onPress={() => {
+                    hapticLight();
+                    void handleRefresh();
+                  }}
                 disabled={isRefreshing || checking}
               >
                 {isRefreshing || checking ? (
@@ -552,7 +569,10 @@ export default function ManageScreen() {
             {showRestorePurchases && (
               <TouchableOpacity
                 style={[styles.restorePurchaseButton, { borderColor: brandBlue }]}
-                onPress={handleRestorePurchases}
+                onPress={() => {
+                  hapticLight();
+                  void handleRestorePurchases();
+                }}
               >
                 <Text style={[styles.restorePurchaseText, { color: brandBlue }]}>
                   Restore Purchases
@@ -569,7 +589,10 @@ export default function ManageScreen() {
           <>
             <TouchableOpacity
               style={[styles.preferenceRow, { borderBottomColor: border }]}
-              onPress={() => setShowThemeModal(true)}
+              onPress={() => {
+                hapticLight();
+                setShowThemeModal(true);
+              }}
             >
               <Text style={[styles.preferenceLabel, { color: text }]}>Theme</Text>
               <View style={styles.preferenceRight}>
@@ -659,8 +682,14 @@ export default function ManageScreen() {
                   styles.explorerButton,
                   { borderColor: brandBlue, backgroundColor: card },
                 ]}
-                onPress={() => void handleOpenExplorer()}
-                onLongPress={() => void copyLinkToClipboard('Explorer link', explorerUrl)}
+                onPress={() => {
+                  hapticLight();
+                  void handleOpenExplorer();
+                }}
+                onLongPress={() => {
+                  hapticLight();
+                  void copyLinkToClipboard('Explorer link', explorerUrl);
+                }}
                 delayLongPress={250}
               >
                 <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
@@ -676,7 +705,10 @@ export default function ManageScreen() {
                   {explorerUrl}
                 </Text>
                 <TouchableOpacity
-                  onPress={() => void copyLinkToClipboard('Explorer link', explorerUrl)}
+                  onPress={() => {
+                    hapticLight();
+                    void copyLinkToClipboard('Explorer link', explorerUrl);
+                  }}
                   style={styles.linkPreviewCopyButton}
                   accessibilityLabel="Copy explorer link"
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -730,7 +762,10 @@ export default function ManageScreen() {
       >
         <Pressable
           style={styles.modalOverlay}
-          onPress={() => setShowThemeModal(false)}
+          onPress={() => {
+            hapticLight();
+            setShowThemeModal(false);
+          }}
         >
           <View style={[styles.modalContent, { backgroundColor: card, borderColor: border }]}>
             <Text style={[styles.modalTitle, { color: text }]}>Select Theme</Text>
@@ -739,7 +774,10 @@ export default function ManageScreen() {
               <TouchableOpacity
                 key={mode}
                 style={[styles.themeOption, { borderBottomColor: border }]}
-                onPress={() => handleThemeSelect(mode)}
+                onPress={() => {
+                  hapticLight();
+                  handleThemeSelect(mode);
+                }}
               >
                 <View style={styles.themeOptionLeft}>
                   {getThemeIcon(mode, 20, text)}

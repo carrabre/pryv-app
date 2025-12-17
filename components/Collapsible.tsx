@@ -5,6 +5,7 @@ import { StyleSheet, TouchableOpacity, useColorScheme } from "react-native";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { Colors } from "@/constants/Colors";
+import { hapticLight } from "@/utils/haptics";
 
 export function Collapsible({
 	children,
@@ -17,7 +18,10 @@ export function Collapsible({
 		<ThemedView>
 			<TouchableOpacity
 				style={styles.heading}
-				onPress={() => setIsOpen((value) => !value)}
+				onPress={() => {
+					hapticLight();
+					setIsOpen((value) => !value);
+				}}
 				activeOpacity={0.8}
 			>
 				<Ionicons

@@ -6,6 +6,7 @@ import React from 'react';
 import { TouchableOpacity, Text, StyleSheet, View } from 'react-native';
 import { ShieldIcon } from '@/components/icons';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { hapticLight } from '@/utils/haptics';
 
 interface PiiToggleButtonProps {
   onPress: () => void;
@@ -30,9 +31,15 @@ export function PiiToggleButton({
   const buttonBackground = isEnabled ? brandBlue : background;
   const iconColor = isEnabled ? '#FFFFFF' : mutedForeground;
 
+  const handlePress = () => {
+    if (disabled || isLoading) return;
+    hapticLight();
+    onPress();
+  };
+
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={handlePress}
       disabled={disabled || isLoading}
       style={[
         styles.button,

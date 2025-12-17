@@ -10,14 +10,15 @@ import {
   StyleSheet,
   ViewStyle,
   TextStyle,
-  View,
   StyleProp,
 } from 'react-native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { LottieLoading } from '@/components/LottieLoading';
+import { hapticLight, hapticMedium, hapticHeavy } from '@/utils/haptics';
 
 export type ButtonVariant = 'default' | 'outline' | 'ghost' | 'secondary' | 'destructive';
 export type ButtonSize = 'default' | 'sm' | 'lg' | 'icon';
+export type ButtonHaptic = 'light' | 'medium' | 'heavy' | 'none';
 
 export interface ButtonProps {
   title?: string;
@@ -29,6 +30,11 @@ export interface ButtonProps {
   children?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
+  /**
+   * Haptic feedback to fire on press.
+   * Defaults to light for app-wide button tap feel.
+   */
+  haptic?: ButtonHaptic;
 }
 
 export function Button({
@@ -41,6 +47,7 @@ export function Button({
   children,
   style,
   textStyle,
+  haptic = 'light',
 }: ButtonProps) {
   const background = useThemeColor({}, 'background');
   const primary = useThemeColor({}, 'primary');
@@ -50,8 +57,6 @@ export function Button({
   const destructive = useThemeColor({}, 'destructive');
   const destructiveForeground = useThemeColor({}, 'destructiveForeground');
   const border = useThemeColor({}, 'border');
-  const accent = useThemeColor({}, 'accent');
-  const accentForeground = useThemeColor({}, 'accentForeground');
 
   // Variant styles
   const getVariantStyle = (): ViewStyle => {
@@ -120,9 +125,28 @@ export function Button({
     }
   };
 
+  const handlePress = () => {
+    if (disabled || loading) return;
+    switch (haptic) {
+      case 'none':
+        break;
+      case 'medium':
+        hapticMedium();
+        break;
+      case 'heavy':
+        hapticHeavy();
+        break;
+      case 'light':
+      default:
+        hapticLight();
+        break;
+    }
+    onPress?.();
+  };
+
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={handlePress}
       disabled={disabled || loading}
       activeOpacity={0.7}
       style={[
