@@ -19,7 +19,8 @@
       "icon": "./assets/images/appLogo.png",
       "buildNumber": "2",
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "We use photo access so you can upload images while chatting with Pryv."
+        "NSPhotoLibraryUsageDescription": "We use photo access so you can upload images while chatting with Pryv.",
+        "NSCameraUsageDescription": "We use the camera so you can take a photo to upload while chatting with Pryv."
       }
     },
     "android": {

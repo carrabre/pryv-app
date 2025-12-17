@@ -26,7 +26,7 @@ import {
   GlobeIcon,
 } from '@/components/icons';
 import { PiiToggleButton } from '@/components/chat/PiiToggleButton';
-import { pickFiles, pickImages, type Attachment } from '@/utils/attachments';
+import { pickFiles, pickImages, takePhoto, type Attachment } from '@/utils/attachments';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import type { ChatStatus } from '@/hooks/useChat';
 
@@ -111,16 +111,18 @@ export function MultimodalInput({
       };
 
       if (Platform.OS === 'ios') {
-        const selection = await new Promise<'photos' | 'files' | null>((resolve) => {
+        const selection = await new Promise<'camera' | 'photos' | 'files' | null>((resolve) => {
           ActionSheetIOS.showActionSheetWithOptions(
             {
-              options: ['Cancel', 'Photo Library', 'Files'],
+              options: ['Cancel', 'Take Photo', 'Photo Library', 'Files'],
               cancelButtonIndex: 0,
             },
             (buttonIndex) => {
               if (buttonIndex === 1) {
-                resolve('photos');
+                resolve('camera');
               } else if (buttonIndex === 2) {
+                resolve('photos');
+              } else if (buttonIndex === 3) {
                 resolve('files');
               } else {
                 resolve(null);
@@ -133,7 +135,9 @@ export function MultimodalInput({
           return;
         }
 
-        await pickAndHandle(selection === 'photos' ? pickImages : pickFiles);
+        await pickAndHandle(
+          selection === 'camera' ? takePhoto : selection === 'photos' ? pickImages : pickFiles
+        );
         return;
       }
 

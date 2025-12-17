@@ -21,6 +21,18 @@ export interface Attachment {
   size?: number; // Optional, for UI display
 }
 
+function defaultImageExtension(mimeType: string | undefined): string {
+  const mt = (mimeType || '').toLowerCase();
+  if (mt.includes('png')) return 'png';
+  if (mt.includes('webp')) return 'webp';
+  if (mt.includes('heic') || mt.includes('heif')) return 'heic';
+  return 'jpg';
+}
+
+function toDataUrlFromBase64(base64: string, mimeType: string): string {
+  return `data:${mimeType};base64,${base64}`;
+}
+
 /**
  * Estimate data URI size in bytes
  */
@@ -57,6 +69,7 @@ export async function pickImages(): Promise<Attachment[]> {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsMultipleSelection: true,
+      base64: true,
       quality: 0.8,
     });
 
@@ -67,7 +80,10 @@ export async function pickImages(): Promise<Attachment[]> {
     const attachments: Attachment[] = [];
 
     for (const asset of result.assets.slice(0, MAX_VISION_IMAGES)) {
-      const dataUrl = await uriToBase64(asset.uri, 'image/jpeg');
+      const mimeType = asset.mimeType || 'image/jpeg';
+      const dataUrl = asset.base64
+        ? toDataUrlFromBase64(asset.base64, mimeType)
+        : await uriToBase64(asset.uri, mimeType);
       
       // Validate size
       if (estimateDataUriBytes(dataUrl) > MAX_VISION_IMAGE_BYTES) {
@@ -76,16 +92,65 @@ export async function pickImages(): Promise<Attachment[]> {
       }
 
       attachments.push({
-        name: asset.fileName || 'image.jpg',
+        name: asset.fileName || `image.${defaultImageExtension(mimeType)}`,
         type: 'image',
         dataUrl,
-        mimeType: 'image/jpeg',
+        mimeType,
+        size: asset.fileSize || estimateDataUriBytes(dataUrl),
       });
     }
 
     return attachments;
   } catch (error) {
     console.error('Error picking images:', error);
+    throw error;
+  }
+}
+
+/**
+ * Take a photo with the device camera (iOS-only usage in UI)
+ */
+export async function takePhoto(): Promise<Attachment[]> {
+  try {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      throw new Error('Permission to access camera was denied');
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      base64: true,
+      quality: 0.8,
+    });
+
+    if (result.canceled) {
+      return [];
+    }
+
+    const asset = result.assets?.[0];
+    if (!asset) return [];
+
+    const mimeType = asset.mimeType || 'image/jpeg';
+    const dataUrl = asset.base64
+      ? toDataUrlFromBase64(asset.base64, mimeType)
+      : await uriToBase64(asset.uri, mimeType);
+
+    if (estimateDataUriBytes(dataUrl) > MAX_VISION_IMAGE_BYTES) {
+      console.warn(`Captured photo ${asset.fileName} is too large, skipping`);
+      return [];
+    }
+
+    return [
+      {
+        name: asset.fileName || `photo.${defaultImageExtension(mimeType)}`,
+        type: 'image',
+        dataUrl,
+        mimeType,
+        size: asset.fileSize || estimateDataUriBytes(dataUrl),
+      },
+    ];
+  } catch (error) {
+    console.error('Error taking photo:', error);
     throw error;
   }
 }
