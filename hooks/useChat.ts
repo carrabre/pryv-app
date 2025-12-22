@@ -17,6 +17,7 @@ import {
   DEFAULT_PDF_MODEL,
   DEFAULT_WEB_SEARCH_MODEL,
 } from '@/constants/models';
+import { buildAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import type { Attachment } from '@/utils/attachments';
 import type { PiiSettings } from '@/constants/pii';
 import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
@@ -208,7 +209,7 @@ export interface UseChatOptions {
   id?: string;
   userId?: string;
   isNewChat?: boolean;
-  onFinish?: (message: ChatMessage) => void;
+  onFinish?: (message: ChatMessage, info: { chatId: string }) => void;
 }
 
 export interface AskAiOptions {
@@ -260,6 +261,7 @@ export function useChat({
   const [limitInfo, setLimitInfo] = useState<UsageLimitInfo | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const lastPromptRef = useRef<string>('');
+  const activeChatIdRef = useRef(chatId);
 
   const clearLimitInfo = useCallback(() => {
     setLimitInfo(null);
@@ -268,6 +270,10 @@ export function useChat({
   useEffect(() => {
     console.log('🔑 [CHAT HOOK] User ID (hashed):', userId || 'Not set');
   }, [userId]);
+
+  useEffect(() => {
+    activeChatIdRef.current = chatId;
+  }, [chatId]);
 
   const buildPromptRequest = useCallback(
     (prompt: string, options: AskAiOptions = {}): BuildPromptResult => {
@@ -299,6 +305,9 @@ export function useChat({
       const skipPiiRedaction = sanitizedPiiSettings.skipAll ? true : undefined;
 
       const trimmedPrompt = prompt.trim();
+      const hasAttachments = attachments.length > 0;
+      const requestPrompt =
+        trimmedPrompt || (hasAttachments ? buildAttachmentPlaceholder(attachments) : trimmedPrompt);
       const userMessage: ChatMessage = {
         id: generateId(),
         role: 'user',
@@ -357,7 +366,7 @@ export function useChat({
         context: condensedContext,
         message: {
           id: userMessage.id,
-          content: trimmedPrompt,
+          content: requestPrompt,
           role: 'user' as const,
           createdAt: userMessage.createdAt,
         },
@@ -396,6 +405,17 @@ export function useChat({
       }
 
       const resolvedRequestId = requestId || generateUuid();
+      const requestChatId = promptPayload.chatId;
+      const isChatActive = () => activeChatIdRef.current === requestChatId;
+      const setStatusIfActive = (nextStatus: ChatStatus) => {
+        setStatus((current) => (isChatActive() ? nextStatus : current));
+      };
+      const setDataStreamIfActive = (nextData: StreamData | null) => {
+        setDataStream((current) => (isChatActive() ? nextData : current));
+      };
+      const updateMessagesIfActive = (updater: (prev: ChatMessage[]) => ChatMessage[]) => {
+        setMessages((prev) => (isChatActive() ? updater(prev) : prev));
+      };
 
       const STREAM_HAPTIC_MIN_INTERVAL_MS = 200;
       let lastStreamHapticAt = 0;
@@ -421,8 +441,8 @@ export function useChat({
       // Request send haptic (after validation succeeds)
       hapticMedium();
 
-      setMessages((prev) => [...prev, userMessage]);
-      setStatus('submitted');
+      updateMessagesIfActive((prev) => [...prev, userMessage]);
+      setStatusIfActive('submitted');
       lastPromptRef.current = userMessage.content;
 
       const controller = new AbortController();
@@ -433,8 +453,8 @@ export function useChat({
         }
       };
       const markRequestDone = () => {
-        setDataStream(null);
-        setStatus('ready');
+        setDataStreamIfActive(null);
+        setStatusIfActive('ready');
         abortStream();
       };
 
@@ -507,10 +527,10 @@ export function useChat({
           },
         };
 
-        setMessages((prev) => [...prev, finalMessage]);
+        updateMessagesIfActive((prev) => [...prev, finalMessage]);
         markRequestDone();
         if (onFinish) {
-          onFinish(finalMessage);
+          onFinish(finalMessage, { chatId: requestChatId });
         }
       };
 
@@ -524,7 +544,7 @@ export function useChat({
         console.log('🌐 [CHAT] Sending request to:', promptUrl);
 
         await new Promise((resolve) => setTimeout(resolve, 100));
-        setStatus('streaming');
+        setStatusIfActive('streaming');
 
         const ndjsonStream = streamNdjson(promptUrl, {
           method: 'POST',
@@ -547,7 +567,7 @@ export function useChat({
 
             // Also attach to the user's prompt message so they can see what PII triggered.
             if (nextCounts.length > 0) {
-              setMessages((prev) =>
+              updateMessagesIfActive((prev) =>
                 prev.map((msg) =>
                   msg.id === userMessage.id
                     ? {
@@ -584,7 +604,7 @@ export function useChat({
             const countsForStream =
               getPiiCountsForMessage(liveAssistantId) ??
               (replacements ? summarizePiiPlaceholders(Object.keys(replacements)) : undefined);
-            setDataStream({
+            setDataStreamIfActive({
               messageId: liveAssistantId,
               content: displayContent,
               piiSegments: segments.length > 0 ? segments : undefined,
@@ -633,8 +653,8 @@ export function useChat({
             console.error('❌ [CHAT] Stream error:', obj.error);
             hapticErrorOnce();
             abortStream();
-            setStatus('error');
-            setDataStream(null);
+            setStatusIfActive('error');
+            setDataStreamIfActive(null);
             return;
           }
         }
@@ -642,18 +662,18 @@ export function useChat({
         if (streamContent) {
           finalizeAssistantMessage();
         } else {
-          setStatus('ready');
+          setStatusIfActive('ready');
         }
       } catch (error: any) {
         if (error.name === 'AbortError') {
           console.log('Request aborted');
-          setStatus('ready');
+          setStatusIfActive('ready');
         } else {
           console.error('Chat error:', error);
           hapticErrorOnce();
-          setStatus('error');
+          setStatusIfActive('error');
         }
-        setDataStream(null);
+        setDataStreamIfActive(null);
       } finally {
         controllerRef.current = null;
       }
@@ -730,6 +750,7 @@ export function useChat({
 
   const loadChat = useCallback((newChatId: string, newMessages: ChatMessage[]) => {
     console.log('📂 [CHAT] Loading chat:', newChatId, 'with', newMessages.length, 'messages');
+    activeChatIdRef.current = newChatId;
     setChatId(newChatId);
     setMessages(newMessages);
     setStatus('ready');
@@ -739,6 +760,7 @@ export function useChat({
   const startNewChat = useCallback(() => {
     console.log('✨ [CHAT] Starting new chat');
     const newId = generateId();
+    activeChatIdRef.current = newId;
     setChatId(newId);
     setMessages([]);
     setStatus('ready');

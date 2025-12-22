@@ -3,7 +3,7 @@
  * Preview and approve redacted payloads before sending.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -24,13 +24,20 @@ import { Textarea } from '@/components/ui/Textarea';
 import { CheckIcon, ChevronDownIcon, XIcon } from '@/components/icons';
 import { hapticLight } from '@/utils/haptics';
 import { hydrateContentWithPii } from '@/utils/piiSegments';
+import { isAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import {
   entityCategories,
   entityLabels,
   type PiiEntity,
   type PiiSettings,
 } from '@/constants/pii';
-import type { ContentPart, PiiPreviewResponse, PromptRequestBase } from '@/lib/pii/types';
+import type {
+  ContentPart,
+  PiiPreviewResponse,
+  PromptImageInput,
+  PromptPdfInput,
+  PromptRequestBase,
+} from '@/lib/pii/types';
 
 export interface PiiPreviewKnobs {
   redactText: boolean;
@@ -54,7 +61,7 @@ interface PiiApprovalModalProps {
   isApproving: boolean;
   isSending: boolean;
   errorMessage?: string | null;
-  onRepreview: (nextSettings: PiiSettings, knobs: PiiPreviewKnobs) => void;
+  onRepreview: (nextSettings: PiiSettings, knobs: PiiPreviewKnobs, nextContent: string) => void;
   onApproveAndSend: (nextContent: string) => void;
 }
 
@@ -62,6 +69,166 @@ const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
 const toFixed = (value: number, digits = 2) => value.toFixed(digits);
+
+const PLACEHOLDER_PATTERN = /<([A-Z_]+)_(\d+)>/;
+const PLACEHOLDER_GLOBAL_PATTERN = /<([A-Z_]+)_(\d+)>/g;
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const parsePlaceholder = (placeholder: string) => {
+  const match = placeholder.match(PLACEHOLDER_PATTERN);
+  if (!match) return null;
+  return {
+    entityType: match[1],
+    index: Number(match[2]),
+  };
+};
+
+const extractPlaceholders = (content: string) => {
+  if (!content) return [];
+  const matches: string[] = [];
+  let match: RegExpExecArray | null;
+  const pattern = new RegExp(PLACEHOLDER_GLOBAL_PATTERN);
+  while ((match = pattern.exec(content)) !== null) {
+    matches.push(match[0]);
+  }
+  return matches;
+};
+
+const remapPlaceholders = (content: string, remap: Record<string, string>) => {
+  if (!content) return content;
+  const keys = Object.keys(remap);
+  if (keys.length === 0) return content;
+  const matcher = new RegExp(keys.map(escapeRegExp).join('|'), 'g');
+  return content.replace(matcher, (match) => remap[match] ?? match);
+};
+
+const stabilizePiiPreview = (
+  promptText: string,
+  previewParameters: Record<string, string>,
+  cachedParameters: Record<string, string>,
+  reservedPlaceholders: Set<string>
+) => {
+  if (!promptText || Object.keys(previewParameters).length === 0) {
+    return {
+      promptText,
+      parameters: cachedParameters,
+    };
+  }
+
+  const activeCachedEntries = Object.entries(cachedParameters).filter(([key]) =>
+    reservedPlaceholders.has(key)
+  );
+  const activeCachedParameters = Object.fromEntries(activeCachedEntries);
+
+  const buckets: Record<string, string[]> = {};
+  const usedIndicesByType: Record<string, Set<number>> = {};
+  const markIndexUsed = (placeholder: string) => {
+    const meta = parsePlaceholder(placeholder);
+    if (!meta) return;
+    if (!usedIndicesByType[meta.entityType]) {
+      usedIndicesByType[meta.entityType] = new Set();
+    }
+    usedIndicesByType[meta.entityType].add(meta.index);
+  };
+
+  Object.keys(activeCachedParameters).forEach((placeholder) => {
+    const meta = parsePlaceholder(placeholder);
+    const entityType = meta?.entityType ?? 'UNKNOWN';
+    const value = activeCachedParameters[placeholder];
+    const bucketKey = `${entityType}|${value}`;
+    if (!buckets[bucketKey]) {
+      buckets[bucketKey] = [];
+    }
+    buckets[bucketKey].push(placeholder);
+    markIndexUsed(placeholder);
+  });
+
+  Object.values(buckets).forEach((bucket) => {
+    bucket.sort((a, b) => {
+      const aIndex = parsePlaceholder(a)?.index ?? Number.MAX_SAFE_INTEGER;
+      const bIndex = parsePlaceholder(b)?.index ?? Number.MAX_SAFE_INTEGER;
+      return aIndex - bIndex;
+    });
+  });
+
+  const usedPlaceholders = new Set<string>();
+  const reservePlaceholder = (placeholder: string) => {
+    usedPlaceholders.add(placeholder);
+    markIndexUsed(placeholder);
+  };
+
+  const getNextIndex = (entityType: string) => {
+    if (!usedIndicesByType[entityType]) {
+      usedIndicesByType[entityType] = new Set();
+    }
+    const used = usedIndicesByType[entityType];
+    let index = 1;
+    while (used.has(index)) {
+      index += 1;
+    }
+    used.add(index);
+    return index;
+  };
+
+  const allocatePlaceholder = (entityType: string) => {
+    const nextIndex = getNextIndex(entityType);
+    return `<${entityType}_${nextIndex}>`;
+  };
+
+  const takeFromBucket = (bucketKey: string) => {
+    const bucket = buckets[bucketKey];
+    if (!bucket || bucket.length === 0) return null;
+    while (bucket.length > 0) {
+      const candidate = bucket.shift();
+      if (candidate && !usedPlaceholders.has(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  };
+
+  const reservedKeys = new Set(Object.keys(activeCachedParameters));
+  const stableParameters: Record<string, string> = { ...activeCachedParameters };
+  const placeholderRemap: Record<string, string> = {};
+
+  Object.entries(previewParameters).forEach(([previewPlaceholder, value]) => {
+    const meta = parsePlaceholder(previewPlaceholder);
+    const entityType = meta?.entityType ?? 'UNKNOWN';
+    const bucketKey = `${entityType}|${value}`;
+    let stablePlaceholder = takeFromBucket(bucketKey);
+
+    if (!stablePlaceholder) {
+      const cachedValue = activeCachedParameters[previewPlaceholder];
+      const isReserved = reservedKeys.has(previewPlaceholder);
+      if (!isReserved || cachedValue === value) {
+        stablePlaceholder = previewPlaceholder;
+        if (usedPlaceholders.has(stablePlaceholder)) {
+          stablePlaceholder = allocatePlaceholder(entityType);
+        } else {
+          markIndexUsed(stablePlaceholder);
+        }
+      } else {
+        stablePlaceholder = allocatePlaceholder(entityType);
+      }
+    }
+
+    placeholderRemap[previewPlaceholder] = stablePlaceholder;
+    reservePlaceholder(stablePlaceholder);
+    stableParameters[stablePlaceholder] = value;
+  });
+
+  const remappedPrompt = remapPlaceholders(promptText, placeholderRemap);
+  const mergedParameters = {
+    ...cachedParameters,
+    ...stableParameters,
+  };
+
+  return {
+    promptText: remappedPrompt,
+    parameters: mergedParameters,
+  };
+};
 
 const cacheBustMediaUrl = (url: string, token: string) => {
   if (!token) return url;
@@ -151,6 +318,13 @@ export function PiiApprovalModal({
   const [showSettings, setShowSettings] = useState(false);
   const [showPiiParameters, setShowPiiParameters] = useState(false);
   const [revealOriginals, setRevealOriginals] = useState(false);
+  const [imageViewModes, setImageViewModes] = useState<
+    Record<number, 'original' | 'redacted'>
+  >({});
+  const [cachedPiiParameters, setCachedPiiParameters] = useState<Record<string, string>>({});
+  const lastPreviewDigestRef = useRef<string | null>(null);
+  const lastRepreviewPromptRef = useRef<string>('');
+  const lastRepreviewRawPromptRef = useRef<string>('');
   const [previewNonce, setPreviewNonce] = useState('');
   const [zoomedImage, setZoomedImage] = useState<{ uri: string; label: string } | null>(null);
 
@@ -171,6 +345,21 @@ export function PiiApprovalModal({
 
   const trimmedQuery = searchQuery.trim();
   const isSearching = trimmedQuery.length > 0;
+  const draftMessageId = draftReq?.message?.id ?? '';
+
+  useEffect(() => {
+    if (!visible) {
+      setCachedPiiParameters({});
+      lastPreviewDigestRef.current = null;
+      lastRepreviewPromptRef.current = '';
+      lastRepreviewRawPromptRef.current = '';
+      return;
+    }
+    setCachedPiiParameters({});
+    lastPreviewDigestRef.current = null;
+    lastRepreviewPromptRef.current = '';
+    lastRepreviewRawPromptRef.current = '';
+  }, [draftMessageId, visible]);
 
   useEffect(() => {
     if (!visible) return;
@@ -178,6 +367,7 @@ export function PiiApprovalModal({
     setShowSettings(false);
     setShowPiiParameters(false);
     setRevealOriginals(false);
+    setImageViewModes({});
     setSearchQuery('');
 
     setLocalSkipAll(piiSettings.skipAll);
@@ -240,15 +430,22 @@ export function PiiApprovalModal({
     setPreviewNonce(`${digest}-${nonce}`);
   }, [preview]);
 
-  const piiParameters =
-    preview?.piiParameters ?? (preview?.preview as any)?.piiParameters ?? {};
+  const previewPiiParameters = useMemo(() => {
+    const params = preview?.piiParameters ?? (preview?.preview as any)?.piiParameters ?? {};
+    if (!params || typeof params !== 'object') {
+      return {};
+    }
+    return params as Record<string, string>;
+  }, [preview]);
+  const piiParameters = cachedPiiParameters;
   const piiParametersEntries = useMemo(
     () => Object.entries(piiParameters || {}),
     [piiParameters]
   );
   const hasPiiParameters = piiParametersEntries.length > 0;
 
-  const contentForModel = preview?.preview?.contentForModel ?? null;
+  const contentForModel =
+    preview?.preview?.contentForModel ?? (preview as any)?.contentForModel ?? null;
   const contentParts = Array.isArray(contentForModel)
     ? (contentForModel as ContentPart[])
     : null;
@@ -256,11 +453,17 @@ export function PiiApprovalModal({
     if (typeof contentForModel === 'string') {
       return contentForModel;
     }
+    if (contentForModel && typeof contentForModel === 'object' && !Array.isArray(contentForModel)) {
+      const directText = (contentForModel as any)?.text ?? (contentForModel as any)?.content;
+      return typeof directText === 'string' ? directText : null;
+    }
     if (!Array.isArray(contentForModel)) {
       return null;
     }
-    const textPart = contentForModel.find((part) => part?.type === 'input_text');
-    const textValue = (textPart as any)?.text;
+    const textPart = contentForModel.find(
+      (part) => part?.type === 'input_text' || part?.type === 'text'
+    );
+    const textValue = (textPart as any)?.text ?? (textPart as any)?.content;
     return typeof textValue === 'string' ? textValue : null;
   }, [contentForModel]);
   const promptDisplayText = useMemo(() => {
@@ -270,20 +473,85 @@ export function PiiApprovalModal({
     return hydrateContentWithPii(editableCleanPrompt, piiParameters).text;
   }, [editableCleanPrompt, hasPiiParameters, piiParameters, revealOriginals]);
 
-  const hasMedia = Boolean(
-    contentParts?.some(
-      (part) => part?.type === 'input_image' || part?.type === 'input_pdf'
-    )
-  );
 
-  const hasImages = Boolean((draftReq as any)?.images?.length);
-  const hasPdfs = Boolean((draftReq as any)?.pdfs?.length);
+  const draftImages = useMemo(
+    () => ((draftReq as any)?.images ?? []) as PromptImageInput[],
+    [draftReq]
+  );
+  const draftPdfs = useMemo(
+    () => ((draftReq as any)?.pdfs ?? []) as PromptPdfInput[],
+    [draftReq]
+  );
+  const hasImages = draftImages.length > 0;
+  const hasPdfs = draftPdfs.length > 0;
+  const imageParts = useMemo(
+    () =>
+      (contentParts ?? []).filter(
+        (part) => part?.type === 'input_image' || part?.type === 'image'
+      ),
+    [contentParts]
+  );
+  const pdfParts = useMemo(
+    () =>
+      (contentParts ?? []).filter(
+        (part) => part?.type === 'input_pdf' || part?.type === 'pdf'
+      ),
+    [contentParts]
+  );
+  const imageItems = useMemo(
+    () =>
+      Array.from(
+        { length: Math.max(imageParts.length, draftImages.length) },
+        (_, index) => ({
+          part: imageParts[index] ?? null,
+          draft: draftImages[index] ?? null,
+        })
+      ),
+    [draftImages, imageParts]
+  );
+  const pdfItems = useMemo(
+    () =>
+      Array.from({ length: Math.max(pdfParts.length, draftPdfs.length) }, (_, index) => ({
+        part: pdfParts[index] ?? null,
+        draft: draftPdfs[index] ?? null,
+      })),
+    [draftPdfs, pdfParts]
+  );
+  const hasMedia = imageItems.length > 0 || pdfItems.length > 0;
 
   useEffect(() => {
-    if (!visible || hasEditedPrompt) return;
-    const nextPrompt = previewPromptText ?? draftReq?.message?.content ?? '';
-    setEditableCleanPrompt(nextPrompt);
-  }, [draftReq, hasEditedPrompt, previewPromptText, visible]);
+    if (!visible || hasEditedPrompt || preview) return;
+    setEditableCleanPrompt(draftReq?.message?.content ?? '');
+  }, [draftReq, hasEditedPrompt, preview, visible]);
+
+  useEffect(() => {
+    if (!visible || !preview) return;
+    const digest = preview?.draftDigest ?? preview?.draftId ?? '';
+    if (digest && lastPreviewDigestRef.current === digest) {
+      return;
+    }
+    if (digest) {
+      lastPreviewDigestRef.current = digest;
+    }
+    const nextPrompt = typeof previewPromptText === 'string' ? previewPromptText : '';
+    const fallback = draftReq?.message?.content ?? '';
+    const resolvedPrompt =
+      nextPrompt || (isAttachmentPlaceholder(fallback) ? fallback : '');
+    const hasRepreviewPrompt = lastRepreviewPromptRef.current.length > 0;
+    const reservedPlaceholders = hasRepreviewPrompt
+      ? new Set(extractPlaceholders(lastRepreviewPromptRef.current))
+      : new Set(Object.keys(cachedPiiParameters));
+    const stabilized = stabilizePiiPreview(
+      resolvedPrompt,
+      previewPiiParameters,
+      cachedPiiParameters,
+      reservedPlaceholders,
+      lastRepreviewRawPromptRef.current
+    );
+    setCachedPiiParameters(stabilized.parameters);
+    setEditableCleanPrompt(stabilized.promptText);
+    setHasEditedPrompt(false);
+  }, [cachedPiiParameters, draftReq, preview, previewPiiParameters, previewPromptText, visible]);
 
   const matchesQuery = useMemo(() => {
     if (!isSearching) {
@@ -435,17 +703,27 @@ export function PiiApprovalModal({
       entities: localSkipAll ? [] : localEntities,
     };
 
-    onRepreview(nextSettings, {
-      redactText: localRedactText,
-      redactImage: localRedactImage,
-      redactPdf: localRedactPdf,
-      includeRedactedMedia: localIncludeRedactedMedia,
-      scoreThreshold: localScoreThreshold,
-      faceBlur: localFaceBlur,
-      faceMethod: localFaceMethod,
-      faceDetectionStrength: localFaceDetectionStrength,
-      faceBlurStrength: localFaceBlurStrength,
-    });
+    const hydratedPrompt = hydrateContentWithPii(
+      editableCleanPrompt,
+      cachedPiiParameters
+    ).text;
+    lastRepreviewPromptRef.current = editableCleanPrompt;
+    lastRepreviewRawPromptRef.current = hydratedPrompt;
+    onRepreview(
+      nextSettings,
+      {
+        redactText: localRedactText,
+        redactImage: localRedactImage,
+        redactPdf: localRedactPdf,
+        includeRedactedMedia: localIncludeRedactedMedia,
+        scoreThreshold: localScoreThreshold,
+        faceBlur: localFaceBlur,
+        faceMethod: localFaceMethod,
+        faceDetectionStrength: localFaceDetectionStrength,
+        faceBlurStrength: localFaceBlurStrength,
+      },
+      hydratedPrompt
+    );
   };
 
   const handleOpenUrl = async (url: string) => {
@@ -458,23 +736,52 @@ export function PiiApprovalModal({
     }
   };
 
-  const renderImagePart = (part: ContentPart, index: number) => {
-    const originalSource =
-      (part as any).image_url ?? (part as any).imageUrl ?? (part as any).url ?? (part as any).image;
+  const renderImagePart = (
+    part: ContentPart | null,
+    draftImage: PromptImageInput | null,
+    index: number
+  ) => {
+    const previewSource =
+      (part as any)?.image_url ??
+      (part as any)?.imageUrl ??
+      (part as any)?.url ??
+      (part as any)?.image ??
+      null;
+    let explicitOriginalSource =
+      (part as any)?.original_image_url ??
+      (part as any)?.originalImageUrl ??
+      (part as any)?.image_url_original ??
+      (part as any)?.original_url ??
+      (part as any)?.original ??
+      null;
     let redactedSource =
-      (part as any).redacted_image_url ??
-      (part as any).redactedImageUrl ??
-      (part as any).image_url_redacted ??
-      (part as any).redacted;
+      (part as any)?.redacted_image_url ??
+      (part as any)?.redactedImageUrl ??
+      (part as any)?.image_url_redacted ??
+      (part as any)?.redacted ??
+      null;
 
-    if (!redactedSource && typeof originalSource === 'object' && originalSource) {
-      const originalObj = originalSource as any;
-      redactedSource =
-        originalObj.redacted ?? originalObj.redacted_url ?? originalObj.redactedUrl ?? null;
+    if (typeof previewSource === 'object' && previewSource) {
+      const previewObj = previewSource as any;
+      if (!redactedSource) {
+        redactedSource =
+          previewObj.redacted ?? previewObj.redacted_url ?? previewObj.redactedUrl ?? null;
+      }
+      if (!explicitOriginalSource) {
+        explicitOriginalSource =
+          previewObj.original ?? previewObj.original_url ?? previewObj.originalUrl ?? null;
+      }
     }
 
+    const originalSource =
+      draftImage?.url ??
+      explicitOriginalSource ??
+      (redactedSource ? previewSource : null) ??
+      previewSource;
+    const resolvedRedactedSource = redactedSource ?? previewSource ?? null;
+
     const original = extractImageUrl(originalSource);
-    const redacted = extractImageUrl(redactedSource);
+    const redacted = extractImageUrl(resolvedRedactedSource);
 
     const originalUrl = original.url
       ? cacheBustMediaUrl(original.url, previewNonce)
@@ -482,44 +789,66 @@ export function PiiApprovalModal({
     const redactedUrl = redacted.url
       ? cacheBustMediaUrl(redacted.url, previewNonce)
       : null;
+    const activeMode =
+      imageViewModes[index] ?? (redactedUrl || redacted.omitted ? 'redacted' : 'original');
+    const showOriginal = activeMode === 'original';
+    const activeLabel = showOriginal ? 'Original' : 'Redacted';
+    const activeSource = showOriginal ? original : redacted;
+    const activeUrl = showOriginal ? originalUrl : redactedUrl;
+    const omittedLabel = showOriginal
+      ? 'Original media omitted.'
+      : 'Redacted media omitted. Enable "Include redacted media" to view.';
+    const missingLabel = showOriginal ? 'No image available.' : 'No redacted image.';
 
     return (
       <View key={`image-${index}`} style={styles.mediaBlock}>
         <Text style={[styles.sectionTitle, { color: muted }]}>Image {index + 1}</Text>
+        <View style={styles.mediaToggleRow}>
+          {(['original', 'redacted'] as const).map((mode) => {
+            const isActive = activeMode === mode;
+            return (
+              <TouchableOpacity
+                key={mode}
+                style={[
+                  styles.mediaToggleButton,
+                  {
+                    borderColor: border,
+                    backgroundColor: isActive ? brandBlue : background,
+                  },
+                ]}
+                onPress={() => {
+                  hapticLight();
+                  setImageViewModes((current) => ({ ...current, [index]: mode }));
+                }}
+              >
+                <Text
+                  style={{
+                    color: isActive ? '#FFFFFF' : text,
+                    fontSize: 12,
+                    fontWeight: '600',
+                  }}
+                >
+                  {mode === 'original' ? 'Original' : 'Redacted'}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
         <View style={styles.mediaRow}>
           <View style={[styles.mediaCard, { backgroundColor: inputBackground, borderColor: border }]}>
-            <Text style={[styles.mediaLabel, { color: muted }]}>Original</Text>
-            {original.omitted ? (
-              <Text style={[styles.mediaHint, { color: muted }]}>Original media omitted.</Text>
-            ) : originalUrl ? (
+            <Text style={[styles.mediaLabel, { color: muted }]}>{activeLabel}</Text>
+            {activeSource.omitted ? (
+              <Text style={[styles.mediaHint, { color: muted }]}>{omittedLabel}</Text>
+            ) : activeUrl ? (
               <Pressable
-                onPress={() => setZoomedImage({ uri: originalUrl, label: 'Original' })}
+                onPress={() => setZoomedImage({ uri: activeUrl, label: activeLabel })}
                 accessibilityRole="button"
-                accessibilityLabel="Open original image preview"
+                accessibilityLabel={`Open ${activeLabel.toLowerCase()} image preview`}
               >
-                <Image source={{ uri: originalUrl }} style={styles.previewImage} />
+                <Image source={{ uri: activeUrl }} style={styles.previewImage} />
               </Pressable>
             ) : (
-              <Text style={[styles.mediaHint, { color: muted }]}>No image available.</Text>
-            )}
-          </View>
-          <View style={[styles.mediaCard, { backgroundColor: inputBackground, borderColor: border }]}>
-            <Text style={[styles.mediaLabel, { color: muted }]}>Redacted</Text>
-            {redacted.omitted ? (
-              <Text style={[styles.mediaHint, { color: muted }]}
-              >
-                Redacted media omitted. Enable "Include redacted media" to view.
-              </Text>
-            ) : redactedUrl ? (
-              <Pressable
-                onPress={() => setZoomedImage({ uri: redactedUrl, label: 'Redacted' })}
-                accessibilityRole="button"
-                accessibilityLabel="Open redacted image preview"
-              >
-                <Image source={{ uri: redactedUrl }} style={styles.previewImage} />
-              </Pressable>
-            ) : (
-              <Text style={[styles.mediaHint, { color: muted }]}>No redacted image.</Text>
+              <Text style={[styles.mediaHint, { color: muted }]}>{missingLabel}</Text>
             )}
           </View>
         </View>
@@ -527,11 +856,26 @@ export function PiiApprovalModal({
     );
   };
 
-  const renderPdfPart = (part: ContentPart, index: number) => {
-    const originalValue =
-      (part as any).pdf_url ?? (part as any).pdfUrl ?? (part as any).url ?? (part as any).pdf;
+  const renderPdfPart = (
+    part: ContentPart | null,
+    draftPdf: PromptPdfInput | null,
+    index: number
+  ) => {
+    let originalValue =
+      (part as any)?.pdf_url ??
+      (part as any)?.pdfUrl ??
+      (part as any)?.url ??
+      (part as any)?.pdf ??
+      null;
     const redactedValue =
-      (part as any).redacted_pdf_url ?? (part as any).redactedPdfUrl ?? (part as any).redacted;
+      (part as any)?.redacted_pdf_url ??
+      (part as any)?.redactedPdfUrl ??
+      (part as any)?.redacted ??
+      null;
+
+    if (!originalValue && draftPdf) {
+      originalValue = draftPdf;
+    }
 
     const original = extractPdfSource(originalValue);
     const redacted = extractPdfSource(redactedValue);
@@ -692,17 +1036,14 @@ export function PiiApprovalModal({
                     Editing is disabled while originals are visible.
                   </Text>
                 ) : null}
-                {hasMedia && contentParts
-                  ? contentParts.map((part, index) => {
-                      if (part?.type === 'input_image') {
-                        return renderImagePart(part, index);
-                      }
-                      if (part?.type === 'input_pdf') {
-                        return renderPdfPart(part, index);
-                      }
-                      return null;
-                    })
-                  : null}
+                {hasMedia ? (
+                  <>
+                    {imageItems.map((item, index) =>
+                      renderImagePart(item.part, item.draft, index)
+                    )}
+                    {pdfItems.map((item, index) => renderPdfPart(item.part, item.draft, index))}
+                  </>
+                ) : null}
               </View>
             ) : null}
 
@@ -1052,6 +1393,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 12,
+  },
+  mediaToggleRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 4,
+  },
+  mediaToggleButton: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
   },
   mediaCard: {
     flex: 1,
