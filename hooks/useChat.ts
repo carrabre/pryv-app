@@ -6,7 +6,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { streamNdjson } from '@/utils/ndjson';
 import { buildTeeEnclaveUrl, MAX_VISION_IMAGES } from '@/constants/api';
-import { buildApiHeaders, generateId } from '@/utils/api';
+import { buildApiHeaders, generateId, generateUuid } from '@/utils/api';
 import type { ModelId } from '@/constants/models';
 import {
   getModel,
@@ -20,6 +20,7 @@ import {
 import type { Attachment } from '@/utils/attachments';
 import type { PiiSettings } from '@/constants/pii';
 import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
+import type { PromptRequest, PromptRequestBase } from '@/lib/pii/types';
 import {
   hydrateContentWithPii,
   summarizePiiPlaceholders,
@@ -217,6 +218,18 @@ export interface AskAiOptions {
   piiSettings?: PiiSettings;
 }
 
+export interface BuildPromptResult {
+  promptPayload: PromptRequestBase;
+  userMessage: ChatMessage;
+  sanitizedPiiSettings: PiiSettings;
+}
+
+export interface SendPromptOptions {
+  promptPayload: PromptRequest;
+  userMessage: ChatMessage;
+  requestId?: string;
+}
+
 export interface UseChatReturn {
   messages: ChatMessage[];
   status: ChatStatus;
@@ -224,6 +237,8 @@ export interface UseChatReturn {
   chatId: string;
   limitInfo: UsageLimitInfo | null;
   askAi: (prompt: string, options?: AskAiOptions) => Promise<void>;
+  buildPromptRequest: (prompt: string, options?: AskAiOptions) => BuildPromptResult;
+  sendPromptRequest: (options: SendPromptOptions) => Promise<void>;
   stop: () => void;
   reload: () => void;
   setMessages: (messages: ChatMessage[]) => void;
@@ -254,8 +269,8 @@ export function useChat({
     console.log('🔑 [CHAT HOOK] User ID (hashed):', userId || 'Not set');
   }, [userId]);
 
-  const askAi = useCallback(
-    async (prompt: string, options: AskAiOptions = {}) => {
+  const buildPromptRequest = useCallback(
+    (prompt: string, options: AskAiOptions = {}): BuildPromptResult => {
       const {
         modelId = 'gpt-5.2',
         attachments = [],
@@ -263,94 +278,27 @@ export function useChat({
         piiSettings,
       } = options;
 
+      if (!userId || userId.length < 10) {
+        throw new Error('Cannot send prompt: userId not ready');
+      }
+
       const sanitizedPiiSettings: PiiSettings = piiSettings
-        ? { skipAll: piiSettings.skipAll, entities: [...piiSettings.entities] }
+        ? {
+            skipAll: piiSettings.skipAll,
+            entities: [...piiSettings.entities],
+            requireApproval: !!piiSettings.requireApproval,
+          }
         : {
             skipAll: DEFAULT_PII_SETTINGS.skipAll,
             entities: [...DEFAULT_PII_SETTINGS.entities],
+            requireApproval: DEFAULT_PII_SETTINGS.requireApproval,
           };
       const piiEntities = sanitizedPiiSettings.skipAll
         ? undefined
         : sanitizedPiiSettings.entities;
       const skipPiiRedaction = sanitizedPiiSettings.skipAll ? true : undefined;
 
-      if (sanitizedPiiSettings.skipAll) {
-        console.log('🛡️ [CHAT] User opted out of PII redaction for this request');
-      } else {
-        console.log(
-          '🛡️ [CHAT] Redacting PII entities:',
-          sanitizedPiiSettings.entities.length
-        );
-      }
-
-      if (limitInfo?.limitReached) {
-        console.warn('🚫 [CHAT] Usage limit reached, blocking new prompt submission');
-        throw new Error('Usage limit reached');
-      }
-
-      if (!userId || userId.length < 10) {
-        console.error('❌ [CHAT] Cannot send prompt: userId not ready', userId);
-        console.error('❌ [CHAT] userId length:', userId?.length || 0);
-        throw new Error('Cannot send prompt: userId not ready');
-      }
-
       const trimmedPrompt = prompt.trim();
-      if (!trimmedPrompt && attachments.length === 0) {
-        console.warn('⚠️ [CHAT] No prompt or attachments provided');
-        return;
-      }
-
-      const STREAM_HAPTIC_MIN_INTERVAL_MS = 200;
-      let lastStreamHapticAt = 0;
-      let didHapticCompletion = false;
-      let didHapticError = false;
-      const hapticStreamTickThrottled = () => {
-        const now = Date.now();
-        if (now - lastStreamHapticAt < STREAM_HAPTIC_MIN_INTERVAL_MS) return;
-        lastStreamHapticAt = now;
-        hapticLight();
-      };
-      const hapticCompletionOnce = () => {
-        if (didHapticCompletion) return;
-        didHapticCompletion = true;
-        hapticHeavy();
-      };
-      const hapticErrorOnce = () => {
-        if (didHapticError) return;
-        didHapticError = true;
-        hapticError();
-      };
-
-      console.log('🚀 [CHAT] Starting chat request:', {
-        prompt: trimmedPrompt.substring(0, 100) + (trimmedPrompt.length > 100 ? '...' : ''),
-        modelId,
-        attachmentsCount: attachments.length,
-        webSearch,
-        userId,
-        piiRedactionEnabled: !sanitizedPiiSettings.skipAll,
-        piiEntityCount: sanitizedPiiSettings.entities.length,
-      });
-
-      // Request send haptic (after validation succeeds)
-      hapticMedium();
-
-      if (webSearch) {
-        console.log('🌐 [CHAT] Web search is ENABLED');
-      }
-
-      if (attachments.length > 0) {
-        console.log('📎 [CHAT] Processing attachments:', attachments.length);
-        attachments.forEach((attachment, index) => {
-          console.log(`📎 [CHAT] Attachment ${index + 1}:`, {
-            name: attachment.name,
-            type: attachment.type,
-            mimeType: attachment.mimeType,
-            size: attachment.size,
-            dataUrlLength: attachment.dataUrl?.length || 0,
-          });
-        });
-      }
-
       const userMessage: ChatMessage = {
         id: generateId(),
         role: 'user',
@@ -358,10 +306,6 @@ export function useChat({
         createdAt: Date.now(),
         attachments: attachments.length > 0 ? attachments : undefined,
       };
-
-      setMessages((prev) => [...prev, userMessage]);
-      setStatus('submitted');
-      lastPromptRef.current = trimmedPrompt;
 
       const hasImages = attachments.some((a) => a.type === 'image');
       const hasPdfs = attachments.some((a) => a.type === 'pdf');
@@ -407,10 +351,9 @@ export function useChat({
         ? ['web_search']
         : undefined;
 
-      // Build condensed context from previous messages (before the new user message)
       const condensedContext = buildCondensedContext(messages);
 
-      const promptPayload = {
+      const promptPayload: PromptRequestBase = {
         context: condensedContext,
         message: {
           id: userMessage.id,
@@ -429,6 +372,58 @@ export function useChat({
         images: imageAttachments.length > 0 ? imageAttachments : undefined,
         pdfs: pdfAttachments.length > 0 ? pdfAttachments : undefined,
       };
+
+      return {
+        promptPayload,
+        userMessage,
+        sanitizedPiiSettings,
+      };
+    },
+    [chatId, messages, userId]
+  );
+
+  const sendPromptRequest = useCallback(
+    async ({ promptPayload, userMessage, requestId }: SendPromptOptions) => {
+      if (limitInfo?.limitReached) {
+        console.warn('🚫 [CHAT] Usage limit reached, blocking new prompt submission');
+        throw new Error('Usage limit reached');
+      }
+
+      const resolvedUserId = userId || promptPayload.userId;
+      if (!resolvedUserId || resolvedUserId.length < 10) {
+        console.error('❌ [CHAT] Cannot send prompt: userId not ready', resolvedUserId);
+        throw new Error('Cannot send prompt: userId not ready');
+      }
+
+      const resolvedRequestId = requestId || generateUuid();
+
+      const STREAM_HAPTIC_MIN_INTERVAL_MS = 200;
+      let lastStreamHapticAt = 0;
+      let didHapticCompletion = false;
+      let didHapticError = false;
+      const hapticStreamTickThrottled = () => {
+        const now = Date.now();
+        if (now - lastStreamHapticAt < STREAM_HAPTIC_MIN_INTERVAL_MS) return;
+        lastStreamHapticAt = now;
+        hapticLight();
+      };
+      const hapticCompletionOnce = () => {
+        if (didHapticCompletion) return;
+        didHapticCompletion = true;
+        hapticHeavy();
+      };
+      const hapticErrorOnce = () => {
+        if (didHapticError) return;
+        didHapticError = true;
+        hapticError();
+      };
+
+      // Request send haptic (after validation succeeds)
+      hapticMedium();
+
+      setMessages((prev) => [...prev, userMessage]);
+      setStatus('submitted');
+      lastPromptRef.current = userMessage.content;
 
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -533,7 +528,7 @@ export function useChat({
 
         const ndjsonStream = streamNdjson(promptUrl, {
           method: 'POST',
-          headers: buildApiHeaders(userId),
+          headers: buildApiHeaders(resolvedUserId, resolvedRequestId),
           body: JSON.stringify(promptPayload),
           signal: controller.signal,
         });
@@ -663,7 +658,62 @@ export function useChat({
         controllerRef.current = null;
       }
     },
-    [userId, chatId, onFinish, limitInfo, messages]
+    [limitInfo, onFinish, userId]
+  );
+
+  const askAi = useCallback(
+    async (prompt: string, options: AskAiOptions = {}) => {
+      const { attachments = [], webSearch = false } = options;
+      const trimmedPrompt = prompt.trim();
+      if (!trimmedPrompt && attachments.length === 0) {
+        console.warn('⚠️ [CHAT] No prompt or attachments provided');
+        return;
+      }
+
+      const { promptPayload, userMessage, sanitizedPiiSettings } = buildPromptRequest(
+        prompt,
+        options
+      );
+
+      if (sanitizedPiiSettings.skipAll) {
+        console.log('🛡️ [CHAT] User opted out of PII redaction for this request');
+      } else {
+        console.log(
+          '🛡️ [CHAT] Redacting PII entities:',
+          sanitizedPiiSettings.entities.length
+        );
+      }
+
+      console.log('🚀 [CHAT] Starting chat request:', {
+        prompt: trimmedPrompt.substring(0, 100) + (trimmedPrompt.length > 100 ? '...' : ''),
+        modelId: promptPayload.modelId,
+        attachmentsCount: attachments.length,
+        webSearch,
+        userId: promptPayload.userId,
+        piiRedactionEnabled: !sanitizedPiiSettings.skipAll,
+        piiEntityCount: sanitizedPiiSettings.entities.length,
+      });
+
+      if (webSearch) {
+        console.log('🌐 [CHAT] Web search is ENABLED');
+      }
+
+      if (attachments.length > 0) {
+        console.log('📎 [CHAT] Processing attachments:', attachments.length);
+        attachments.forEach((attachment, index) => {
+          console.log(`📎 [CHAT] Attachment ${index + 1}:`, {
+            name: attachment.name,
+            type: attachment.type,
+            mimeType: attachment.mimeType,
+            size: attachment.size,
+            dataUrlLength: attachment.dataUrl?.length || 0,
+          });
+        });
+      }
+
+      await sendPromptRequest({ promptPayload, userMessage });
+    },
+    [buildPromptRequest, sendPromptRequest]
   );
 
   const stop = useCallback(() => {
@@ -702,6 +752,8 @@ export function useChat({
     chatId,
     limitInfo,
     askAi,
+    buildPromptRequest,
+    sendPromptRequest,
     stop,
     reload,
     setMessages,

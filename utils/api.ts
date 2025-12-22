@@ -67,13 +67,17 @@ export async function fetchWithErrorHandlers(
 /**
  * Build API request headers
  */
-export function buildApiHeaders(walletAddress?: string): HeadersInit {
+export function buildApiHeaders(walletAddress?: string, requestId?: string): HeadersInit {
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
   };
 
   if (walletAddress) {
     headers['x-wallet-address'] = walletAddress;
+  }
+
+  if (requestId) {
+    headers['X-Request-Id'] = requestId;
   }
 
   return headers;
@@ -132,4 +136,3 @@ export function calculateUsagePercentage(spent: number, max: number): string {
   const percentage = Math.min(100, Math.max(0, (spent / max) * 100));
   return `${Math.round(percentage)}%`;
 }
-

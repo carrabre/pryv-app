@@ -32,14 +32,20 @@ import { MultimodalInput } from '@/components/chat/MultimodalInput';
 import { Greeting } from '@/components/chat/Greeting';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { PiiSettingsModal } from '@/components/chat/PiiSettingsModal';
+import { PiiApprovalModal, type PiiPreviewKnobs } from '@/components/pii/PiiApprovalModal';
 import { PryvLogo } from '@/components/PryvLogo';
 import { ThemedButton } from '@/components/ThemedButton';
 import { ChatDrawer } from '@/components/ChatDrawer';
 import { SettingsIcon, SunIcon, MoonIcon, MenuIcon, PlusIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { supportsWebSearch, chatModels } from '@/constants/models';
+import { MAX_PDF_PAGES } from '@/constants/api';
+import type { PiiSettings } from '@/constants/pii';
 import type { Attachment } from '@/utils/attachments';
 import { hydrateContentWithPii } from '@/utils/piiSegments';
+import { generateUuid, ChatSDKError } from '@/utils/api';
+import { piiPreview, piiApprove } from '@/lib/pii/client';
+import type { PromptRequest, PromptRequestBase, PiiPreviewResponse } from '@/lib/pii/types';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { usePiiSettings } from '@/hooks/usePiiSettings';
 import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
@@ -66,6 +72,15 @@ export default function ChatScreen() {
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessagePreview, setEditingMessagePreview] = useState<string | null>(null);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [approvePreview, setApprovePreview] = useState<PiiPreviewResponse | null>(null);
+  const [approveDraftReq, setApproveDraftReq] = useState<PromptRequestBase | null>(null);
+  const [approveRequestId, setApproveRequestId] = useState<string | null>(null);
+  const [approveError, setApproveError] = useState<string | null>(null);
+  const [approveAttachments, setApproveAttachments] = useState<Attachment[]>([]);
+  const [isPreviewing, setIsPreviewing] = useState(false);
+  const [isApproving, setIsApproving] = useState(false);
+  const [isSendingApproved, setIsSendingApproved] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -128,6 +143,8 @@ export default function ChatScreen() {
     dataStream,
     chatId,
     askAi,
+    buildPromptRequest,
+    sendPromptRequest,
     stop,
     loadChat,
     startNewChat,
@@ -144,7 +161,9 @@ export default function ChatScreen() {
     isLoading: piiSettingsLoading,
     toggleSkipAll,
     toggleEntity,
-  } = usePiiSettings();
+    toggleRequireApproval,
+    setSettings: setPiiSettings,
+  } = usePiiSettings(userHash || undefined);
   const piiEnabled = !piiSettings.skipAll && piiSettings.entities.length > 0;
 
   // Use global chat history context for fetching individual chats
@@ -153,6 +172,44 @@ export default function ChatScreen() {
   const isStreamingRef = useRef(false);
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+
+  const resetApprovalState = useCallback(() => {
+    setApprovePreview(null);
+    setApproveDraftReq(null);
+    setApproveRequestId(null);
+    setApproveError(null);
+    setApproveAttachments([]);
+    setIsPreviewing(false);
+    setIsApproving(false);
+    setIsSendingApproved(false);
+  }, []);
+
+  const closeApprovalModal = useCallback(() => {
+    setApproveOpen(false);
+    resetApprovalState();
+  }, [resetApprovalState]);
+
+  const formatPiiError = useCallback((error: unknown) => {
+    if (error instanceof ChatSDKError) {
+      if (error.code === 'DRAFT_NOT_FOUND') {
+        return 'Draft not found. Please re-preview and try again.';
+      }
+      if (error.code === 'DRAFT_EXPIRED') {
+        return 'Draft expired. Please re-preview and approve again.';
+      }
+      if (error.code === 'offline:chat') {
+        return 'You are offline. Check your connection and try again.';
+      }
+      if (error.code === 'network_error') {
+        return 'Network error. Please try again.';
+      }
+      return error.cause || error.message;
+    }
+    if (error instanceof Error) {
+      return error.message;
+    }
+    return 'Unexpected error. Please try again.';
+  }, []);
 
   useEffect(() => {
     chatIdRef.current = chatId;
@@ -296,7 +353,9 @@ export default function ChatScreen() {
         updatedAt: now,
         isPlaceholder: true,
       });
-      setStreamingChatId(chatId);
+      if (!piiSettings.requireApproval) {
+        setStreamingChatId(chatId);
+      }
     }
     // Hide edit banner as soon as we submit a new request
     if (editingMessageId) {
@@ -314,7 +373,9 @@ export default function ChatScreen() {
     });
     setPromptStatus({
       type: 'info',
-      message: 'Sending… keep streaming until response arrives',
+      message: piiSettings.requireApproval
+        ? 'Preparing preview...'
+        : 'Sending... keep streaming until response arrives',
     });
 
     // Log web search details
@@ -334,6 +395,76 @@ export default function ChatScreen() {
           dataUrlPreview: attachment.dataUrl?.substring(0, 100) + '...',
         });
       });
+    }
+
+    if (piiSettings.requireApproval) {
+      const requestId = generateUuid();
+      setApproveRequestId(requestId);
+      setApproveOpen(true);
+      setApprovePreview(null);
+      setApproveError(null);
+      setApproveAttachments(attachments);
+      setIsPreviewing(true);
+
+      try {
+        const { promptPayload } = buildPromptRequest(prompt, {
+          modelId: selectedModel,
+          attachments,
+          webSearch,
+          piiSettings,
+        });
+
+        const skipAll = piiSettings.skipAll;
+        const redactText = !skipAll;
+        const redactImage = !skipAll;
+        const redactPdf = !skipAll;
+        const skipPiiRedaction = skipAll
+          ? true
+          : {
+              text: !redactText,
+              image: !redactImage,
+              pdf: !redactPdf,
+            };
+        const defaultFaceMethod: 'auto' | 'opencv' = __DEV__ ? 'opencv' : 'auto';
+        const defaultScoreThreshold = 0.5;
+
+        const draftReq: PromptRequestBase = {
+          ...(promptPayload as PromptRequestBase),
+          noPiiRedaction: skipAll || !redactText,
+          skipPiiRedaction,
+          piiEntities: skipAll ? undefined : piiSettings.entities,
+          piiConfig: {
+            preview: {
+              includeRedactedMedia: true,
+            },
+            image: {
+              scoreThreshold: defaultScoreThreshold,
+              faces: {
+                blur: true,
+                method: defaultFaceMethod,
+                detectionStrength: 0.85,
+                blurStrength: 0.9,
+              },
+            },
+            pdf: {
+              scoreThreshold: defaultScoreThreshold,
+              maxPages: MAX_PDF_PAGES,
+            },
+          },
+        };
+
+        setApproveDraftReq(draftReq);
+
+        const preview = await piiPreview(draftReq, { requestId });
+        setApprovePreview(preview);
+      } catch (error) {
+        setApproveError(formatPiiError(error));
+        setApproveOpen(true);
+        setStreamingChatId((current) => (chatId && current === chatId ? null : current));
+      } finally {
+        setIsPreviewing(false);
+      }
+      return;
     }
 
     try {
@@ -362,6 +493,149 @@ export default function ChatScreen() {
       });
     }
   };
+
+  const handleRepreview = useCallback(
+    async (nextSettings: PiiSettings, knobs: PiiPreviewKnobs) => {
+      if (!approveDraftReq) {
+        return;
+      }
+
+      const requestId = approveRequestId || generateUuid();
+      if (!approveRequestId) {
+        setApproveRequestId(requestId);
+      }
+
+      setIsPreviewing(true);
+      setApproveError(null);
+
+      const skipPiiRedaction = nextSettings.skipAll
+        ? true
+        : {
+            text: !knobs.redactText,
+            image: !knobs.redactImage,
+            pdf: !knobs.redactPdf,
+          };
+      const pdfMaxPages =
+        (approveDraftReq as any)?.piiConfig?.pdf?.maxPages ?? MAX_PDF_PAGES;
+      const faceMethod = __DEV__ ? 'opencv' : knobs.faceMethod;
+
+      const nextReq: PromptRequestBase = {
+        ...(approveDraftReq as PromptRequestBase),
+        noPiiRedaction: nextSettings.skipAll || !knobs.redactText,
+        skipPiiRedaction,
+        piiEntities: nextSettings.skipAll ? undefined : nextSettings.entities,
+        piiConfig: {
+          preview: {
+            includeRedactedMedia: knobs.includeRedactedMedia,
+          },
+          image: {
+            scoreThreshold: knobs.scoreThreshold,
+            faces: knobs.faceBlur
+              ? {
+                  blur: true,
+                  method: faceMethod,
+                  detectionStrength: knobs.faceDetectionStrength,
+                  blurStrength: knobs.faceBlurStrength,
+                }
+              : { blur: false },
+          },
+          pdf: {
+            scoreThreshold: knobs.scoreThreshold,
+            maxPages: pdfMaxPages,
+          },
+        },
+      };
+
+      setApproveDraftReq(nextReq);
+
+      try {
+        const preview = await piiPreview(nextReq, { requestId });
+        setApprovePreview(preview);
+        setPiiSettings(nextSettings);
+      } catch (error) {
+        setApproveError(formatPiiError(error));
+      } finally {
+        setIsPreviewing(false);
+      }
+    },
+    [approveDraftReq, approveRequestId, formatPiiError, setPiiSettings]
+  );
+
+  const handleApproveAndSend = useCallback(
+    async (nextContent: string) => {
+      if (!approvePreview || !approveDraftReq) {
+        return;
+      }
+
+      const requestId = approveRequestId || generateUuid();
+      if (!approveRequestId) {
+        setApproveRequestId(requestId);
+      }
+
+      setIsApproving(true);
+      setApproveError(null);
+
+      try {
+        const approval = await piiApprove(
+          { draftId: approvePreview.draftId, clientDigest: approvePreview.draftDigest },
+          { requestId }
+        );
+
+        const nextDraftReq: PromptRequestBase = {
+          ...(approveDraftReq as PromptRequestBase),
+          message: {
+            ...approveDraftReq.message,
+            content: nextContent,
+          },
+        };
+
+        setApproveDraftReq(nextDraftReq);
+
+        const promptReq: PromptRequest = {
+          ...(nextDraftReq as PromptRequest),
+          piiDraftId: approval.draftId,
+          piiApprovalToken: approval.approvalToken,
+        };
+
+        const userMessage: ChatHookMessage = {
+          id: nextDraftReq.message.id,
+          role: 'user',
+          content: nextContent,
+          createdAt: nextDraftReq.message.createdAt,
+          attachments: approveAttachments.length > 0 ? approveAttachments : undefined,
+        };
+
+        setIsSendingApproved(true);
+        setStreamingChatId((current) => (chatId ? chatId : current));
+        setApproveOpen(false);
+
+        await sendPromptRequest({
+          promptPayload: promptReq,
+          userMessage,
+          requestId,
+        });
+
+        resetApprovalState();
+      } catch (error) {
+        setStreamingChatId((current) => (chatId && current === chatId ? null : current));
+        setApproveError(formatPiiError(error));
+        setApproveOpen(true);
+      } finally {
+        setIsApproving(false);
+        setIsSendingApproved(false);
+      }
+    },
+    [
+      approveAttachments,
+      approveDraftReq,
+      approvePreview,
+      approveRequestId,
+      chatId,
+      formatPiiError,
+      resetApprovalState,
+      sendPromptRequest,
+    ]
+  );
 
   const handleThemeToggle = () => {
     // Toggle between light and dark, keeping system as an option in settings
@@ -913,12 +1187,27 @@ export default function ChatScreen() {
           </Pressable>
         </Modal>
 
+        <PiiApprovalModal
+          visible={approveOpen}
+          onClose={closeApprovalModal}
+          preview={approvePreview}
+          draftReq={approveDraftReq}
+          piiSettings={piiSettings}
+          isPreviewing={isPreviewing}
+          isApproving={isApproving}
+          isSending={isSendingApproved}
+          errorMessage={approveError}
+          onRepreview={handleRepreview}
+          onApproveAndSend={handleApproveAndSend}
+        />
+
         <PiiSettingsModal
           visible={showPiiModal}
           onClose={() => setShowPiiModal(false)}
           settings={piiSettings}
           toggleSkipAll={toggleSkipAll}
           toggleEntity={toggleEntity}
+          toggleRequireApproval={toggleRequireApproval}
         />
       </SafeAreaView>
     </GestureDetector>

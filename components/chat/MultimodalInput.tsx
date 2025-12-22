@@ -26,7 +26,7 @@ import {
   GlobeIcon,
 } from '@/components/icons';
 import { PiiToggleButton } from '@/components/chat/PiiToggleButton';
-import { pickFiles, pickImages, takePhoto, type Attachment } from '@/utils/attachments';
+import { pickFiles, pickImages, takePhoto, type Attachment, type PickResult } from '@/utils/attachments';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import type { ChatStatus } from '@/hooks/useChat';
 
@@ -78,8 +78,8 @@ export function MultimodalInput({
     try {
       hapticLight();
 
-      const pickAndHandle = async (picker: () => Promise<Attachment[]>) => {
-        const files = await picker();
+      const pickAndHandle = async (picker: () => Promise<PickResult>) => {
+        const { attachments: files, warnings } = await picker();
         if (files.length === 0) return;
 
         console.log('📎 [INPUT] Files picked:', files.length);
@@ -89,6 +89,8 @@ export function MultimodalInput({
             type: file.type,
             mimeType: file.mimeType,
             size: file.size,
+            wasCompressed: file.wasCompressed,
+            originalSize: file.originalSize,
             dataUrlLength: file.dataUrl?.length || 0,
           });
 
@@ -108,6 +110,17 @@ export function MultimodalInput({
           type: 'success',
           text1: `Added ${files.length} file${files.length > 1 ? 's' : ''}`,
         });
+
+        if (warnings?.length) {
+          const skipped = warnings.some((w) => w.toLowerCase().includes('skipped'));
+          // Keep this concise to avoid toast spam; details are already in console.
+          Toast.show({
+            type: skipped ? 'error' : 'info',
+            text1: skipped ? 'Some files were skipped' : warnings.length === 1 ? 'Attachment adjusted' : 'Attachments adjusted',
+            text2: warnings[0],
+          });
+          console.log('ℹ️ [INPUT] Attachment warnings:', warnings);
+        }
       };
 
       if (Platform.OS === 'ios') {
