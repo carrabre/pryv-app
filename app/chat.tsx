@@ -42,6 +42,7 @@ import { supportsWebSearch, chatModels } from '@/constants/models';
 import { MAX_PDF_PAGES } from '@/constants/api';
 import type { PiiSettings } from '@/constants/pii';
 import type { Attachment } from '@/utils/attachments';
+import { getAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import { hydrateContentWithPii } from '@/utils/piiSegments';
 import { generateUuid, ChatSDKError } from '@/utils/api';
 import { piiPreview, piiApprove } from '@/lib/pii/client';
@@ -114,25 +115,25 @@ export default function ChatScreen() {
   } = useChatHistoryContext();
 
   const handleAssistantFinish = useCallback(
-    (assistantMessage: ChatHookMessage) => {
-      const activeChatId = chatIdRef.current;
-      if (!activeChatId) {
+    (assistantMessage: ChatHookMessage, info?: { chatId: string }) => {
+      const finishedChatId = info?.chatId || chatIdRef.current;
+      if (!finishedChatId) {
         return;
       }
 
       upsertLocalChat({
-        id: activeChatId,
+        id: finishedChatId,
         title: lastPromptTitleRef.current,
         updatedAt: assistantMessage?.createdAt ?? Date.now(),
         isPlaceholder: false,
       });
       if (assistantMessage?.metadata?.piiSegments?.length) {
-        cacheMessagePiiSegments(activeChatId, assistantMessage.id, assistantMessage.metadata.piiSegments);
+        cacheMessagePiiSegments(finishedChatId, assistantMessage.id, assistantMessage.metadata.piiSegments);
       }
       if (assistantMessage?.metadata?.piiParameters) {
-        cacheChatPiiParameters(activeChatId, assistantMessage.metadata.piiParameters);
+        cacheChatPiiParameters(finishedChatId, assistantMessage.metadata.piiParameters);
       }
-      setStreamingChatId((current) => (current === activeChatId ? null : current));
+      setStreamingChatId((current) => (current === finishedChatId ? null : current));
     },
     [cacheChatPiiParameters, cacheMessagePiiSegments, upsertLocalChat]
   );
@@ -165,6 +166,7 @@ export default function ChatScreen() {
     setSettings: setPiiSettings,
   } = usePiiSettings(userHash || undefined);
   const piiEnabled = !piiSettings.skipAll && piiSettings.entities.length > 0;
+  const isAnotherChatStreaming = streamingChatId !== null && streamingChatId !== chatId;
 
   // Use global chat history context for fetching individual chats
   const appStateRef = useRef(AppState.currentState);
@@ -226,6 +228,21 @@ export default function ChatScreen() {
     const firstLine = trimmed.split(/\r?\n/)[0];
     return firstLine.length > 60 ? `${firstLine.slice(0, 57)}…` : firstLine;
   }, []);
+
+  const ensureAttachmentPrompt = useCallback(
+    (content: string, draftReq: PromptRequestBase | null) => {
+      if (content.trim().length > 0) {
+        return content;
+      }
+      const hasImages = Boolean((draftReq as any)?.images?.length);
+      const hasPdfs = Boolean((draftReq as any)?.pdfs?.length);
+      if (!hasImages && !hasPdfs) {
+        return content;
+      }
+      return getAttachmentPlaceholder({ hasImages, hasPdfs });
+    },
+    []
+  );
 
   const deriveTitleFromMessages = useCallback(
     (chatMessages: Array<{ role: 'user' | 'assistant'; content: string }>) => {
@@ -340,21 +357,22 @@ export default function ChatScreen() {
       return;
     }
 
+    const submittedChatId = chatId;
     const wasEditingMessageId = editingMessageId;
     const prompt = input;
     const optimisticTitle = buildChatTitle(prompt);
     lastPromptTitleRef.current = optimisticTitle;
-    if (chatId) {
+    if (submittedChatId) {
       const now = Date.now();
       upsertLocalChat({
-        id: chatId,
+        id: submittedChatId,
         title: optimisticTitle,
         createdAt: now,
         updatedAt: now,
         isPlaceholder: true,
       });
       if (!piiSettings.requireApproval) {
-        setStreamingChatId(chatId);
+        setStreamingChatId(submittedChatId);
       }
     }
     // Hide edit banner as soon as we submit a new request
@@ -460,7 +478,9 @@ export default function ChatScreen() {
       } catch (error) {
         setApproveError(formatPiiError(error));
         setApproveOpen(true);
-        setStreamingChatId((current) => (chatId && current === chatId ? null : current));
+        setStreamingChatId((current) =>
+          submittedChatId && current === submittedChatId ? null : current
+        );
       } finally {
         setIsPreviewing(false);
       }
@@ -482,10 +502,12 @@ export default function ChatScreen() {
       }
       setPromptStatus({
         type: 'success',
-        message: `Chat ${chatId} stored (status: ready)`,
+        message: `Chat ${submittedChatId} stored (status: ready)`,
       });
     } catch (error) {
-      setStreamingChatId((current) => (chatId && current === chatId ? null : current));
+      setStreamingChatId((current) =>
+        submittedChatId && current === submittedChatId ? null : current
+      );
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
       setPromptStatus({
         type: 'error',
@@ -495,7 +517,7 @@ export default function ChatScreen() {
   };
 
   const handleRepreview = useCallback(
-    async (nextSettings: PiiSettings, knobs: PiiPreviewKnobs) => {
+    async (nextSettings: PiiSettings, knobs: PiiPreviewKnobs, nextContent: string) => {
       if (!approveDraftReq) {
         return;
       }
@@ -519,8 +541,17 @@ export default function ChatScreen() {
         (approveDraftReq as any)?.piiConfig?.pdf?.maxPages ?? MAX_PDF_PAGES;
       const faceMethod = __DEV__ ? 'opencv' : knobs.faceMethod;
 
+      const baseContent =
+        typeof nextContent === 'string'
+          ? nextContent
+          : (approveDraftReq as PromptRequestBase).message?.content ?? '';
+      const resolvedContent = ensureAttachmentPrompt(baseContent, approveDraftReq);
       const nextReq: PromptRequestBase = {
         ...(approveDraftReq as PromptRequestBase),
+        message: {
+          ...(approveDraftReq as PromptRequestBase).message,
+          content: resolvedContent,
+        },
         noPiiRedaction: nextSettings.skipAll || !knobs.redactText,
         skipPiiRedaction,
         piiEntities: nextSettings.skipAll ? undefined : nextSettings.entities,
@@ -558,7 +589,7 @@ export default function ChatScreen() {
         setIsPreviewing(false);
       }
     },
-    [approveDraftReq, approveRequestId, formatPiiError, setPiiSettings]
+    [approveDraftReq, approveRequestId, ensureAttachmentPrompt, formatPiiError, setPiiSettings]
   );
 
   const handleApproveAndSend = useCallback(
@@ -567,6 +598,7 @@ export default function ChatScreen() {
         return;
       }
 
+      const submittedChatId = chatId;
       const requestId = approveRequestId || generateUuid();
       if (!approveRequestId) {
         setApproveRequestId(requestId);
@@ -581,11 +613,12 @@ export default function ChatScreen() {
           { requestId }
         );
 
+        const resolvedContent = ensureAttachmentPrompt(nextContent, approveDraftReq);
         const nextDraftReq: PromptRequestBase = {
           ...(approveDraftReq as PromptRequestBase),
           message: {
             ...approveDraftReq.message,
-            content: nextContent,
+            content: resolvedContent,
           },
         };
 
@@ -606,7 +639,7 @@ export default function ChatScreen() {
         };
 
         setIsSendingApproved(true);
-        setStreamingChatId((current) => (chatId ? chatId : current));
+        setStreamingChatId((current) => (submittedChatId ? submittedChatId : current));
         setApproveOpen(false);
 
         await sendPromptRequest({
@@ -617,7 +650,9 @@ export default function ChatScreen() {
 
         resetApprovalState();
       } catch (error) {
-        setStreamingChatId((current) => (chatId && current === chatId ? null : current));
+        setStreamingChatId((current) =>
+          submittedChatId && current === submittedChatId ? null : current
+        );
         setApproveError(formatPiiError(error));
         setApproveOpen(true);
       } finally {
@@ -631,6 +666,7 @@ export default function ChatScreen() {
       approvePreview,
       approveRequestId,
       chatId,
+      ensureAttachmentPrompt,
       formatPiiError,
       resetApprovalState,
       sendPromptRequest,
@@ -1123,7 +1159,7 @@ export default function ChatScreen() {
               onSubmit={handleSubmit}
               onStop={handleStopStreaming}
               status={status}
-              disabled={!isAuthenticated || !userHash || userHash.length < 10}
+              disabled={!isAuthenticated || !userHash || userHash.length < 10 || isAnotherChatStreaming}
               onPressPiiSettings={() => setShowPiiModal(true)}
               piiEnabled={piiEnabled}
               piiCount={piiSettings.entities.length}
