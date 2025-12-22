@@ -28,6 +28,7 @@ interface PiiSettingsModalProps {
   settings: PiiSettings;
   toggleSkipAll: () => void;
   toggleEntity: (entity: PiiEntity) => void;
+  toggleRequireApproval: () => void;
 }
 
 export function PiiSettingsModal({
@@ -36,6 +37,7 @@ export function PiiSettingsModal({
   settings,
   toggleSkipAll,
   toggleEntity,
+  toggleRequireApproval,
 }: PiiSettingsModalProps) {
   const background = useThemeColor({}, 'background');
   const border = useThemeColor({}, 'border');
@@ -219,6 +221,43 @@ export function PiiSettingsModal({
 
             {!settings.skipAll && (
               <>
+                <View style={{ marginBottom: 16, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: border }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      hapticLight();
+                      toggleRequireApproval();
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: 6,
+                        borderWidth: 1.5,
+                        borderColor: settings.requireApproval ? brandBlue : border,
+                        backgroundColor: settings.requireApproval ? brandBlue : 'transparent',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 12,
+                      }}
+                    >
+                      {settings.requireApproval && <CheckIcon size={14} color="#FFFFFF" />}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 15, fontWeight: '600', color: text }}>
+                        Require approval before sending
+                      </Text>
+                      <Text style={{ fontSize: 12, color: muted }}>
+                        Preview and confirm redaction before it is sent.
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                </View>
                 <View style={{ marginBottom: 16 }}>
                   <View
                     style={{

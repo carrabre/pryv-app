@@ -15,6 +15,8 @@ export const buildTeeEnclaveUrl = (path: string): string | undefined => {
 // API Endpoints
 export const API_ENDPOINTS = {
   prompt: '/prompt',
+  piiPreview: '/pii/preview',
+  piiApprove: '/pii/approve',
   userHash: '/user-hash',
   user: '/user',
   subscriptionStatus: '/subscription-status',
@@ -24,8 +26,10 @@ export const API_ENDPOINTS = {
 } as const;
 
 // File size limits
-export const MAX_VISION_IMAGE_MB = 1.5;
-export const MAX_VISION_IMAGE_BYTES = 1.5 * 1024 * 1024;
+// Images are sent inline as base64 data URLs in JSON payloads (PII preview + prompt).
+// Server/proxy request-body limits are commonly ~1–2MB; keep this conservative to avoid HTTP 413.
+export const MAX_VISION_IMAGE_MB = 1.0;
+export const MAX_VISION_IMAGE_BYTES = MAX_VISION_IMAGE_MB * 1024 * 1024;
 export const MAX_VISION_IMAGES = 5;
 export const MAX_PDF_MB = 32;
 export const MAX_PDF_BYTES = 32 * 1024 * 1024;
