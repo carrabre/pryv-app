@@ -159,7 +159,12 @@ const buildCondensedContext = (messages: ChatMessage[]): string => {
   return recentMessages
     .map((msg) => {
       const role = msg.role === 'user' ? 'User' : 'Assistant';
-      return `${role}: ${msg.content}`;
+      const replacements = msg.metadata?.piiParameters;
+      const content =
+        replacements && Object.keys(replacements).length > 0
+          ? hydrateContentWithPii(msg.content, replacements).text
+          : msg.content;
+      return `${role}: ${content}`;
     })
     .join('\n');
 };

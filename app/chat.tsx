@@ -43,7 +43,7 @@ import { MAX_PDF_PAGES } from '@/constants/api';
 import type { PiiSettings } from '@/constants/pii';
 import type { Attachment } from '@/utils/attachments';
 import { getAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
-import { hydrateContentWithPii } from '@/utils/piiSegments';
+import { hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
 import { generateUuid, ChatSDKError } from '@/utils/api';
 import { piiPreview, piiApprove } from '@/lib/pii/client';
 import type { PromptRequest, PromptRequestBase, PiiPreviewResponse } from '@/lib/pii/types';
@@ -517,15 +517,13 @@ export default function ChatScreen() {
   };
 
   const handleRepreview = useCallback(
-    async (nextSettings: PiiSettings, knobs: PiiPreviewKnobs, nextContent: string) => {
+    async (nextSettings: PiiSettings, knobs: PiiPreviewKnobs, nextContent?: string) => {
       if (!approveDraftReq) {
         return;
       }
 
-      const requestId = approveRequestId || generateUuid();
-      if (!approveRequestId) {
-        setApproveRequestId(requestId);
-      }
+      const requestId = generateUuid();
+      setApproveRequestId(requestId);
 
       setIsPreviewing(true);
       setApproveError(null);
@@ -589,11 +587,19 @@ export default function ChatScreen() {
         setIsPreviewing(false);
       }
     },
-    [approveDraftReq, approveRequestId, ensureAttachmentPrompt, formatPiiError, setPiiSettings]
+    [approveDraftReq, ensureAttachmentPrompt, formatPiiError, setPiiSettings]
   );
 
   const handleApproveAndSend = useCallback(
-    async (nextContent: string) => {
+    async ({
+      redactedPrompt,
+      hydratedPrompt,
+      piiParameters,
+    }: {
+      redactedPrompt: string;
+      hydratedPrompt: string;
+      piiParameters?: Record<string, string>;
+    }) => {
       if (!approvePreview || !approveDraftReq) {
         return;
       }
@@ -613,7 +619,7 @@ export default function ChatScreen() {
           { requestId }
         );
 
-        const resolvedContent = ensureAttachmentPrompt(nextContent, approveDraftReq);
+        const resolvedContent = ensureAttachmentPrompt(hydratedPrompt, approveDraftReq);
         const nextDraftReq: PromptRequestBase = {
           ...(approveDraftReq as PromptRequestBase),
           message: {
@@ -630,12 +636,19 @@ export default function ChatScreen() {
           piiApprovalToken: approval.approvalToken,
         };
 
+        const hasPiiParameters = Boolean(piiParameters && Object.keys(piiParameters).length > 0);
         const userMessage: ChatHookMessage = {
           id: nextDraftReq.message.id,
           role: 'user',
-          content: nextContent,
+          content: redactedPrompt,
           createdAt: nextDraftReq.message.createdAt,
           attachments: approveAttachments.length > 0 ? approveAttachments : undefined,
+          metadata: hasPiiParameters
+            ? {
+                piiParameters,
+                piiRedactionCounts: summarizePiiPlaceholders(Object.keys(piiParameters || {})),
+              }
+            : undefined,
         };
 
         setIsSendingApproved(true);
@@ -759,6 +772,15 @@ export default function ChatScreen() {
           createdAt: msg.createdAt,
           attachments: msg.attachments,
         };
+
+        if (baseMessage.role === 'user' && replacements) {
+          return {
+            ...baseMessage,
+            metadata: {
+              piiParameters: replacements,
+            },
+          };
+        }
 
         if (baseMessage.role === 'assistant' && typeof baseMessage.content === 'string') {
           if (replacements) {

@@ -61,8 +61,12 @@ interface PiiApprovalModalProps {
   isApproving: boolean;
   isSending: boolean;
   errorMessage?: string | null;
-  onRepreview: (nextSettings: PiiSettings, knobs: PiiPreviewKnobs, nextContent: string) => void;
-  onApproveAndSend: (nextContent: string) => void;
+  onRepreview: (nextSettings: PiiSettings, knobs: PiiPreviewKnobs, nextContent?: string) => void;
+  onApproveAndSend: (payload: {
+    redactedPrompt: string;
+    hydratedPrompt: string;
+    piiParameters?: Record<string, string>;
+  }) => void;
 }
 
 const clamp = (value: number, min: number, max: number) =>
@@ -72,6 +76,7 @@ const toFixed = (value: number, digits = 2) => value.toFixed(digits);
 
 const PLACEHOLDER_PATTERN = /<([A-Z_]+)_(\d+)>/;
 const PLACEHOLDER_GLOBAL_PATTERN = /<([A-Z_]+)_(\d+)>/g;
+const PLACEHOLDER_VALUE_PATTERN = /^<([A-Z_]+)_(\d+)>$/;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -103,15 +108,361 @@ const remapPlaceholders = (content: string, remap: Record<string, string>) => {
   return content.replace(matcher, (match) => remap[match] ?? match);
 };
 
+const normalizePlaceholderToken = (value: string) =>
+  value.replace(/[^A-Za-z0-9]+/g, '').toLowerCase();
+
+const isPlaceholderLikeValue = (value: string, placeholder?: string) => {
+  const trimmed = value?.trim();
+  if (!trimmed) return false;
+  if (PLACEHOLDER_VALUE_PATTERN.test(trimmed)) return true;
+  if (!placeholder) return false;
+  return normalizePlaceholderToken(trimmed) === normalizePlaceholderToken(placeholder);
+};
+
+const normalizePreviewParameterKeys = (
+  previewParameters: Record<string, string>,
+  promptText: string,
+  cachedParameters: Record<string, string>
+) => {
+  const placeholders = extractPlaceholders(promptText);
+  const tokenToPlaceholder = new Map<string, string>();
+  placeholders.forEach((placeholder) => {
+    tokenToPlaceholder.set(normalizePlaceholderToken(placeholder), placeholder);
+  });
+  Object.keys(cachedParameters).forEach((placeholder) => {
+    tokenToPlaceholder.set(normalizePlaceholderToken(placeholder), placeholder);
+  });
+
+  const normalized: Record<string, string> = {};
+  Object.entries(previewParameters).forEach(([key, value]) => {
+    const normalizedKey =
+      tokenToPlaceholder.get(normalizePlaceholderToken(key)) ?? key;
+    const existing = normalized[normalizedKey];
+    if (typeof existing === 'undefined') {
+      normalized[normalizedKey] = value;
+      return;
+    }
+    const existingIsPlaceholder = isPlaceholderLikeValue(existing, normalizedKey);
+    const incomingIsPlaceholder = isPlaceholderLikeValue(value, normalizedKey);
+    if (existingIsPlaceholder && !incomingIsPlaceholder) {
+      normalized[normalizedKey] = value;
+    }
+  });
+  return normalized;
+};
+
+const normalizePreviewParameters = (
+  previewParameters: Record<string, string>,
+  cachedParameters: Record<string, string>
+) => {
+  const normalized: Record<string, string> = { ...previewParameters };
+  Object.entries(previewParameters).forEach(([key, value]) => {
+    if (typeof value !== 'string') return;
+    const cachedValue = cachedParameters[key];
+    if (!cachedValue || cachedValue === value) return;
+    if (isPlaceholderLikeValue(value, key)) {
+      normalized[key] = cachedValue;
+    }
+  });
+  return normalized;
+};
+
+type PromptPart = { type: 'text' | 'placeholder'; value: string };
+
+const splitPromptParts = (promptText: string): PromptPart[] => {
+  if (!promptText) return [];
+  const parts: PromptPart[] = [];
+  let lastIndex = 0;
+  const pattern = new RegExp(PLACEHOLDER_GLOBAL_PATTERN);
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(promptText)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ type: 'text', value: promptText.slice(lastIndex, match.index) });
+    }
+    parts.push({ type: 'placeholder', value: match[0] });
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < promptText.length) {
+    parts.push({ type: 'text', value: promptText.slice(lastIndex) });
+  }
+  return parts;
+};
+
+const matchesLiteralAt = (content: string, start: number, literal: string) => {
+  if (!literal) return true;
+  if (content.startsWith(literal, start)) return true;
+  const slice = content.slice(start, start + literal.length);
+  return slice.toLowerCase() === literal.toLowerCase();
+};
+
+const findLiteralIndex = (content: string, start: number, literal: string) => {
+  if (!literal) return start;
+  const direct = content.indexOf(literal, start);
+  if (direct !== -1) return direct;
+  return content.toLowerCase().indexOf(literal.toLowerCase(), start);
+};
+
+const isSkippableLiteral = (value: string) => !/[A-Za-z0-9]/.test(value);
+
+const findNextTextPart = (parts: PromptPart[], startIndex: number) => {
+  for (let index = startIndex + 1; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (part.type === 'text') {
+      return { value: part.value, index };
+    }
+  }
+  return null;
+};
+
+const hasPlaceholderAfter = (parts: PromptPart[], startIndex: number) => {
+  for (let index = startIndex + 1; index < parts.length; index += 1) {
+    if (parts[index].type === 'placeholder') {
+      return true;
+    }
+  }
+  return false;
+};
+
+const extractPlaceholderOccurrences = (promptText: string, rawPrompt: string) => {
+  if (!promptText || !rawPrompt) return null;
+  const parts = splitPromptParts(promptText);
+  if (parts.length === 0) return null;
+
+  const occurrences: Array<{ placeholder: string; value: string }> = [];
+  let rawIndex = 0;
+
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (part.type === 'text') {
+      if (!part.value) continue;
+      if (matchesLiteralAt(rawPrompt, rawIndex, part.value)) {
+        rawIndex += part.value.length;
+        continue;
+      }
+      const nextIndex = findLiteralIndex(rawPrompt, rawIndex, part.value);
+      if (nextIndex === -1) {
+        if (index === parts.length - 1 && isSkippableLiteral(part.value)) {
+          return occurrences;
+        }
+        return null;
+      }
+      if (nextIndex > rawIndex && (index === 0 || parts[index - 1].type !== 'placeholder')) {
+        return null;
+      }
+      rawIndex = nextIndex + part.value.length;
+      continue;
+    }
+
+    const nextText = findNextTextPart(parts, index);
+    if (!nextText) {
+      occurrences.push({ placeholder: part.value, value: rawPrompt.slice(rawIndex) });
+      rawIndex = rawPrompt.length;
+      continue;
+    }
+
+    const nextIndex = findLiteralIndex(rawPrompt, rawIndex, nextText.value);
+    if (nextIndex === -1) {
+      if (!hasPlaceholderAfter(parts, nextText.index) && isSkippableLiteral(nextText.value)) {
+        occurrences.push({ placeholder: part.value, value: rawPrompt.slice(rawIndex) });
+        rawIndex = rawPrompt.length;
+        continue;
+      }
+      return null;
+    }
+    occurrences.push({ placeholder: part.value, value: rawPrompt.slice(rawIndex, nextIndex) });
+    rawIndex = nextIndex;
+  }
+
+  return occurrences;
+};
+
+const fillPreviewParametersFromRawPrompt = (
+  promptText: string,
+  rawPrompt: string,
+  previewParameters: Record<string, string>,
+  cachedParameters: Record<string, string>
+) => {
+  const occurrences = extractPlaceholderOccurrences(promptText, rawPrompt);
+  if (!occurrences || occurrences.length === 0) {
+    return previewParameters;
+  }
+
+  const nextParameters: Record<string, string> = { ...previewParameters };
+  occurrences.forEach(({ placeholder, value }) => {
+    if (!value) return;
+    const existing = nextParameters[placeholder];
+    if (existing && !isPlaceholderLikeValue(existing, placeholder)) {
+      return;
+    }
+    const cachedValue = cachedParameters[placeholder];
+    if (cachedValue && !isPlaceholderLikeValue(cachedValue, placeholder)) {
+      nextParameters[placeholder] = cachedValue;
+      return;
+    }
+    if (!isPlaceholderLikeValue(value, placeholder)) {
+      nextParameters[placeholder] = value;
+    }
+  });
+
+  return nextParameters;
+};
+
+const expandPreviewParametersFromRawPrompt = (
+  promptText: string,
+  rawPrompt: string,
+  previewParameters: Record<string, string>,
+  cachedParameters: Record<string, string>
+) => {
+  if (!promptText || !rawPrompt) {
+    return { promptText, previewParameters };
+  }
+
+  const placeholderList = extractPlaceholders(promptText);
+  const placeholderCounts = placeholderList.reduce<Record<string, number>>((acc, placeholder) => {
+    acc[placeholder] = (acc[placeholder] ?? 0) + 1;
+    return acc;
+  }, {});
+  const hasDuplicates = Object.values(placeholderCounts).some((count) => count > 1);
+  if (!hasDuplicates) {
+    return { promptText, previewParameters };
+  }
+
+  const occurrences = extractPlaceholderOccurrences(promptText, rawPrompt);
+  if (!occurrences || occurrences.length === 0) {
+    return { promptText, previewParameters };
+  }
+
+  const valuesByPlaceholder = occurrences.reduce<Record<string, string[]>>((acc, item) => {
+    if (!acc[item.placeholder]) {
+      acc[item.placeholder] = [];
+    }
+    acc[item.placeholder].push(item.value);
+    return acc;
+  }, {});
+
+  const expandTargets = Object.entries(valuesByPlaceholder).filter(
+    ([, values]) => new Set(values).size > 1
+  );
+  if (expandTargets.length === 0) {
+    return { promptText, previewParameters };
+  }
+
+  const usedIndicesByType: Record<string, Set<number>> = {};
+  const registerPlaceholder = (placeholder: string) => {
+    const meta = parsePlaceholder(placeholder);
+    if (!meta) return;
+    if (!usedIndicesByType[meta.entityType]) {
+      usedIndicesByType[meta.entityType] = new Set();
+    }
+    usedIndicesByType[meta.entityType].add(meta.index);
+  };
+
+  const uniquePlaceholders = new Set<string>([
+    ...Object.keys(previewParameters),
+    ...Object.keys(cachedParameters),
+    ...placeholderList,
+  ]);
+  uniquePlaceholders.forEach(registerPlaceholder);
+
+  const getNextIndex = (entityType: string) => {
+    if (!usedIndicesByType[entityType]) {
+      usedIndicesByType[entityType] = new Set();
+    }
+    const used = usedIndicesByType[entityType];
+    let index = 1;
+    while (used.has(index)) {
+      index += 1;
+    }
+    used.add(index);
+    return index;
+  };
+
+  const allocatePlaceholder = (entityType: string) => `<${entityType}_${getNextIndex(entityType)}>`;
+
+  const valueMaps = new Map<string, Map<string, string>>();
+  const expandedPlaceholders = new Set<string>();
+
+  expandTargets.forEach(([placeholder, values]) => {
+    const meta = parsePlaceholder(placeholder);
+    if (!meta) return;
+    const distinctValues = Array.from(new Set(values));
+    const cachedValue = cachedParameters[placeholder];
+    const retainedValue =
+      cachedValue && distinctValues.includes(cachedValue) ? cachedValue : distinctValues[0];
+    const map = new Map<string, string>();
+    map.set(retainedValue, placeholder);
+    expandedPlaceholders.add(placeholder);
+    distinctValues.forEach((value) => {
+      if (map.has(value)) return;
+      const nextPlaceholder = allocatePlaceholder(meta.entityType);
+      map.set(value, nextPlaceholder);
+      expandedPlaceholders.add(nextPlaceholder);
+    });
+    valueMaps.set(placeholder, map);
+  });
+
+  if (valueMaps.size === 0) {
+    return { promptText, previewParameters };
+  }
+
+  const parts = splitPromptParts(promptText);
+  const expandedParameters: Record<string, string> = { ...previewParameters };
+  let occurrenceIndex = 0;
+  const rebuiltPrompt = parts
+    .map((part) => {
+      if (part.type === 'text') return part.value;
+      const occurrence = occurrences[occurrenceIndex];
+      occurrenceIndex += 1;
+      if (!occurrence) return part.value;
+      const map = valueMaps.get(occurrence.placeholder);
+      const assigned = map?.get(occurrence.value) ?? occurrence.placeholder;
+      if (
+        expandedPlaceholders.has(assigned) ||
+        typeof expandedParameters[assigned] === 'undefined'
+      ) {
+        expandedParameters[assigned] = occurrence.value;
+      }
+      return assigned;
+    })
+    .join('');
+
+  return { promptText: rebuiltPrompt, previewParameters: expandedParameters };
+};
+
 const stabilizePiiPreview = (
   promptText: string,
   previewParameters: Record<string, string>,
   cachedParameters: Record<string, string>,
-  reservedPlaceholders: Set<string>
+  reservedPlaceholders: Set<string>,
+  rawPrompt?: string
 ) => {
-  if (!promptText || Object.keys(previewParameters).length === 0) {
+  const normalizedPreviewParameters = normalizePreviewParameters(
+    normalizePreviewParameterKeys(previewParameters, promptText, cachedParameters),
+    cachedParameters
+  );
+  const hydratedPreviewParameters = rawPrompt
+    ? fillPreviewParametersFromRawPrompt(
+        promptText,
+        rawPrompt,
+        normalizedPreviewParameters,
+        cachedParameters
+      )
+    : normalizedPreviewParameters;
+  const expanded = rawPrompt
+    ? expandPreviewParametersFromRawPrompt(
+        promptText,
+        rawPrompt,
+        hydratedPreviewParameters,
+        cachedParameters
+      )
+    : { promptText, previewParameters: hydratedPreviewParameters };
+
+  const resolvedPromptText = expanded.promptText;
+  const resolvedPreviewParameters = expanded.previewParameters;
+
+  if (!resolvedPromptText || Object.keys(resolvedPreviewParameters).length === 0) {
     return {
-      promptText,
+      promptText: resolvedPromptText,
       parameters: cachedParameters,
     };
   }
@@ -192,7 +543,7 @@ const stabilizePiiPreview = (
   const stableParameters: Record<string, string> = { ...activeCachedParameters };
   const placeholderRemap: Record<string, string> = {};
 
-  Object.entries(previewParameters).forEach(([previewPlaceholder, value]) => {
+  Object.entries(resolvedPreviewParameters).forEach(([previewPlaceholder, value]) => {
     const meta = parsePlaceholder(previewPlaceholder);
     const entityType = meta?.entityType ?? 'UNKNOWN';
     const bucketKey = `${entityType}|${value}`;
@@ -218,7 +569,7 @@ const stabilizePiiPreview = (
     stableParameters[stablePlaceholder] = value;
   });
 
-  const remappedPrompt = remapPlaceholders(promptText, placeholderRemap);
+  const remappedPrompt = remapPlaceholders(resolvedPromptText, placeholderRemap);
   const mergedParameters = {
     ...cachedParameters,
     ...stableParameters,
@@ -291,6 +642,42 @@ const extractPdfSource = (
   return { omitted: false, url, base64, name };
 };
 
+const isImageContentPart = (part: ContentPart | null) => {
+  if (!part || typeof part !== 'object') return false;
+  const typed = part as any;
+  if (typed.type === 'input_image' || typed.type === 'image' || typed.type === 'image_url') {
+    return true;
+  }
+  return Boolean(
+    typed.image_url ||
+      typed.imageUrl ||
+      typed.image ||
+      typed.redacted_image_url ||
+      typed.redactedImageUrl ||
+      typed.image_url_redacted ||
+      typed.original_image_url ||
+      typed.originalImageUrl ||
+      typed.image_url_original
+  );
+};
+
+const isPdfContentPart = (part: ContentPart | null) => {
+  if (!part || typeof part !== 'object') return false;
+  const typed = part as any;
+  if (typed.type === 'input_pdf' || typed.type === 'pdf' || typed.type === 'pdf_url') {
+    return true;
+  }
+  return Boolean(
+    typed.pdf_url ||
+      typed.pdfUrl ||
+      typed.pdf ||
+      typed.redacted_pdf_url ||
+      typed.redactedPdfUrl ||
+      typed.original_pdf_url ||
+      typed.originalPdfUrl
+  );
+};
+
 export function PiiApprovalModal({
   visible,
   onClose,
@@ -314,6 +701,7 @@ export function PiiApprovalModal({
   const card = useThemeColor({}, 'card');
 
   const [editableCleanPrompt, setEditableCleanPrompt] = useState('');
+  const [baselinePrompt, setBaselinePrompt] = useState('');
   const [hasEditedPrompt, setHasEditedPrompt] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPiiParameters, setShowPiiParameters] = useState(false);
@@ -350,12 +738,14 @@ export function PiiApprovalModal({
   useEffect(() => {
     if (!visible) {
       setCachedPiiParameters({});
+      setBaselinePrompt('');
       lastPreviewDigestRef.current = null;
       lastRepreviewPromptRef.current = '';
       lastRepreviewRawPromptRef.current = '';
       return;
     }
     setCachedPiiParameters({});
+    setBaselinePrompt('');
     lastPreviewDigestRef.current = null;
     lastRepreviewPromptRef.current = '';
     lastRepreviewRawPromptRef.current = '';
@@ -449,6 +839,11 @@ export function PiiApprovalModal({
   const contentParts = Array.isArray(contentForModel)
     ? (contentForModel as ContentPart[])
     : null;
+  const previewCleanPrompt = useMemo(() => {
+    const cleanPrompt =
+      (preview?.preview as any)?.cleanPrompt ?? (preview as any)?.cleanPrompt ?? null;
+    return typeof cleanPrompt === 'string' ? cleanPrompt : null;
+  }, [preview]);
   const previewPromptText = useMemo(() => {
     if (typeof contentForModel === 'string') {
       return contentForModel;
@@ -466,12 +861,25 @@ export function PiiApprovalModal({
     const textValue = (textPart as any)?.text ?? (textPart as any)?.content;
     return typeof textValue === 'string' ? textValue : null;
   }, [contentForModel]);
+  const cleanPromptText = useMemo(() => {
+    if (typeof previewCleanPrompt === 'string') {
+      return previewCleanPrompt;
+    }
+    if (typeof previewPromptText === 'string') {
+      return previewPromptText;
+    }
+    return '';
+  }, [previewCleanPrompt, previewPromptText]);
   const promptDisplayText = useMemo(() => {
     if (!revealOriginals || !hasPiiParameters) {
       return editableCleanPrompt;
     }
     return hydrateContentWithPii(editableCleanPrompt, piiParameters).text;
   }, [editableCleanPrompt, hasPiiParameters, piiParameters, revealOriginals]);
+  const promptNeedsRepreview = useMemo(() => {
+    if (!preview) return false;
+    return editableCleanPrompt !== baselinePrompt;
+  }, [baselinePrompt, editableCleanPrompt, preview]);
 
 
   const draftImages = useMemo(
@@ -485,17 +893,11 @@ export function PiiApprovalModal({
   const hasImages = draftImages.length > 0;
   const hasPdfs = draftPdfs.length > 0;
   const imageParts = useMemo(
-    () =>
-      (contentParts ?? []).filter(
-        (part) => part?.type === 'input_image' || part?.type === 'image'
-      ),
+    () => (contentParts ?? []).filter((part) => isImageContentPart(part)),
     [contentParts]
   );
   const pdfParts = useMemo(
-    () =>
-      (contentParts ?? []).filter(
-        (part) => part?.type === 'input_pdf' || part?.type === 'pdf'
-      ),
+    () => (contentParts ?? []).filter((part) => isPdfContentPart(part)),
     [contentParts]
   );
   const imageItems = useMemo(
@@ -533,7 +935,7 @@ export function PiiApprovalModal({
     if (digest) {
       lastPreviewDigestRef.current = digest;
     }
-    const nextPrompt = typeof previewPromptText === 'string' ? previewPromptText : '';
+    const nextPrompt = cleanPromptText;
     const fallback = draftReq?.message?.content ?? '';
     const resolvedPrompt =
       nextPrompt || (isAttachmentPlaceholder(fallback) ? fallback : '');
@@ -550,8 +952,9 @@ export function PiiApprovalModal({
     );
     setCachedPiiParameters(stabilized.parameters);
     setEditableCleanPrompt(stabilized.promptText);
+    setBaselinePrompt(stabilized.promptText);
     setHasEditedPrompt(false);
-  }, [cachedPiiParameters, draftReq, preview, previewPiiParameters, previewPromptText, visible]);
+  }, [cachedPiiParameters, cleanPromptText, draftReq, preview, previewPiiParameters, visible]);
 
   const matchesQuery = useMemo(() => {
     if (!isSearching) {
@@ -709,6 +1112,7 @@ export function PiiApprovalModal({
     ).text;
     lastRepreviewPromptRef.current = editableCleanPrompt;
     lastRepreviewRawPromptRef.current = hydratedPrompt;
+    const nextContent = promptNeedsRepreview ? hydratedPrompt : undefined;
     onRepreview(
       nextSettings,
       {
@@ -722,7 +1126,7 @@ export function PiiApprovalModal({
         faceDetectionStrength: localFaceDetectionStrength,
         faceBlurStrength: localFaceBlurStrength,
       },
-      hydratedPrompt
+      nextContent
     );
   };
 
@@ -1240,8 +1644,25 @@ export function PiiApprovalModal({
             />
             <Button
               title={isApproving || isSending ? 'Sending...' : 'Approve & Send'}
-              onPress={() => onApproveAndSend(editableCleanPrompt)}
-              disabled={!preview || isPreviewing || isApproving || isSending}
+              onPress={() => {
+                const hydratedResult = hydrateContentWithPii(
+                  editableCleanPrompt,
+                  cachedPiiParameters
+                );
+                onApproveAndSend({
+                  redactedPrompt: editableCleanPrompt,
+                  hydratedPrompt: hydratedResult.text,
+                  piiParameters: cachedPiiParameters,
+                });
+              }}
+              disabled={
+                !preview ||
+                !draftReq ||
+                promptNeedsRepreview ||
+                isPreviewing ||
+                isApproving ||
+                isSending
+              }
               style={styles.footerButton}
             />
           </View>
