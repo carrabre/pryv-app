@@ -42,8 +42,6 @@ const createMarkdownStyles = ({
     paragraph: {
       marginTop: 0,
       marginBottom: 12,
-      flexDirection: 'row',
-      flexWrap: 'wrap',
       width: '100%',
     },
     link: {
@@ -81,7 +79,38 @@ const createMarkdownStyles = ({
     list_item: {
       flexDirection: 'row',
       justifyContent: 'flex-start',
+      alignItems: 'flex-start',
       marginBottom: 6,
+    },
+    // ChatGPT-like list alignment: fixed-width icon gutter + wrapping content.
+    // These keys are used by react-native-markdown-display's default list renderer.
+    bullet_list_icon: {
+      color: textColor,
+      fontSize: 16,
+      lineHeight: 24,
+      width: 24,
+      textAlign: 'right',
+      paddingRight: 8,
+    },
+    ordered_list_icon: {
+      color: textColor,
+      fontSize: 16,
+      lineHeight: 24,
+      width: 24,
+      textAlign: 'right',
+      paddingRight: 8,
+    },
+    bullet_list_content: {
+      flex: 1,
+      minWidth: 0,
+    },
+    ordered_list_content: {
+      flex: 1,
+      minWidth: 0,
+    },
+    list_item_content: {
+      flex: 1,
+      minWidth: 0,
     },
     heading1: {
       color: textColor,
