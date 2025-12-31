@@ -611,11 +611,6 @@ export function useChat({
             return;
           }
 
-          if (obj.forcestop) {
-            finalizeAssistantMessage(undefined, { forcedStop: true });
-            return;
-          }
-
           if (
             typeof obj.limit_reached !== 'undefined' ||
             typeof obj.limitReached !== 'undefined'

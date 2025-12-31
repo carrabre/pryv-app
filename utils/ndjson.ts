@@ -250,8 +250,12 @@ export async function* streamNdjson(
         timeoutCheckInterval = null;
       }
       streamEnded = true;
-      
-      queue.push(null);
+
+      // Surface abort to consumers so they can treat it as an expected "user stopped" case.
+      // (If we just end the stream normally, callers may mistakenly finalize partial output.)
+      const abortError = new Error('Request aborted');
+      (abortError as any).name = 'AbortError';
+      queue.push(abortError);
       if (resolveNext) {
         resolveNext();
         resolveNext = null;
