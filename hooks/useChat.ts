@@ -47,60 +47,44 @@ const NO_SPACE_BEFORE_CHARS = new Set([',', '.', '!', '?', ':', ';', ')', ']', '
 const NO_SPACE_AFTER_CHARS = new Set(['(', '[', '{']);
 const CONTRACTION_PATTERN = /^['’](s|re|ve|d|ll|m|t)\b/i;
 
-const joinWordSegments = (segments: string[]): string => {
-  return segments.reduce((acc, segment) => {
-    if (!segment) {
-      return acc;
+/**
+ * The backend streams NDJSON as `{ w: [...] }` where each entry is a text token.
+ * Some providers include leading whitespace in tokens (e.g. `" world"`), others don't.
+ * This appends tokens in a way that preserves provider-intended whitespace while still
+ * preventing "Helloworld" when tokens don't contain spaces.
+ */
+const appendStreamTokens = (current: string, tokens: string[]): string => {
+  let out = current ?? '';
+
+  for (const rawToken of tokens) {
+    const token = String(rawToken ?? '');
+    if (!token) continue;
+
+    if (!out) {
+      out = token;
+      continue;
     }
 
-    if (acc.length === 0) {
-      return segment;
-    }
+    const lastChar = out.charAt(out.length - 1);
+    const nextChar = token.charAt(0);
 
-    const prevEndsWithWhitespace = /\s$/.test(acc);
-    const nextStartsWithWhitespace = /^\s/.test(segment);
-    const lastChar = acc.charAt(acc.length - 1);
-    const nextChar = segment.charAt(0);
+    const prevEndsWithWhitespace = /\s/.test(lastChar);
+    const nextStartsWithWhitespace = /^\s/.test(token);
+    const nextIsContraction = CONTRACTION_PATTERN.test(token);
+    const prevDisallowsSpaceAfter = NO_SPACE_AFTER_CHARS.has(lastChar);
+    const nextDisallowsSpaceBefore = NO_SPACE_BEFORE_CHARS.has(nextChar);
+
     const shouldInsertSpace =
       !prevEndsWithWhitespace &&
       !nextStartsWithWhitespace &&
-      !NO_SPACE_AFTER_CHARS.has(lastChar) &&
-      !NO_SPACE_BEFORE_CHARS.has(nextChar) &&
-      !CONTRACTION_PATTERN.test(segment);
+      !prevDisallowsSpaceAfter &&
+      !nextDisallowsSpaceBefore &&
+      !nextIsContraction;
 
-    return acc + (shouldInsertSpace ? ' ' : '') + segment;
-  }, '');
-};
-
-const shouldInsertBoundarySpace = (current: string, nextChunk: string): boolean => {
-  if (!current || !nextChunk) {
-    return false;
+    out += (shouldInsertSpace ? ' ' : '') + token;
   }
 
-  const lastChar = current.charAt(current.length - 1);
-  const nextChar = nextChunk.charAt(0);
-  const prevEndsWithWhitespace = /\s/.test(lastChar);
-  const nextStartsWithWhitespace = /^\s/.test(nextChunk);
-
-  return (
-    !prevEndsWithWhitespace &&
-    !nextStartsWithWhitespace &&
-    !NO_SPACE_AFTER_CHARS.has(lastChar) &&
-    !NO_SPACE_BEFORE_CHARS.has(nextChar) &&
-    !CONTRACTION_PATTERN.test(nextChunk)
-  );
-};
-
-const appendChunkWithSpacing = (current: string, nextChunk: string): string => {
-  if (!nextChunk) {
-    return current;
-  }
-
-  if (!current) {
-    return nextChunk;
-  }
-
-  return current + (shouldInsertBoundarySpace(current, nextChunk) ? ' ' : '') + nextChunk;
+  return out;
 };
 
 /**
@@ -598,8 +582,8 @@ export function useChat({
 
           if (obj.w) {
             hapticStreamTickThrottled();
-            const chunk = joinWordSegments(obj.w);
-            streamContent = appendChunkWithSpacing(streamContent, chunk);
+            const tokens = Array.isArray(obj.w) ? obj.w.map((t: any) => String(t ?? '')) : [String(obj.w ?? '')];
+            streamContent = appendStreamTokens(streamContent, tokens);
             const liveAssistantId = resolveAssistantId();
             const replacements = getPiiParametersForAssistant(liveAssistantId);
             const { text: displayContent, segments } = hydrateContentWithPii(
