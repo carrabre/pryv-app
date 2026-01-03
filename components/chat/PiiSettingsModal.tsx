@@ -5,6 +5,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
+  KeyboardAvoidingView,
+  Platform,
   View,
   Text,
   TouchableOpacity,
@@ -153,149 +155,167 @@ export function PiiSettingsModal({
           }}
           onPress={(event) => event.stopPropagation()}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              paddingHorizontal: 20,
-              paddingTop: 16,
-              paddingBottom: 12,
-              borderBottomWidth: 1,
-              borderBottomColor: border,
-            }}
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={{ flexGrow: 1 }}
           >
-            <Text style={{ fontSize: 18, fontWeight: '600', color: text }}>
-              PII Redaction Settings
-            </Text>
-            <TouchableOpacity
-              onPress={() => {
-                hapticLight();
-                onClose();
-              }}
-              accessibilityLabel="Close PII settings"
-            >
-              <XIcon size={20} color={muted} />
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView contentContainerStyle={{ padding: 20 }}>
-            <TouchableOpacity
-              onPress={() => {
-                hapticLight();
-                toggleSkipAll();
-              }}
+            <View
               style={{
                 flexDirection: 'row',
+                justifyContent: 'space-between',
                 alignItems: 'center',
-                paddingVertical: 12,
-                marginBottom: 20,
+                paddingHorizontal: 20,
+                paddingTop: 16,
+                paddingBottom: 12,
                 borderBottomWidth: 1,
                 borderBottomColor: border,
               }}
             >
-              <View
+              <Text style={{ fontSize: 18, fontWeight: '600', color: text }}>
+                PII Redaction Settings
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  hapticLight();
+                  onClose();
+                }}
+                accessibilityLabel="Close PII settings"
+              >
+                <XIcon size={20} color={muted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              contentContainerStyle={{ padding: 20, paddingBottom: 28 }}
+            >
+              <TouchableOpacity
+                onPress={() => {
+                  hapticLight();
+                  toggleSkipAll();
+                }}
                 style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: 8,
-                  borderWidth: 1.5,
-                  borderColor: !settings.skipAll ? brandBlue : border,
-                  backgroundColor: !settings.skipAll ? brandBlue : 'transparent',
+                  flexDirection: 'row',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  marginRight: 12,
+                  paddingVertical: 12,
+                  marginBottom: 20,
+                  borderBottomWidth: 1,
+                  borderBottomColor: border,
                 }}
               >
-                {!settings.skipAll && <CheckIcon size={15} color="#FFFFFF" />}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 16, fontWeight: '600', color: text }}>
-                  Enable PII Redaction
-                </Text>
-                <Text style={{ fontSize: 13, color: muted }}>
-                  Protects personal data before it reaches our AI models.
-                </Text>
-              </View>
-            </TouchableOpacity>
-
-            {!settings.skipAll && (
-              <>
-                <View style={{ marginBottom: 16, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: border }}>
-                  <TouchableOpacity
-                    onPress={() => {
-                      hapticLight();
-                      toggleRequireApproval();
-                    }}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      paddingVertical: 8,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 24,
-                        height: 24,
-                        borderRadius: 6,
-                        borderWidth: 1.5,
-                        borderColor: settings.requireApproval ? brandBlue : border,
-                        backgroundColor: settings.requireApproval ? brandBlue : 'transparent',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        marginRight: 12,
-                      }}
-                    >
-                      {settings.requireApproval && <CheckIcon size={14} color="#FFFFFF" />}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 15, fontWeight: '600', color: text }}>
-                        Require approval before sending
-                      </Text>
-                      <Text style={{ fontSize: 12, color: muted }}>
-                        Preview and confirm redaction before it is sent.
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
+                <View
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 8,
+                    borderWidth: 1.5,
+                    borderColor: !settings.skipAll ? brandBlue : border,
+                    backgroundColor: !settings.skipAll ? brandBlue : 'transparent',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginRight: 12,
+                  }}
+                >
+                  {!settings.skipAll && <CheckIcon size={15} color="#FFFFFF" />}
                 </View>
-                <View style={{ marginBottom: 16 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 16, fontWeight: '600', color: text }}>
+                    Enable PII Redaction
+                  </Text>
+                  <Text style={{ fontSize: 13, color: muted }}>
+                    Protects personal data before it reaches our AI models.
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              {!settings.skipAll && (
+                <>
                   <View
                     style={{
-                      backgroundColor: inputBackground,
-                      borderColor: border,
-                      borderWidth: 1,
-                      borderRadius: 12,
-                      paddingHorizontal: 12,
-                      paddingVertical: 10,
+                      marginBottom: 16,
+                      paddingBottom: 16,
+                      borderBottomWidth: 1,
+                      borderBottomColor: border,
                     }}
                   >
-                    <TextInput
-                      value={searchQuery}
-                      onChangeText={setSearchQuery}
-                      placeholder="Search PII entities…"
-                      placeholderTextColor={muted}
-                      style={{ color: text, fontSize: 15 }}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      clearButtonMode="while-editing"
-                      returnKeyType="search"
-                      autoFocus={visible && !settings.skipAll}
-                    />
+                    <TouchableOpacity
+                      onPress={() => {
+                        hapticLight();
+                        toggleRequireApproval();
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        paddingVertical: 8,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 24,
+                          height: 24,
+                          borderRadius: 6,
+                          borderWidth: 1.5,
+                          borderColor: settings.requireApproval ? brandBlue : border,
+                          backgroundColor: settings.requireApproval ? brandBlue : 'transparent',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          marginRight: 12,
+                        }}
+                      >
+                        {settings.requireApproval && <CheckIcon size={14} color="#FFFFFF" />}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 15, fontWeight: '600', color: text }}>
+                          Require approval before sending
+                        </Text>
+                        <Text style={{ fontSize: 12, color: muted }}>
+                          Preview and confirm redaction before it is sent.
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
                   </View>
-                  {isSearching && !hasAnyMatches && (
-                    <Text style={{ color: muted, fontSize: 13, marginTop: 10 }}>
-                      No entities match “{trimmedQuery}”.
-                    </Text>
-                  )}
-                </View>
-                {renderCategory('Financial', entityCategories.financial)}
-                {renderCategory('Personal IDs', entityCategories.personal)}
-                {renderCategory('Medical & Gov', entityCategories.medical)}
-                {renderCategory('Location & Time', entityCategories.locationTime)}
-                {renderCategory('Other', entityCategories.other)}
-              </>
-            )}
-          </ScrollView>
+
+                  {renderCategory('Financial', entityCategories.financial)}
+                  {renderCategory('Personal IDs', entityCategories.personal)}
+                  {renderCategory('Medical & Gov', entityCategories.medical)}
+                  {renderCategory('Location & Time', entityCategories.locationTime)}
+                  {renderCategory('Other', entityCategories.other)}
+
+                  <View style={{ marginTop: 4 }}>
+                    {isSearching && !hasAnyMatches && (
+                      <Text style={{ color: muted, fontSize: 13, marginBottom: 10 }}>
+                        No entities match “{trimmedQuery}”.
+                      </Text>
+                    )}
+                    <View
+                      style={{
+                        backgroundColor: inputBackground,
+                        borderColor: border,
+                        borderWidth: 1,
+                        borderRadius: 12,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                      }}
+                    >
+                      <TextInput
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                        placeholder="Search PII entities…"
+                        placeholderTextColor={muted}
+                        style={{ color: text, fontSize: 15 }}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        clearButtonMode="while-editing"
+                        returnKeyType="search"
+                        autoFocus={visible && !settings.skipAll}
+                      />
+                    </View>
+                  </View>
+                </>
+              )}
+            </ScrollView>
+          </KeyboardAvoidingView>
         </Pressable>
       </Pressable>
     </Modal>

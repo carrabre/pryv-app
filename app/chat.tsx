@@ -1126,7 +1126,7 @@ export default function ChatScreen() {
             
             {/* Show streaming message once we have data */}
             {status === 'streaming' && dataStream && dataStream.content && (
-              <Message dataStream={dataStream} isLoading />
+              <Message dataStream={dataStream} />
             )}
           </ScrollView>
 
