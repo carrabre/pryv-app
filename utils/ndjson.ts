@@ -242,6 +242,7 @@ export async function* streamNdjson(
   // Handle abort signal
   if (init?.signal) {
     init.signal.addEventListener('abort', () => {
+      if (streamEnded) return; // idempotent
       xhr.abort();
       
       // Clear timeout interval

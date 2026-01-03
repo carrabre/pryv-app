@@ -22,7 +22,7 @@ import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
-import { useChat } from '@/hooks/useChat';
+import { useChatContext } from '@/providers/ChatProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { Message } from '@/components/chat/Message';
@@ -73,7 +73,6 @@ export default function ChatScreen() {
   const [showLimitModal, setShowLimitModal] = useState(false);
   const [showPiiModal, setShowPiiModal] = useState(false);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
-  const [streamingChatId, setStreamingChatId] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessagePreview, setEditingMessagePreview] = useState<string | null>(null);
@@ -118,30 +117,6 @@ export default function ChatScreen() {
     getCachedMessagePiiSegments,
   } = useChatHistoryContext();
 
-  const handleAssistantFinish = useCallback(
-    (assistantMessage: ChatHookMessage, info?: { chatId: string }) => {
-      const finishedChatId = info?.chatId || chatIdRef.current;
-      if (!finishedChatId) {
-        return;
-      }
-
-      upsertLocalChat({
-        id: finishedChatId,
-        title: lastPromptTitleRef.current,
-        updatedAt: assistantMessage?.createdAt ?? Date.now(),
-        isPlaceholder: false,
-      });
-      if (assistantMessage?.metadata?.piiSegments?.length) {
-        cacheMessagePiiSegments(finishedChatId, assistantMessage.id, assistantMessage.metadata.piiSegments);
-      }
-      if (assistantMessage?.metadata?.piiParameters) {
-        cacheChatPiiParameters(finishedChatId, assistantMessage.metadata.piiParameters);
-      }
-      setStreamingChatId((current) => (current === finishedChatId ? null : current));
-    },
-    [cacheChatPiiParameters, cacheMessagePiiSegments, upsertLocalChat]
-  );
-
   const {
     messages,
     status,
@@ -155,10 +130,9 @@ export default function ChatScreen() {
     limitInfo,
     clearLimitInfo,
     setMessages,
-  } = useChat({
-    userId: userHash || undefined,
-    onFinish: handleAssistantFinish,
-  });
+    streamingChatId,
+    registerPendingTitle,
+  } = useChatContext();
 
   const {
     settings: piiSettings,
@@ -367,6 +341,7 @@ export default function ChatScreen() {
     const optimisticTitle = buildChatTitle(prompt);
     lastPromptTitleRef.current = optimisticTitle;
     if (submittedChatId) {
+      registerPendingTitle(submittedChatId, optimisticTitle);
       const now = Date.now();
       upsertLocalChat({
         id: submittedChatId,
@@ -375,9 +350,6 @@ export default function ChatScreen() {
         updatedAt: now,
         isPlaceholder: true,
       });
-      if (!piiSettings.requireApproval) {
-        setStreamingChatId(submittedChatId);
-      }
     }
     // Hide edit banner as soon as we submit a new request
     if (editingMessageId) {
@@ -482,9 +454,6 @@ export default function ChatScreen() {
       } catch (error) {
         setApproveError(formatPiiError(error));
         setApproveOpen(true);
-        setStreamingChatId((current) =>
-          submittedChatId && current === submittedChatId ? null : current
-        );
       } finally {
         setIsPreviewing(false);
       }
@@ -514,9 +483,6 @@ export default function ChatScreen() {
         message: `Chat ${submittedChatId} stored (status: ready)`,
       });
     } catch (error) {
-      setStreamingChatId((current) =>
-        submittedChatId && current === submittedChatId ? null : current
-      );
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
       setPromptStatus({
         type: 'error',
@@ -661,7 +627,9 @@ export default function ChatScreen() {
         };
 
         setIsSendingApproved(true);
-        setStreamingChatId((current) => (submittedChatId ? submittedChatId : current));
+        if (submittedChatId) {
+          registerPendingTitle(submittedChatId, lastPromptTitleRef.current);
+        }
         setApproveOpen(false);
         inFlightChatIdRef.current = submittedChatId;
         inFlightUserMessageIdRef.current = userMessage.id;
@@ -675,9 +643,6 @@ export default function ChatScreen() {
 
         resetApprovalState();
       } catch (error) {
-        setStreamingChatId((current) =>
-          submittedChatId && current === submittedChatId ? null : current
-        );
         setApproveError(formatPiiError(error));
         setApproveOpen(true);
       } finally {
@@ -693,6 +658,7 @@ export default function ChatScreen() {
       chatId,
       ensureAttachmentPrompt,
       formatPiiError,
+      registerPendingTitle,
       resetApprovalState,
       sendPromptRequest,
     ]
@@ -726,7 +692,6 @@ export default function ChatScreen() {
 
       if (status === 'streaming' || status === 'submitted') {
         stop();
-        setStreamingChatId(null);
       }
 
       console.log('✏️ [CHAT SCREEN] Editing message', message.id);
@@ -750,7 +715,7 @@ export default function ChatScreen() {
       shouldAutoScrollRef.current = true;
       setShowScrollToBottom(false);
     },
-    [setMessages, status, stop, setStreamingChatId, setPromptStatus, setShowScrollToBottom]
+    [setMessages, status, stop, setPromptStatus, setShowScrollToBottom]
   );
 
   const handleCancelEdit = useCallback(() => {
@@ -845,6 +810,15 @@ export default function ChatScreen() {
     if (!userHash) return;
     setPromptStatus(null);
 
+    // Avoid switching chats while a response is in-flight; this can orphan the stream.
+    if ((status === 'streaming' || status === 'submitted') && selectedChatId !== chatId) {
+      setPromptStatus({
+        type: 'info',
+        message: 'Finish or stop the current response before switching chats.',
+      });
+      return;
+    }
+
     const chatData = await fetchChat(userHash, selectedChatId);
     if (chatData?.piiParameters) {
       cacheChatPiiParameters(selectedChatId, chatData.piiParameters);
@@ -870,7 +844,6 @@ export default function ChatScreen() {
 
   const handleStopStreaming = () => {
     stop();
-    setStreamingChatId(null);
   };
 
   const reconcileChatAfterResume = useCallback(async () => {
