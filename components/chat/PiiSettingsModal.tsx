@@ -7,6 +7,7 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  Keyboard,
   View,
   Text,
   TouchableOpacity,
@@ -51,6 +52,25 @@ export function PiiSettingsModal({
   const [searchQuery, setSearchQuery] = useState('');
   const trimmedQuery = searchQuery.trim();
   const isSearching = trimmedQuery.length > 0;
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent as any, (event: any) => {
+      const height = event?.endCoordinates?.height;
+      setKeyboardHeight(typeof height === 'number' ? height : 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent as any, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!visible) {
@@ -188,7 +208,9 @@ export function PiiSettingsModal({
             <ScrollView
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
-              contentContainerStyle={{ padding: 20, paddingBottom: 28 }}
+              stickyHeaderIndices={settings.skipAll ? [] : [1]}
+              contentContainerStyle={{ padding: 20, paddingBottom: 28 + keyboardHeight }}
+              scrollIndicatorInsets={{ bottom: keyboardHeight }}
             >
               <TouchableOpacity
                 onPress={() => {
@@ -228,6 +250,47 @@ export function PiiSettingsModal({
                   </Text>
                 </View>
               </TouchableOpacity>
+
+              {!settings.skipAll ? (
+                <View
+                  style={{
+                    backgroundColor: background,
+                    paddingBottom: 12,
+                    marginBottom: 16,
+                    borderBottomWidth: 1,
+                    borderBottomColor: border,
+                  }}
+                >
+                  {isSearching && !hasAnyMatches && (
+                    <Text style={{ color: muted, fontSize: 13, marginBottom: 10 }}>
+                      No entities match “{trimmedQuery}”.
+                    </Text>
+                  )}
+                  <View
+                    style={{
+                      backgroundColor: inputBackground,
+                      borderColor: border,
+                      borderWidth: 1,
+                      borderRadius: 12,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                    }}
+                  >
+                    <TextInput
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                      placeholder="Search PII entities…"
+                      placeholderTextColor={muted}
+                      style={{ color: text, fontSize: 15 }}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      clearButtonMode="while-editing"
+                      returnKeyType="search"
+                      autoFocus={visible && !settings.skipAll}
+                    />
+                  </View>
+                </View>
+              ) : null}
 
               {!settings.skipAll && (
                 <>
@@ -281,37 +344,6 @@ export function PiiSettingsModal({
                   {renderCategory('Medical & Gov', entityCategories.medical)}
                   {renderCategory('Location & Time', entityCategories.locationTime)}
                   {renderCategory('Other', entityCategories.other)}
-
-                  <View style={{ marginTop: 4 }}>
-                    {isSearching && !hasAnyMatches && (
-                      <Text style={{ color: muted, fontSize: 13, marginBottom: 10 }}>
-                        No entities match “{trimmedQuery}”.
-                      </Text>
-                    )}
-                    <View
-                      style={{
-                        backgroundColor: inputBackground,
-                        borderColor: border,
-                        borderWidth: 1,
-                        borderRadius: 12,
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                      }}
-                    >
-                      <TextInput
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                        placeholder="Search PII entities…"
-                        placeholderTextColor={muted}
-                        style={{ color: text, fontSize: 15 }}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        clearButtonMode="while-editing"
-                        returnKeyType="search"
-                        autoFocus={visible && !settings.skipAll}
-                      />
-                    </View>
-                  </View>
                 </>
               )}
             </ScrollView>

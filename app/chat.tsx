@@ -59,6 +59,8 @@ export default function ChatScreen() {
   const autoScrollPausedRef = useRef(false);
   const isDraggingRef = useRef(false);
   const lastDistanceFromBottomRef = useRef(0);
+  const lastStreamActivityAtRef = useRef<number>(0);
+  const resumeGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { account, isAuthenticated, userHash } = useAccount();
   const { colorScheme, setThemeMode } = useTheme();
   const chatIdRef = useRef<string | null>(null);
@@ -858,6 +860,13 @@ export default function ChatScreen() {
     const anchorMessageId = inFlightUserMessageIdRef.current;
     const anchorStartedAt = inFlightStartedAtRef.current;
 
+    console.log('🧭 [CHAT SCREEN] Resume reconcile anchors:', {
+      anchorChatId,
+      anchorMessageId,
+      anchorStartedAt,
+      currentChatId: chatId,
+    });
+
     if (anchorChatId && anchorChatId !== chatId) {
       // User navigated to a different chat; don't reconcile the wrong one.
       return;
@@ -904,7 +913,7 @@ export default function ChatScreen() {
     try {
       setPromptStatus({ type: 'info', message: 'Resuming…' });
 
-      const delaysMs = [0, 1000, 2000, 4000, 8000, 8000];
+      const delaysMs = [0, 1000, 2000, 4000, 8000, 12000, 15000];
       for (const delay of delaysMs) {
         if (delay) {
           await sleep(delay);
@@ -916,6 +925,10 @@ export default function ChatScreen() {
         }
 
         if (!hasAssistantAfterAnchor(chatData.messages)) {
+          console.log('🕰️ [CHAT SCREEN] Resume reconcile: assistant not persisted yet', {
+            chatId,
+            messageCount: chatData.messages.length,
+          });
           continue;
         }
 
@@ -1062,6 +1075,17 @@ export default function ChatScreen() {
   }, [chatId, refreshActiveChat, status, streamingChatId]);
 
   useEffect(() => {
+    if (status === 'streaming' || status === 'submitted') {
+      lastStreamActivityAtRef.current = Date.now();
+      return;
+    }
+
+    if (dataStream) {
+      lastStreamActivityAtRef.current = Date.now();
+    }
+  }, [dataStream, status]);
+
+  useEffect(() => {
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
       const previousState = appStateRef.current;
       appStateRef.current = nextAppState;
@@ -1080,17 +1104,41 @@ export default function ChatScreen() {
         if (uiStreamingRef.current) {
           console.log('⏯️ [CHAT SCREEN] Returned to foreground after backgrounding mid-request; reconciling');
           shouldRefreshOnActiveRef.current = false;
-          // iOS may suspend the stream; abort any hung request and reconcile from server state.
-          stop();
-          setStreamingChatId((current) => (current === chatIdRef.current ? null : current));
-          reconcileChatAfterResume();
+          // Give the existing stream a brief chance to resume before aborting and reconciling.
+          const resumeStartedAt = Date.now();
+          const GRACE_MS = 1500;
+
+          if (resumeGraceTimerRef.current) {
+            clearTimeout(resumeGraceTimerRef.current);
+            resumeGraceTimerRef.current = null;
+          }
+
+          resumeGraceTimerRef.current = setTimeout(() => {
+            const appIsActive = appStateRef.current === 'active';
+            if (!appIsActive) return;
+
+            const stillStreaming = uiStreamingRef.current;
+            const hadActivitySinceResume = lastStreamActivityAtRef.current > resumeStartedAt;
+
+            if (stillStreaming && !hadActivitySinceResume) {
+              console.log('🧯 [CHAT SCREEN] No stream activity after resume grace; aborting and reconciling');
+              stop();
+              reconcileChatAfterResume();
+            }
+          }, GRACE_MS);
           return;
         }
       }
     };
 
     const subscription = AppState.addEventListener('change', handleAppStateChange);
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      if (resumeGraceTimerRef.current) {
+        clearTimeout(resumeGraceTimerRef.current);
+        resumeGraceTimerRef.current = null;
+      }
+    };
   }, [reconcileChatAfterResume, refreshActiveChat, stop]);
 
   const handleCloseLimitModal = () => {
