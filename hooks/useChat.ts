@@ -251,6 +251,7 @@ export function useChat({
   const controllerRef = useRef<AbortController | null>(null);
   const lastPromptRef = useRef<string>('');
   const activeChatIdRef = useRef(chatId);
+  const requestTokenRef = useRef(0);
 
   const clearLimitInfo = useCallback(() => {
     setLimitInfo(null);
@@ -395,15 +396,17 @@ export function useChat({
 
       const resolvedRequestId = requestId || generateUuid();
       const requestChatId = promptPayload.chatId;
+      const requestToken = ++requestTokenRef.current;
       const isChatActive = () => activeChatIdRef.current === requestChatId;
+      const isRequestActive = () => requestTokenRef.current === requestToken;
       const setStatusIfActive = (nextStatus: ChatStatus) => {
-        setStatus((current) => (isChatActive() ? nextStatus : current));
+        setStatus((current) => (isChatActive() && isRequestActive() ? nextStatus : current));
       };
       const setDataStreamIfActive = (nextData: StreamData | null) => {
-        setDataStream((current) => (isChatActive() ? nextData : current));
+        setDataStream((current) => (isChatActive() && isRequestActive() ? nextData : current));
       };
       const updateMessagesIfActive = (updater: (prev: ChatMessage[]) => ChatMessage[]) => {
-        setMessages((prev) => (isChatActive() ? updater(prev) : prev));
+        setMessages((prev) => (isChatActive() && isRequestActive() ? updater(prev) : prev));
       };
 
       const STREAM_HAPTIC_MIN_INTERVAL_MS = 200;
@@ -533,6 +536,11 @@ export function useChat({
         console.log('🌐 [CHAT] Sending request to:', promptUrl);
 
         await new Promise((resolve) => setTimeout(resolve, 100));
+        // If the user pressed Stop during the submit->streaming transition, bail immediately.
+        if (!isChatActive() || !isRequestActive() || controller.signal.aborted) {
+          markRequestDone();
+          return;
+        }
         setStatusIfActive('streaming');
 
         const ndjsonStream = streamNdjson(promptUrl, {
@@ -543,6 +551,10 @@ export function useChat({
         });
 
         for await (const obj of ndjsonStream) {
+          if (!isChatActive() || !isRequestActive()) {
+            abortStream();
+            return;
+          }
           if (obj.assistantMessageId) {
             resolveAssistantId(obj.assistantMessageId);
           }
@@ -651,7 +663,10 @@ export function useChat({
       } catch (error: any) {
         if (error.name === 'AbortError') {
           console.log('Request aborted');
-          setStatusIfActive('ready');
+          // Stop should be instant and should not be overridden by late updates.
+          if (isChatActive() && isRequestActive()) {
+            setStatusIfActive('ready');
+          }
         } else {
           console.error('Chat error:', error);
           hapticErrorOnce();
@@ -721,6 +736,8 @@ export function useChat({
   );
 
   const stop = useCallback(() => {
+    // Invalidate any in-flight request immediately to prevent late UI updates.
+    requestTokenRef.current += 1;
     controllerRef.current?.abort();
     setStatus('ready');
     setDataStream(null);

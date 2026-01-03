@@ -20,6 +20,7 @@ import { AccountProvider, useAccount } from "@/providers/AccountProvider";
 import { ThemeProvider, useTheme } from "@/providers/ThemeProvider";
 import { SubscriptionProvider } from "@/providers/SubscriptionProvider";
 import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
+import { ChatProvider } from "@/providers/ChatProvider";
 import { LoadingScreen } from "@/components/LoadingScreen";
 
 import { ErrorScreen } from "@/components/ErrorScreen";
@@ -193,10 +194,12 @@ export default function RootLayout() {
 				<AccountProvider>
 					<SubscriptionProvider>
 						<ChatHistoryProvider>
-							<ThemeProvider>
-								<RootLayoutNav />
-								<Toast />
-							</ThemeProvider>
+							<ChatProvider>
+								<ThemeProvider>
+									<RootLayoutNav />
+									<Toast />
+								</ThemeProvider>
+							</ChatProvider>
 						</ChatHistoryProvider>
 					</SubscriptionProvider>
 				</AccountProvider>
