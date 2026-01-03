@@ -16,7 +16,6 @@ import { PiiRedactionSummary } from '@/components/chat/PiiRedactionSummary';
 export interface MessageProps {
   message?: ChatMessage;
   dataStream?: StreamData | null;
-  isLoading?: boolean;
 }
 
 const createMarkdownStyles = ({
@@ -315,7 +314,7 @@ const createMarkdownRules = () => ({
   },
 });
 
-export function Message({ message, dataStream, isLoading = false }: MessageProps) {
+export function Message({ message, dataStream }: MessageProps) {
   const messageRole = message?.role ?? 'assistant';
   const messageContent = message?.content ?? '';
   const streamContent = dataStream?.content ?? '';
@@ -391,30 +390,6 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
     );
   };
 
-  const renderStreamingPlainText = (content: string, isUserMessage: boolean) => {
-    const fragments = parseMarkedContent(content);
-    const baseStyle = isUserMessage ? userMarkdownStyles.text : assistantMarkdownStyles.text;
-
-    return (
-      <Text style={baseStyle}>
-        {fragments.map((fragment, index) =>
-          typeof fragment === 'string' ? (
-            fragment
-          ) : (
-            <PiiHighlight
-              key={`plain-pii-${index}`}
-              value={fragment.value}
-              label={fragment.label}
-              entityType={fragment.entityType}
-            />
-          )
-        )}
-      </Text>
-    );
-  };
-
-  const shouldStreamPlainText = Boolean(dataStream) && Boolean(isLoading);
-
   return (
     <View style={styles.container}>
       <View
@@ -457,9 +432,7 @@ export function Message({ message, dataStream, isLoading = false }: MessageProps
           )}
 
           {/* Text content */}
-          {shouldStreamPlainText
-            ? renderStreamingPlainText(contentWithMarkers, isUser)
-            : renderMarkdownContent(contentWithMarkers, isUser)}
+          {renderMarkdownContent(contentWithMarkers, isUser)}
           {!isUser &&
             ((activePiiSegments && activePiiSegments.length > 0) ||
               (activePiiCounts && activePiiCounts.length > 0)) && (
