@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useAccount } from '@/providers/AccountProvider';
 import { useChat, type ChatMessage, type UseChatReturn } from '@/hooks/useChat';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
@@ -14,6 +14,11 @@ export interface ChatContextValue extends UseChatReturn {
    * This allows background completion to update history even if the ChatScreen unmounts.
    */
   registerPendingTitle: (chatId: string, title: string) => void;
+  /**
+   * Correlation metadata for in-flight requests (for background/resume debugging).
+   */
+  inFlightRequestId: string | null;
+  inFlightJobId: string | null;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -27,6 +32,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   } = useChatHistoryContext();
 
   const pendingTitlesRef = useRef<Record<string, string>>({});
+  const [inFlightRequestId, setInFlightRequestId] = useState<string | null>(null);
+  const [inFlightJobId, setInFlightJobId] = useState<string | null>(null);
 
   const registerPendingTitle = useCallback((chatId: string, title: string) => {
     if (!chatId) return;
@@ -66,6 +73,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const chat = useChat({
     userId: userHash || undefined,
     onFinish: handleAssistantFinish,
+    onRequestMeta: ({ requestId }) => {
+      setInFlightRequestId(requestId);
+      setInFlightJobId(null);
+    },
+    onJobMeta: ({ jobId }) => {
+      if (jobId) {
+        setInFlightJobId(jobId);
+      }
+    },
   });
 
   const streamingChatId =
@@ -76,8 +92,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       ...chat,
       streamingChatId,
       registerPendingTitle,
+      inFlightRequestId,
+      inFlightJobId,
     }),
-    [chat, registerPendingTitle, streamingChatId]
+    [chat, inFlightJobId, inFlightRequestId, registerPendingTitle, streamingChatId]
   );
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

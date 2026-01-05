@@ -18,6 +18,8 @@ PODS:
   - EXJSONUtils (0.15.0)
   - EXManifests (0.16.4):
     - ExpoModulesCore
+  - EXNotifications (0.31.4):
+    - ExpoModulesCore
   - Expo (53.0.13):
     - DoubleConversion
     - ExpoModulesCore
@@ -2540,6 +2542,7 @@ DEPENDENCIES:
   - EXImageLoader (from `../node_modules/expo-image-loader/ios`)
   - EXJSONUtils (from `../node_modules/expo-json-utils/ios`)
   - EXManifests (from `../node_modules/expo-manifests/ios`)
+  - EXNotifications (from `../node_modules/expo-notifications/ios`)
   - Expo (from `../node_modules/expo`)
   - expo-dev-client (from `../node_modules/expo-dev-client/ios`)
   - expo-dev-launcher (from `../node_modules/expo-dev-launcher`)
@@ -2682,6 +2685,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/expo-json-utils/ios"
   EXManifests:
     :path: "../node_modules/expo-manifests/ios"
+  EXNotifications:
+    :path: "../node_modules/expo-notifications/ios"
   Expo:
     :path: "../node_modules/expo"
   expo-dev-client:
@@ -2911,6 +2916,7 @@ SPEC CHECKSUMS:
   EXImageLoader: 189e3476581efe3ad4d1d3fb4735b7179eb26f05
   EXJSONUtils: 1d3e4590438c3ee593684186007028a14b3686cd
   EXManifests: 030b94fb9b4ce7f3edd2f166842bbd4474f58e40
+  EXNotifications: be5e949edf1d60b70e77178b81aa505298fadd07
   Expo: d8192e2b8d8df04a44affce7e908137a892933d1
   expo-dev-client: 22a268e3eef2d06165328151bf87e2c065cffae6
   expo-dev-launcher: d5912aa4c748f0b65686361e4245efe1bae48cef
