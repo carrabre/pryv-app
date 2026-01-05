@@ -199,6 +199,13 @@ export interface UseChatOptions {
   userId?: string;
   isNewChat?: boolean;
   onFinish?: (message: ChatMessage, info: { chatId: string }) => void;
+  onRequestMeta?: (meta: { requestId: string; chatId: string }) => void;
+  onJobMeta?: (meta: {
+    requestId: string;
+    chatId: string;
+    jobId?: string;
+    assistantMessageId?: string;
+  }) => void;
 }
 
 export interface AskAiOptions {
@@ -242,6 +249,8 @@ export function useChat({
   userId,
   isNewChat = false,
   onFinish,
+  onRequestMeta,
+  onJobMeta,
 }: UseChatOptions = {}): UseChatReturn {
   const [chatId, setChatId] = useState<string>(id || generateId());
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -399,6 +408,9 @@ export function useChat({
       const requestToken = ++requestTokenRef.current;
       const isChatActive = () => activeChatIdRef.current === requestChatId;
       const isRequestActive = () => requestTokenRef.current === requestToken;
+      const requestStartedAt = Date.now();
+      let jobId: string | undefined;
+      let loggedFirstToken = false;
       const setStatusIfActive = (nextStatus: ChatStatus) => {
         setStatus((current) => (isChatActive() && isRequestActive() ? nextStatus : current));
       };
@@ -533,7 +545,7 @@ export function useChat({
           throw new Error('TEE enclave URL not configured');
         }
 
-        console.log('🌐 [CHAT] Sending request to:', promptUrl);
+        onRequestMeta?.({ requestId: resolvedRequestId, chatId: requestChatId });
 
         await new Promise((resolve) => setTimeout(resolve, 100));
         // If the user pressed Stop during the submit->streaming transition, bail immediately.
@@ -543,17 +555,32 @@ export function useChat({
         }
         setStatusIfActive('streaming');
 
-        const ndjsonStream = streamNdjson(promptUrl, {
+        const ndjsonStream = streamNdjson(
+          promptUrl,
+          {
           method: 'POST',
           headers: buildApiHeaders(resolvedUserId, resolvedRequestId),
           body: JSON.stringify(promptPayload),
           signal: controller.signal,
-        });
+          },
+          { requestId: resolvedRequestId }
+        );
 
         for await (const obj of ndjsonStream) {
           if (!isChatActive() || !isRequestActive()) {
             abortStream();
             return;
+          }
+
+          // Job metadata from job-backed backends (first event often includes jobId).
+          if (obj?.jobId && typeof obj.jobId === 'string') {
+            jobId = obj.jobId;
+            onJobMeta?.({
+              requestId: resolvedRequestId,
+              chatId: requestChatId,
+              jobId,
+              assistantMessageId: obj.assistantMessageId,
+            });
           }
           if (obj.assistantMessageId) {
             resolveAssistantId(obj.assistantMessageId);
@@ -594,6 +621,9 @@ export function useChat({
 
           if (obj.w) {
             hapticStreamTickThrottled();
+            if (!loggedFirstToken) {
+              loggedFirstToken = true;
+            }
             const tokens = Array.isArray(obj.w) ? obj.w.map((t: any) => String(t ?? '')) : [String(obj.w ?? '')];
             streamContent = appendStreamTokens(streamContent, tokens);
             const liveAssistantId = resolveAssistantId();

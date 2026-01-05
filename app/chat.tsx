@@ -19,6 +19,7 @@ import {
   AppStateStatus,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
@@ -54,6 +55,7 @@ import { hapticLight } from '@/utils/haptics';
 
 export default function ChatScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
   const scrollViewRef = useRef<ScrollView>(null);
   const shouldAutoScrollRef = useRef(true);
   const autoScrollPausedRef = useRef(false);
@@ -134,6 +136,8 @@ export default function ChatScreen() {
     setMessages,
     streamingChatId,
     registerPendingTitle,
+    inFlightRequestId,
+    inFlightJobId,
   } = useChatContext();
 
   const {
@@ -1091,7 +1095,6 @@ export default function ChatScreen() {
       appStateRef.current = nextAppState;
 
       if ((nextAppState === 'background' || nextAppState === 'inactive') && isStreamingRef.current) {
-        console.log('⏸️ [CHAT SCREEN] App backgrounded during request, will refresh on return');
         shouldRefreshOnActiveRef.current = true;
       }
 
@@ -1102,7 +1105,6 @@ export default function ChatScreen() {
         // If the UI still thinks we're streaming, iOS likely suspended the stream.
         // Reconcile from server state even if we missed the background flag (race conditions).
         if (uiStreamingRef.current) {
-          console.log('⏯️ [CHAT SCREEN] Returned to foreground after backgrounding mid-request; reconciling');
           shouldRefreshOnActiveRef.current = false;
           // Give the existing stream a brief chance to resume before aborting and reconciling.
           const resumeStartedAt = Date.now();
@@ -1121,7 +1123,6 @@ export default function ChatScreen() {
             const hadActivitySinceResume = lastStreamActivityAtRef.current > resumeStartedAt;
 
             if (stillStreaming && !hadActivitySinceResume) {
-              console.log('🧯 [CHAT SCREEN] No stream activity after resume grace; aborting and reconciling');
               stop();
               reconcileChatAfterResume();
             }
@@ -1140,6 +1141,15 @@ export default function ChatScreen() {
       }
     };
   }, [reconcileChatAfterResume, refreshActiveChat, stop]);
+
+  // Allow push/deeplink to select a chat directly: /chat?chatId=...
+  useEffect(() => {
+    const paramChatId = typeof params?.chatId === 'string' ? params.chatId : undefined;
+    if (!paramChatId) return;
+    if (!userHash) return;
+    if (paramChatId === chatId) return;
+    handleSelectChat(paramChatId);
+  }, [chatId, handleSelectChat, inFlightJobId, inFlightRequestId, params?.chatId, userHash]);
 
   const handleCloseLimitModal = () => {
     setShowLimitModal(false);

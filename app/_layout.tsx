@@ -21,6 +21,7 @@ import { ThemeProvider, useTheme } from "@/providers/ThemeProvider";
 import { SubscriptionProvider } from "@/providers/SubscriptionProvider";
 import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
+import { NotificationsProvider } from "@/providers/NotificationsProvider";
 import { LoadingScreen } from "@/components/LoadingScreen";
 
 import { ErrorScreen } from "@/components/ErrorScreen";
@@ -192,16 +193,18 @@ export default function RootLayout() {
 		<GestureHandlerRootView style={{ flex: 1 }}>
 			<ThirdwebProvider client={client} activeChain={chain}>
 				<AccountProvider>
-					<SubscriptionProvider>
-						<ChatHistoryProvider>
-							<ChatProvider>
-								<ThemeProvider>
-									<RootLayoutNav />
-									<Toast />
-								</ThemeProvider>
-							</ChatProvider>
-						</ChatHistoryProvider>
-					</SubscriptionProvider>
+					<NotificationsProvider>
+						<SubscriptionProvider>
+							<ChatHistoryProvider>
+								<ChatProvider>
+									<ThemeProvider>
+										<RootLayoutNav />
+										<Toast />
+									</ThemeProvider>
+								</ChatProvider>
+							</ChatHistoryProvider>
+						</SubscriptionProvider>
+					</NotificationsProvider>
 				</AccountProvider>
 			</ThirdwebProvider>
 		</GestureHandlerRootView>

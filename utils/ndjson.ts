@@ -4,12 +4,15 @@
  * Uses XMLHttpRequest for React Native compatibility
  */
 
+export interface NdjsonStreamMeta {
+  requestId?: string;
+}
+
 export async function* streamNdjson(
   url: string,
-  init?: RequestInit
+  init?: RequestInit,
+  meta: NdjsonStreamMeta = {}
 ): AsyncGenerator<{ [key: string]: any }> {
-  console.log('🌐 [NDJSON] Fetching:', url);
-
   // Create a promise-based queue to yield chunks as they arrive
   const queue: Array<{ [key: string]: any } | Error | null> = [];
   let resolveNext: (() => void) | null = null;
@@ -44,13 +47,11 @@ export async function* streamNdjson(
   const startInactivityTimer = () => {
     if (timeoutCheckInterval) return; // Already started
     
-    console.log('⏱️ [NDJSON] Starting inactivity timer (180s)');
     timeoutCheckInterval = setInterval(() => {
       if (streamEnded) return;
       
       const timeSinceLastData = Date.now() - lastDataTime;
       if (timeSinceLastData >= INACTIVITY_TIMEOUT) {
-        console.log('⏱️ [NDJSON] Inactivity timeout - ending stream after', timeSinceLastData, 'ms (180s limit)');
         streamEnded = true;
         if (timeoutCheckInterval) {
           clearInterval(timeoutCheckInterval);
@@ -80,7 +81,6 @@ export async function* streamNdjson(
     // Reset inactivity timer
     lastDataTime = Date.now();
 
-    console.log(`📦 [NDJSON] Chunk received, size: ${newText.length} bytes`);
     buffer += newText;
     
     // Split by newlines to get individual JSON lines
@@ -96,11 +96,9 @@ export async function* streamNdjson(
       try {
         // Try to parse the line as a single-line JSON object
         const parsed = JSON.parse(line);
-        console.log('📝 [NDJSON] Parsed object:', parsed);
         
         // If we had accumulated multi-line buffer, it was incomplete
         if (multiLineBuffer) {
-          console.warn('⚠️ [NDJSON] Discarding incomplete multi-line buffer');
           multiLineBuffer = '';
         }
         
@@ -116,7 +114,6 @@ export async function* streamNdjson(
         // Try to parse the accumulated multi-line buffer
         try {
           const parsed = JSON.parse(multiLineBuffer);
-          console.log('📝 [NDJSON] Parsed multi-line object:', parsed);
           multiLineBuffer = ''; // Clear buffer on success
           queue.push(parsed);
           if (resolveNext) {
@@ -127,7 +124,6 @@ export async function* streamNdjson(
           // Still incomplete, keep accumulating
           // Only log if buffer is getting suspiciously large (>10KB)
           if (multiLineBuffer.length > 10000) {
-            console.error('❌ [NDJSON] Multi-line buffer too large, likely invalid JSON:', multiLineBuffer.substring(0, 100));
             multiLineBuffer = ''; // Reset to prevent memory issues
           }
         }
@@ -136,12 +132,6 @@ export async function* streamNdjson(
   };
 
   xhr.onload = () => {
-    console.log('📡 [NDJSON] Response received:', {
-      status: xhr.status,
-      statusText: xhr.statusText,
-      responseLength: xhr.responseText.length,
-    });
-
     // Clear timeout interval
     if (timeoutCheckInterval) {
       clearInterval(timeoutCheckInterval);
@@ -151,7 +141,6 @@ export async function* streamNdjson(
 
     if (xhr.status < 200 || xhr.status >= 300) {
       const error = new Error(`HTTP ${xhr.status}: ${xhr.statusText}`);
-      console.error('❌ [NDJSON] HTTP Error:', xhr.status, xhr.statusText);
       queue.push(error);
       if (resolveNext) {
         resolveNext();
@@ -163,8 +152,6 @@ export async function* streamNdjson(
     // Check if we actually received any data
     if (xhr.responseText.length === 0 && lastProcessedIndex === 0) {
       const error = new Error('Empty response from server');
-      console.error('❌ [NDJSON] Empty response: Backend returned 200 but no data was received');
-      console.error('❌ [NDJSON] This may indicate a backend error or connection issue');
       queue.push(error);
       if (resolveNext) {
         resolveNext();
@@ -177,10 +164,8 @@ export async function* streamNdjson(
     if (buffer.trim()) {
       try {
         const parsed = JSON.parse(buffer.trim());
-        console.log('📝 [NDJSON] Parsed final object:', parsed);
         queue.push(parsed);
       } catch (e) {
-        console.warn('⚠️ [NDJSON] Incomplete JSON data in buffer:', buffer.substring(0, 100), e);
       }
     }
 
@@ -188,14 +173,11 @@ export async function* streamNdjson(
     if (multiLineBuffer.trim()) {
       try {
         const parsed = JSON.parse(multiLineBuffer.trim());
-        console.log('📝 [NDJSON] Parsed final multi-line object:', parsed);
         queue.push(parsed);
       } catch (e) {
-        console.warn('⚠️ [NDJSON] Incomplete multi-line JSON data:', multiLineBuffer.substring(0, 100), e);
       }
     }
 
-    console.log('🏁 [NDJSON] Stream ended');
     queue.push(null); // Signal end of stream
     if (resolveNext) {
       resolveNext();
@@ -205,7 +187,6 @@ export async function* streamNdjson(
 
   xhr.onerror = () => {
     const error = new Error('Network request failed');
-    console.error('❌ [NDJSON] Network error');
     
     // Clear timeout interval
     if (timeoutCheckInterval) {
@@ -223,7 +204,6 @@ export async function* streamNdjson(
 
   xhr.ontimeout = () => {
     const error = new Error('Request timeout');
-    console.error('❌ [NDJSON] Timeout');
     
     // Clear timeout interval
     if (timeoutCheckInterval) {
@@ -264,7 +244,6 @@ export async function* streamNdjson(
     });
   }
 
-  console.log('✅ [NDJSON] Starting XMLHttpRequest stream...');
   xhr.send(init?.body as string | undefined);
 
   // Yield items from queue as they arrive
