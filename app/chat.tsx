@@ -156,6 +156,7 @@ export default function ChatScreen() {
   const shouldRefreshOnActiveRef = useRef(false);
   const isStreamingRef = useRef(false);
   const uiStreamingRef = useRef(false);
+  const backgroundAbortedRef = useRef(false);
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
 
@@ -477,17 +478,23 @@ export default function ChatScreen() {
       inFlightUserMessageIdRef.current = userMessage.id;
       inFlightStartedAtRef.current = userMessage.createdAt;
 
-      await sendPromptRequest({ promptPayload: promptPayload as PromptRequest, userMessage });
+      const result = await sendPromptRequest({ promptPayload: promptPayload as PromptRequest, userMessage });
       console.log('✅ [CHAT SCREEN] Message submitted successfully');
       if (wasEditingMessageId) {
         console.log('✏️ [CHAT SCREEN] Edited message re-sent, exiting edit mode');
         setEditingMessageId(null);
         setEditingMessagePreview(null);
       }
-      setPromptStatus({
-        type: 'success',
-        message: `Chat ${submittedChatId} stored (status: ready)`,
-      });
+      if (result?.mode === 'async') {
+        setPromptStatus({ type: 'info', message: 'Generating… you can background the app; we’ll sync when ready.' });
+        // Start reconcile even while still active, since async mode won’t stream tokens.
+        reconcileChatAfterResume();
+      } else {
+        setPromptStatus({
+          type: 'success',
+          message: `Chat ${submittedChatId} stored (status: ready)`,
+        });
+      }
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
       setPromptStatus({
@@ -641,13 +648,17 @@ export default function ChatScreen() {
         inFlightUserMessageIdRef.current = userMessage.id;
         inFlightStartedAtRef.current = userMessage.createdAt;
 
-        await sendPromptRequest({
+        const result = await sendPromptRequest({
           promptPayload: promptReq,
           userMessage,
           requestId,
         });
 
         resetApprovalState();
+        if (result?.mode === 'async') {
+          setPromptStatus({ type: 'info', message: 'Generating… you can background the app; we’ll sync when ready.' });
+          reconcileChatAfterResume();
+        }
       } catch (error) {
         setApproveError(formatPiiError(error));
         setApproveOpen(true);
@@ -1095,13 +1106,23 @@ export default function ChatScreen() {
       appStateRef.current = nextAppState;
 
       if ((nextAppState === 'background' || nextAppState === 'inactive') && isStreamingRef.current) {
+        // Option A: proactively abort the stream so iOS killing the socket doesn't surface as a hard error.
+        // We'll reconcile on foreground to pick up the persisted assistant message.
+        backgroundAbortedRef.current = true;
         shouldRefreshOnActiveRef.current = true;
+        stop();
       }
 
       const returningToActive =
         nextAppState === 'active' && (previousState === 'background' || previousState === 'inactive');
 
       if (returningToActive) {
+        // If we intentionally aborted due to backgrounding, immediately reconcile.
+        if (backgroundAbortedRef.current) {
+          backgroundAbortedRef.current = false;
+          reconcileChatAfterResume();
+          return;
+        }
         // If the UI still thinks we're streaming, iOS likely suspended the stream.
         // Reconcile from server state even if we missed the background flag (race conditions).
         if (uiStreamingRef.current) {
