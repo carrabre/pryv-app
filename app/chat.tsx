@@ -930,7 +930,8 @@ export default function ChatScreen() {
       setPromptStatus({ type: 'info', message: 'Resuming…' });
 
       const delaysMs = [0, 1000, 2000, 4000, 8000, 12000, 15000];
-      for (const delay of delaysMs) {
+      for (let attempt = 0; attempt < delaysMs.length; attempt++) {
+        const delay = delaysMs[attempt];
         if (delay) {
           await sleep(delay);
         }
@@ -940,7 +941,9 @@ export default function ChatScreen() {
           continue;
         }
 
-        if (!hasAssistantAfterAnchor(chatData.messages)) {
+        const hasAssistant = hasAssistantAfterAnchor(chatData.messages);
+
+        if (!hasAssistant) {
           console.log('🕰️ [CHAT SCREEN] Resume reconcile: assistant not persisted yet', {
             chatId,
             messageCount: chatData.messages.length,

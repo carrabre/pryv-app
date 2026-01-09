@@ -6,6 +6,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { buildTeeEnclaveUrl } from '@/constants/api';
 import type { PiiSegment } from '@/utils/piiSegments';
+import { diagLog } from '@/utils/diagnostics';
 
 export interface ChatSummary {
   id: string;
@@ -347,6 +348,7 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
       console.log('💬 [CHAT HISTORY] Chat ID:', chatId);
       console.log('💬 [CHAT HISTORY] User ID (hashed):', uid);
       console.log('💬 [CHAT HISTORY] Request URL:', urlWithParams.toString());
+      void diagLog('chat.fetch_chat.start', { chatId, hasUserId: Boolean(uid) });
 
       const res = await fetch(urlWithParams.toString(), {
         method: 'GET',
@@ -354,6 +356,12 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
       });
 
       const responseText = await res.text();
+      void diagLog('chat.fetch_chat.response', {
+        chatId,
+        status: res.status,
+        ok: res.ok,
+        bytes: responseText.length,
+      });
 
       if (!res.ok) {
         const transient = res.status === 429 || res.status >= 500;
@@ -374,6 +382,7 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
         throw new Error('Chat response was not valid JSON');
       }
       console.log('✅ [CHAT HISTORY] Successfully loaded chat with', data.messages?.length || 0, 'messages');
+      void diagLog('chat.fetch_chat.parsed', { chatId, messageCount: data.messages?.length || 0 });
       if (chatId && data?.piiParameters) {
         setPiiParametersByChatId((prev) => ({
           ...prev,
@@ -386,6 +395,7 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
       return data as ChatPayload;
     } catch (err: any) {
       console.error('❌ [CHAT HISTORY] Error fetching chat:', err);
+      void diagLog('chat.fetch_chat.error', { chatId, errorMessage: err?.message, errorName: err?.name });
       setError(err.message || 'Failed to load chat');
       return null;
     }
