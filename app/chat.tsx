@@ -1106,11 +1106,11 @@ export default function ChatScreen() {
       appStateRef.current = nextAppState;
 
       if ((nextAppState === 'background' || nextAppState === 'inactive') && isStreamingRef.current) {
-        // Option A: proactively abort the stream so iOS killing the socket doesn't surface as a hard error.
-        // We'll reconcile on foreground to pick up the persisted assistant message.
+        // IMPORTANT: Do NOT explicitly abort here.
+        // iOS may suspend networking; explicitly aborting tends to cancel server work.
+        // Instead, mark that we should reconcile on foreground.
         backgroundAbortedRef.current = true;
         shouldRefreshOnActiveRef.current = true;
-        stop();
       }
 
       const returningToActive =
@@ -1127,27 +1127,8 @@ export default function ChatScreen() {
         // Reconcile from server state even if we missed the background flag (race conditions).
         if (uiStreamingRef.current) {
           shouldRefreshOnActiveRef.current = false;
-          // Give the existing stream a brief chance to resume before aborting and reconciling.
-          const resumeStartedAt = Date.now();
-          const GRACE_MS = 1500;
-
-          if (resumeGraceTimerRef.current) {
-            clearTimeout(resumeGraceTimerRef.current);
-            resumeGraceTimerRef.current = null;
-          }
-
-          resumeGraceTimerRef.current = setTimeout(() => {
-            const appIsActive = appStateRef.current === 'active';
-            if (!appIsActive) return;
-
-            const stillStreaming = uiStreamingRef.current;
-            const hadActivitySinceResume = lastStreamActivityAtRef.current > resumeStartedAt;
-
-            if (stillStreaming && !hadActivitySinceResume) {
-              stop();
-              reconcileChatAfterResume();
-            }
-          }, GRACE_MS);
+          // No delay-based “fix”: reconcile immediately on foreground.
+          reconcileChatAfterResume();
           return;
         }
       }

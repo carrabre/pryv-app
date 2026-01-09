@@ -1,0 +1,1 @@
+Multi-model AI chat with file uploads and optional web search. Pryv keeps conversations fast with streaming responses and simple subscription management.

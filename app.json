@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "Pryv",
+    "name": "Pryv AI Chat",
     "slug": "pryv",
     "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/images/appLogo.png",
     "scheme": "pryvapp",
     "userInterfaceStyle": "automatic",
-    "description": "AI-powered chat application with Stripe subscription support. Deep links: pryvapp://payment/success, pryvapp://payment/cancel for payment redirects.",
+    "description": "AI chat app with multiple models, file attachments, optional web search, and wallet-based sign-in. Manage subscriptions and keep conversations moving on the go.",
     "splash": {
       "image": "./assets/images/loadingScreen.png",
       "resizeMode": "contain",

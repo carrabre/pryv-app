@@ -227,6 +227,10 @@ export interface SendPromptOptions {
   requestId?: string;
 }
 
+export type SendPromptResult =
+  | { mode: 'stream'; requestId: string; chatId: string; jobId?: string }
+  | { mode: 'async'; requestId: string; chatId: string; jobId?: string };
+
 export interface UseChatReturn {
   messages: ChatMessage[];
   status: ChatStatus;
@@ -235,10 +239,10 @@ export interface UseChatReturn {
   limitInfo: UsageLimitInfo | null;
   askAi: (prompt: string, options?: AskAiOptions) => Promise<void>;
   buildPromptRequest: (prompt: string, options?: AskAiOptions) => BuildPromptResult;
-  sendPromptRequest: (options: SendPromptOptions) => Promise<void>;
+  sendPromptRequest: (options: SendPromptOptions) => Promise<SendPromptResult | void>;
   stop: () => void;
   reload: () => void;
-  setMessages: (messages: ChatMessage[]) => void;
+  setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   loadChat: (newChatId: string, messages: ChatMessage[]) => void;
   startNewChat: () => void;
   clearLimitInfo: () => void;
@@ -650,7 +654,7 @@ export function useChat({
             } else {
               finalizeAssistantMessage();
             }
-            return;
+            return { mode: 'stream', requestId: resolvedRequestId, chatId: requestChatId, jobId };
           }
 
           if (
@@ -672,7 +676,7 @@ export function useChat({
             console.warn('🚫 [CHAT] Usage limit reached:', usageLimit);
             setLimitInfo(usageLimit);
             markRequestDone();
-            return;
+            return { mode: 'stream', requestId: resolvedRequestId, chatId: requestChatId, jobId };
           }
 
           if (obj.error) {
@@ -687,9 +691,17 @@ export function useChat({
 
         if (streamContent) {
           finalizeAssistantMessage();
-        } else {
-          setStatusIfActive('ready');
+          return { mode: 'stream', requestId: resolvedRequestId, chatId: requestChatId, jobId };
         }
+
+        // If we never received a token but we did receive a job id, treat this as async mode.
+        if (jobId && !loggedFirstToken) {
+          markRequestDone();
+          return { mode: 'async', requestId: resolvedRequestId, chatId: requestChatId, jobId };
+        }
+
+        setStatusIfActive('ready');
+        return { mode: 'stream', requestId: resolvedRequestId, chatId: requestChatId, jobId };
       } catch (error: any) {
         if (error.name === 'AbortError') {
           console.log('Request aborted');
@@ -697,12 +709,14 @@ export function useChat({
           if (isChatActive() && isRequestActive()) {
             setStatusIfActive('ready');
           }
+          return;
         } else {
           console.error('Chat error:', error);
           hapticErrorOnce();
           setStatusIfActive('error');
         }
         setDataStreamIfActive(null);
+        return;
       } finally {
         controllerRef.current = null;
       }
