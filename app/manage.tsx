@@ -31,6 +31,7 @@ import { RewardsCard } from '@/components/RewardsCard';
 import { formatHumanDate } from '@/utils/time';
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import { hapticLight } from '@/utils/haptics';
+import { diagClear, diagGetNdjson } from '@/utils/diagnostics';
 
 type SectionKey = 'subscription' | 'preferences' | 'rewards' | 'account';
 
@@ -254,6 +255,43 @@ export default function ManageScreen() {
     },
     []
   );
+
+  const handleCopyDiagnostics = useCallback(async () => {
+    try {
+      const ndjson = await diagGetNdjson();
+      const header = `Pryv Diagnostics (no prompt text / no PII)\nGenerated: ${new Date().toISOString()}\n\n`;
+      await Clipboard.setStringAsync(`${header}${ndjson}\n`);
+      Toast.show({
+        type: 'success',
+        text1: 'Diagnostics copied',
+        text2: 'Paste into Telegram/support chat.',
+        position: 'bottom',
+        visibilityTime: 2500,
+      });
+    } catch (error) {
+      console.error('❌ [MANAGE] Failed to copy diagnostics:', error);
+      Alert.alert('Copy failed', 'Unable to copy diagnostics right now.');
+    }
+  }, []);
+
+  const handleClearDiagnostics = useCallback(() => {
+    Alert.alert('Clear diagnostics?', 'This removes the on-device diagnostics timeline.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Clear',
+        style: 'destructive',
+        onPress: async () => {
+          await diagClear();
+          Toast.show({
+            type: 'success',
+            text1: 'Diagnostics cleared',
+            position: 'bottom',
+            visibilityTime: 1500,
+          });
+        },
+      },
+    ]);
+  }, []);
 
   const performLogout = useCallback(async () => {
     try {
@@ -715,6 +753,36 @@ export default function ManageScreen() {
                 >
                   <CopyIcon size={14} color={subtext} />
                 </TouchableOpacity>
+              </View>
+
+              <View style={{ gap: 10 }}>
+                <Text style={[styles.cardLabel, { color: subtext }]}>
+                  Diagnostics (no prompt text / no PII)
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <TouchableOpacity
+                    style={[styles.explorerButton, { borderColor: brandBlue, backgroundColor: card, flex: 1 }]}
+                    onPress={() => {
+                      hapticLight();
+                      void handleCopyDiagnostics();
+                    }}
+                  >
+                    <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
+                      Copy diagnostics
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.explorerButton, { borderColor: border, backgroundColor: card, flex: 1 }]}
+                    onPress={() => {
+                      hapticLight();
+                      handleClearDiagnostics();
+                    }}
+                  >
+                    <Text style={[styles.explorerButtonText, { color: subtext }]}>
+                      Clear
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             </View>
 
