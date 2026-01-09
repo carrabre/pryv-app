@@ -5,6 +5,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { streamNdjson } from '@/utils/ndjson';
+import { diagLog } from '@/utils/diagnostics';
 import { buildTeeEnclaveUrl, MAX_VISION_IMAGES } from '@/constants/api';
 import { buildApiHeaders, generateId, generateUuid } from '@/utils/api';
 import type { ModelId } from '@/constants/models';
@@ -395,7 +396,7 @@ export function useChat({
   );
 
   const sendPromptRequest = useCallback(
-    async ({ promptPayload, userMessage, requestId }: SendPromptOptions) => {
+    async ({ promptPayload, userMessage, requestId }: SendPromptOptions): Promise<SendPromptResult | void> => {
       if (limitInfo?.limitReached) {
         console.warn('🚫 [CHAT] Usage limit reached, blocking new prompt submission');
         throw new Error('Usage limit reached');
@@ -415,6 +416,13 @@ export function useChat({
       const requestStartedAt = Date.now();
       let jobId: string | undefined;
       let loggedFirstToken = false;
+      void diagLog('chat.request.start', {
+        chatId: requestChatId,
+        requestId: resolvedRequestId,
+        modelId: promptPayload.modelId,
+        provider: promptPayload.provider,
+        tools: promptPayload.tools,
+      });
       const setStatusIfActive = (nextStatus: ChatStatus) => {
         setStatus((current) => (isChatActive() && isRequestActive() ? nextStatus : current));
       };
@@ -554,10 +562,21 @@ export function useChat({
         await new Promise((resolve) => setTimeout(resolve, 100));
         // If the user pressed Stop during the submit->streaming transition, bail immediately.
         if (!isChatActive() || !isRequestActive() || controller.signal.aborted) {
+          void diagLog('chat.request.bail_before_streaming', {
+            chatId: requestChatId,
+            requestId: resolvedRequestId,
+            isChatActive: isChatActive(),
+            isRequestActive: isRequestActive(),
+            aborted: controller.signal.aborted,
+          });
           markRequestDone();
           return;
         }
         setStatusIfActive('streaming');
+        void diagLog('chat.request.streaming_start', {
+          chatId: requestChatId,
+          requestId: resolvedRequestId,
+        });
 
         const ndjsonStream = streamNdjson(
           promptUrl,
@@ -579,6 +598,11 @@ export function useChat({
           // Job metadata from job-backed backends (first event often includes jobId).
           if (obj?.jobId && typeof obj.jobId === 'string') {
             jobId = obj.jobId;
+            void diagLog('chat.request.job_meta', {
+              chatId: requestChatId,
+              requestId: resolvedRequestId,
+              jobId,
+            });
             onJobMeta?.({
               requestId: resolvedRequestId,
               chatId: requestChatId,
@@ -627,6 +651,12 @@ export function useChat({
             hapticStreamTickThrottled();
             if (!loggedFirstToken) {
               loggedFirstToken = true;
+              void diagLog('chat.request.first_token', {
+                chatId: requestChatId,
+                requestId: resolvedRequestId,
+                msSinceStart: Date.now() - requestStartedAt,
+                jobId,
+              });
             }
             const tokens = Array.isArray(obj.w) ? obj.w.map((t: any) => String(t ?? '')) : [String(obj.w ?? '')];
             streamContent = appendStreamTokens(streamContent, tokens);
@@ -654,7 +684,14 @@ export function useChat({
             } else {
               finalizeAssistantMessage();
             }
-            return { mode: 'stream', requestId: resolvedRequestId, chatId: requestChatId, jobId };
+            void diagLog('chat.request.complete', {
+              chatId: requestChatId,
+              requestId: resolvedRequestId,
+              msSinceStart: Date.now() - requestStartedAt,
+              hadTokens: loggedFirstToken,
+              jobId,
+            });
+            return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
           }
 
           if (
@@ -676,7 +713,12 @@ export function useChat({
             console.warn('🚫 [CHAT] Usage limit reached:', usageLimit);
             setLimitInfo(usageLimit);
             markRequestDone();
-            return { mode: 'stream', requestId: resolvedRequestId, chatId: requestChatId, jobId };
+            void diagLog('chat.request.limit_reached', {
+              chatId: requestChatId,
+              requestId: resolvedRequestId,
+              jobId,
+            });
+            return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
           }
 
           if (obj.error) {
@@ -685,26 +727,50 @@ export function useChat({
             abortStream();
             setStatusIfActive('error');
             setDataStreamIfActive(null);
+            void diagLog('chat.request.error', {
+              chatId: requestChatId,
+              requestId: resolvedRequestId,
+              jobId,
+              error: typeof obj.error === 'string' ? obj.error : 'stream_error',
+            });
             return;
           }
         }
 
         if (streamContent) {
           finalizeAssistantMessage();
-          return { mode: 'stream', requestId: resolvedRequestId, chatId: requestChatId, jobId };
+          void diagLog('chat.request.ended_with_content', {
+            chatId: requestChatId,
+            requestId: resolvedRequestId,
+            jobId,
+            msSinceStart: Date.now() - requestStartedAt,
+          });
+          return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
         }
 
         // If we never received a token but we did receive a job id, treat this as async mode.
         if (jobId && !loggedFirstToken) {
           markRequestDone();
-          return { mode: 'async', requestId: resolvedRequestId, chatId: requestChatId, jobId };
+          void diagLog('chat.request.async_mode', {
+            chatId: requestChatId,
+            requestId: resolvedRequestId,
+            jobId,
+            msSinceStart: Date.now() - requestStartedAt,
+          });
+          return { mode: 'async' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
         }
 
         setStatusIfActive('ready');
-        return { mode: 'stream', requestId: resolvedRequestId, chatId: requestChatId, jobId };
+        return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
       } catch (error: any) {
         if (error.name === 'AbortError') {
           console.log('Request aborted');
+          void diagLog('chat.request.aborted', {
+            chatId: requestChatId,
+            requestId: resolvedRequestId,
+            jobId,
+            msSinceStart: Date.now() - requestStartedAt,
+          });
           // Stop should be instant and should not be overridden by late updates.
           if (isChatActive() && isRequestActive()) {
             setStatusIfActive('ready');
@@ -714,6 +780,13 @@ export function useChat({
           console.error('Chat error:', error);
           hapticErrorOnce();
           setStatusIfActive('error');
+          void diagLog('chat.request.exception', {
+            chatId: requestChatId,
+            requestId: resolvedRequestId,
+            jobId,
+            errorName: error?.name,
+            errorMessage: error?.message,
+          });
         }
         setDataStreamIfActive(null);
         return;

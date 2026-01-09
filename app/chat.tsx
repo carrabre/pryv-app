@@ -52,6 +52,7 @@ import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { usePiiSettings } from '@/hooks/usePiiSettings';
 import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
 import { hapticLight } from '@/utils/haptics';
+import { diagLog } from '@/utils/diagnostics';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -1105,6 +1106,15 @@ export default function ChatScreen() {
       const previousState = appStateRef.current;
       appStateRef.current = nextAppState;
 
+      void diagLog('chat.appstate', {
+        previousState,
+        nextAppState,
+        status,
+        isStreaming: isStreamingRef.current,
+        uiStreaming: uiStreamingRef.current,
+        chatId,
+      });
+
       if ((nextAppState === 'background' || nextAppState === 'inactive') && isStreamingRef.current) {
         // IMPORTANT: Do NOT explicitly abort here.
         // iOS may suspend networking; explicitly aborting tends to cancel server work.
@@ -1120,6 +1130,7 @@ export default function ChatScreen() {
         // If we intentionally aborted due to backgrounding, immediately reconcile.
         if (backgroundAbortedRef.current) {
           backgroundAbortedRef.current = false;
+          void diagLog('chat.resume.reconcile_trigger', { reason: 'background_aborted', chatId, status });
           reconcileChatAfterResume();
           return;
         }
@@ -1128,6 +1139,7 @@ export default function ChatScreen() {
         if (uiStreamingRef.current) {
           shouldRefreshOnActiveRef.current = false;
           // No delay-based “fix”: reconcile immediately on foreground.
+          void diagLog('chat.resume.reconcile_trigger', { reason: 'ui_streaming', chatId, status });
           reconcileChatAfterResume();
           return;
         }
