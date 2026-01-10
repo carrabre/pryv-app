@@ -293,6 +293,11 @@ export default function ManageScreen() {
     ]);
   }, []);
 
+  const handleViewDiagnostics = useCallback(() => {
+    hapticLight();
+    router.push('/diagnostics' as any);
+  }, [router]);
+
   const performLogout = useCallback(async () => {
     try {
       await logout();
@@ -769,6 +774,14 @@ export default function ManageScreen() {
                   >
                     <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
                       Copy diagnostics
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.explorerButton, { borderColor: brandBlue, backgroundColor: card, flex: 1 }]}
+                    onPress={handleViewDiagnostics}
+                  >
+                    <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
+                      View
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity

@@ -7,42 +7,83 @@ type DiagEvent = {
 };
 
 const KEY = 'pryv:diagnostics:v1';
+const SETTINGS_KEY = 'pryv:diagnostics:settings:v1';
 const MAX_EVENTS = 200;
 
 let cache: DiagEvent[] | null = null;
 let loadInFlight: Promise<DiagEvent[]> | null = null;
 
+export type DiagSettings = {
+  verbose: boolean;
+};
+
+let settingsCache: DiagSettings | null = null;
+let settingsLoadInFlight: Promise<DiagSettings> | null = null;
+
+type DiagSubscriber = (nextEvent: DiagEvent, allEvents: DiagEvent[]) => void;
+const subscribers = new Set<DiagSubscriber>();
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-const sanitizeValue = (value: unknown): unknown => {
+const alwaysDropKey = (key: string) =>
+  /^(prompt|content|text|message|dataUrl|base64|images|pdfs|attachments|file|files|blob|binary)$/i.test(key);
+
+const shouldDropKey = (key: string, verbose: boolean) => {
+  if (alwaysDropKey(key)) return true;
+  if (verbose) return false;
+  // Non-verbose: drop noisy / potentially sensitive payload blobs.
+  return /^(payload|body|headers|request|response|stack|trace|raw)$/i.test(key);
+};
+
+const sanitizeValue = (
+  value: unknown,
+  options: { verbose: boolean; depth: number; seen: WeakSet<object> }
+): unknown => {
+  const { verbose, depth, seen } = options;
+  const maxDepth = verbose ? 6 : 4;
+  const maxString = verbose ? 1000 : 200;
+  const maxArray = verbose ? 50 : 25;
+  const maxObjectKeys = verbose ? 60 : 30;
+
+  if (depth > maxDepth) {
+    return '[max_depth]';
+  }
+
   if (typeof value === 'string') {
-    return value.length > 200 ? `${value.slice(0, 197)}…` : value;
+    return value.length > maxString ? `${value.slice(0, Math.max(0, maxString - 1))}…` : value;
   }
   if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.slice(0, 25).map((v) => sanitizeValue(v));
+    return value.slice(0, maxArray).map((v) => sanitizeValue(v, { verbose, depth: depth + 1, seen }));
   }
   if (isPlainObject(value)) {
+    if (seen.has(value as object)) {
+      return '[circular]';
+    }
+    seen.add(value as object);
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      // Never store raw prompt/content/PII.
-      if (/^(prompt|content|text|message)$/i.test(k)) continue;
-      out[k] = sanitizeValue(v);
+    const entries = Object.entries(value).slice(0, maxObjectKeys);
+    for (const [k, v] of entries) {
+      if (shouldDropKey(k, verbose)) continue;
+      out[k] = sanitizeValue(v, { verbose, depth: depth + 1, seen });
     }
     return out;
   }
   return String(value);
 };
 
-const sanitizeData = (data?: Record<string, unknown>): Record<string, unknown> | undefined => {
+const sanitizeData = (
+  data: Record<string, unknown> | undefined,
+  settings: DiagSettings
+): Record<string, unknown> | undefined => {
   if (!data) return undefined;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data)) {
-    if (/^(prompt|content|text|message)$/i.test(k)) continue;
-    out[k] = sanitizeValue(v);
+    if (shouldDropKey(k, settings.verbose)) continue;
+    out[k] = sanitizeValue(v, { verbose: settings.verbose, depth: 0, seen: new WeakSet() });
   }
   return out;
 };
@@ -70,6 +111,30 @@ const load = async (): Promise<DiagEvent[]> => {
   return loadInFlight;
 };
 
+const loadSettings = async (): Promise<DiagSettings> => {
+  if (settingsCache) return settingsCache;
+  if (settingsLoadInFlight) return settingsLoadInFlight;
+  settingsLoadInFlight = (async () => {
+    try {
+      const raw = await AsyncStorage.getItem(SETTINGS_KEY);
+      if (!raw) {
+        settingsCache = { verbose: false };
+        return settingsCache;
+      }
+      const parsed = JSON.parse(raw);
+      const verbose = Boolean((parsed as any)?.verbose);
+      settingsCache = { verbose };
+      return settingsCache;
+    } catch {
+      settingsCache = { verbose: false };
+      return settingsCache;
+    } finally {
+      settingsLoadInFlight = null;
+    }
+  })();
+  return settingsLoadInFlight;
+};
+
 const persist = async (events: DiagEvent[]) => {
   try {
     await AsyncStorage.setItem(KEY, JSON.stringify(events));
@@ -78,13 +143,30 @@ const persist = async (events: DiagEvent[]) => {
   }
 };
 
+const persistSettings = async (settings: DiagSettings) => {
+  try {
+    await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Best-effort only.
+  }
+};
+
 export async function diagLog(type: string, data?: Record<string, unknown>) {
   try {
+    const settings = await loadSettings();
     const events = await load();
-    const next: DiagEvent = { ts: Date.now(), type, data: sanitizeData(data) };
+    const next: DiagEvent = { ts: Date.now(), type, data: sanitizeData(data, settings) };
     const updated = [...events, next].slice(-MAX_EVENTS);
     cache = updated;
     await persist(updated);
+    // Notify any UI subscribers (best-effort).
+    for (const listener of subscribers) {
+      try {
+        listener(next, updated);
+      } catch {
+        // ignore
+      }
+    }
   } catch {
     // Best-effort only.
   }
@@ -99,8 +181,34 @@ export async function diagClear() {
   }
 }
 
+export async function diagGetEvents(): Promise<DiagEvent[]> {
+  return await load();
+}
+
 export async function diagGetNdjson(): Promise<string> {
   const events = await load();
   return events.map((e) => JSON.stringify(e)).join('\n');
+}
+
+export async function diagGetSettings(): Promise<DiagSettings> {
+  return await loadSettings();
+}
+
+export async function diagSetSettings(next: Partial<DiagSettings> | ((prev: DiagSettings) => DiagSettings)) {
+  try {
+    const prev = await loadSettings();
+    const updated = typeof next === 'function' ? next(prev) : { ...prev, ...next };
+    settingsCache = { verbose: Boolean(updated.verbose) };
+    await persistSettings(settingsCache);
+  } catch {
+    // Best-effort only.
+  }
+}
+
+export function diagSubscribe(listener: DiagSubscriber): () => void {
+  subscribers.add(listener);
+  return () => {
+    subscribers.delete(listener);
+  };
 }
 

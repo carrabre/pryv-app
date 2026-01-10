@@ -26,6 +26,7 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 
 import { ErrorScreen } from "@/components/ErrorScreen";
 import { client, chain } from "@/lib/thirdweb";
+import { diagLog } from "@/utils/diagnostics";
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -37,11 +38,46 @@ if (!thirdwebClientId) {
 	);
 }
 
+function installDiagnosticsConsoleCapture() {
+	// Prevent double-install (Fast Refresh, navigation remounts).
+	const g = globalThis as any;
+	if (g.__pryvDiagnosticsConsoleInstalled) return;
+	g.__pryvDiagnosticsConsoleInstalled = true;
+
+	const wrap = (level: "log" | "info" | "warn" | "error") => {
+		const original = console[level].bind(console);
+		console[level] = (...args: any[]) => {
+			try {
+				void diagLog("console", {
+					level,
+					args,
+				});
+			} catch {
+				// ignore
+			}
+			original(...args);
+		};
+	};
+
+	wrap("log");
+	wrap("info");
+	wrap("warn");
+	wrap("error");
+
+	void diagLog("diagnostics.console_capture.installed", {
+		dev: Boolean(__DEV__),
+	});
+}
+
 function RootLayoutNav() {
 	const router = useRouter();
 	const segments = useSegments();
 	const { isAuthenticated, error, refreshUser } = useAccount();
 	const { colorScheme } = useTheme();
+
+	useEffect(() => {
+		installDiagnosticsConsoleCapture();
+	}, []);
 
 	// Handle deep links for Stripe redirects and other navigation
 	useEffect(() => {
@@ -167,6 +203,7 @@ function RootLayoutNav() {
 				<Stack.Screen name="login" />
 				<Stack.Screen name="chat" />
 				<Stack.Screen name="manage" />
+				<Stack.Screen name="diagnostics" />
 				<Stack.Screen name="subscription" />
 				<Stack.Screen name="+not-found" />
 			</Stack>
