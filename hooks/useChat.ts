@@ -4,6 +4,7 @@
  */
 
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { Platform } from 'react-native';
 import { streamNdjson } from '@/utils/ndjson';
 import { diagLog } from '@/utils/diagnostics';
 import { buildTeeEnclaveUrl, MAX_VISION_IMAGES } from '@/constants/api';
@@ -559,6 +560,15 @@ export function useChat({
 
         onRequestMeta?.({ requestId: resolvedRequestId, chatId: requestChatId });
 
+        const preferAsync =
+          Platform.OS === 'ios' && !__DEV__;
+
+        void diagLog('chat.request.headers', {
+          chatId: requestChatId,
+          requestId: resolvedRequestId,
+          preferAsync,
+        });
+
         await new Promise((resolve) => setTimeout(resolve, 100));
         // If the user pressed Stop during the submit->streaming transition, bail immediately.
         if (!isChatActive() || !isRequestActive() || controller.signal.aborted) {
@@ -578,11 +588,18 @@ export function useChat({
           requestId: resolvedRequestId,
         });
 
+        const headers: Record<string, string> = {
+          ...(buildApiHeaders(resolvedUserId, resolvedRequestId) as any),
+        };
+        if (preferAsync) {
+          headers['Prefer'] = 'respond-async';
+        }
+
         const ndjsonStream = streamNdjson(
           promptUrl,
           {
           method: 'POST',
-          headers: buildApiHeaders(resolvedUserId, resolvedRequestId),
+          headers,
           body: JSON.stringify(promptPayload),
           signal: controller.signal,
           },
@@ -694,6 +711,18 @@ export function useChat({
             return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
           }
 
+          // Async acceptance mode (server returns JSON then ends without streaming tokens)
+          if (obj?.accepted === true) {
+            void diagLog('chat.request.accepted', {
+              chatId: requestChatId,
+              requestId: resolvedRequestId,
+              jobId: typeof obj?.jobId === 'string' ? obj.jobId : jobId,
+            });
+            // Do not finalize; reconcile via /chat polling path.
+            markRequestDone();
+            return { mode: 'async' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
+          }
+
           if (
             typeof obj.limit_reached !== 'undefined' ||
             typeof obj.limitReached !== 'undefined'
@@ -733,7 +762,7 @@ export function useChat({
               jobId,
               error: typeof obj.error === 'string' ? obj.error : 'stream_error',
             });
-            return;
+            throw new Error(typeof obj.error === 'string' ? obj.error : 'stream_error');
           }
         }
 
@@ -789,7 +818,7 @@ export function useChat({
           });
         }
         setDataStreamIfActive(null);
-        return;
+        throw error;
       } finally {
         controllerRef.current = null;
       }
