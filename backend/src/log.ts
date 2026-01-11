@@ -28,11 +28,29 @@ const safeJson = (value: unknown) => {
 };
 
 export function log(level: LogLevel, event: string, ctx: LogContext = {}) {
-  // Logging disabled for production app repo.
-  void level;
-  void event;
-  void ctx;
-  return;
+  if ((levelOrder[level] ?? 999) < minLevel) {
+    return;
+  }
+
+  const payload = {
+    ts: new Date().toISOString(),
+    level,
+    event,
+    requestId: ctx.requestId || undefined,
+    jobId: ctx.jobId || undefined,
+    chatId: ctx.chatId || undefined,
+    userId: ctx.userId || undefined,
+    route: ctx.route || undefined,
+    extra: ctx.extra || undefined,
+  };
+
+  const line = safeJson(payload);
+  // eslint-disable-next-line no-console
+  if (level === 'error') console.error(line);
+  // eslint-disable-next-line no-console
+  else if (level === 'warn') console.warn(line);
+  // eslint-disable-next-line no-console
+  else console.log(line);
 }
 
 

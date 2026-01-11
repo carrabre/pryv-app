@@ -4,6 +4,8 @@
  * Uses XMLHttpRequest for React Native compatibility
  */
 
+import { diagLog } from '@/utils/diagnostics';
+
 export interface NdjsonStreamMeta {
   requestId?: string;
 }
@@ -23,6 +25,22 @@ export async function* streamNdjson(
   const xhr = new XMLHttpRequest();
   
   xhr.open(init?.method || 'GET', url, true);
+
+  try {
+    const u = new URL(url);
+    void diagLog('ndjson.open', {
+      requestId: meta.requestId,
+      method: init?.method || 'GET',
+      host: u.host,
+      path: u.pathname,
+    });
+  } catch {
+    void diagLog('ndjson.open', {
+      requestId: meta.requestId,
+      method: init?.method || 'GET',
+      url: typeof url === 'string' ? url.split('?')[0] : String(url),
+    });
+  }
   
   // Set headers
   if (init?.headers) {
@@ -139,6 +157,14 @@ export async function* streamNdjson(
     }
     streamEnded = true;
 
+    void diagLog('ndjson.status', {
+      requestId: meta.requestId,
+      status: xhr.status,
+      statusText: xhr.statusText,
+      responseTextLength: typeof xhr.responseText === 'string' ? xhr.responseText.length : 0,
+      hadData: dataStarted,
+    });
+
     if (xhr.status < 200 || xhr.status >= 300) {
       const error = new Error(`HTTP ${xhr.status}: ${xhr.statusText}`);
       queue.push(error);
@@ -194,6 +220,15 @@ export async function* streamNdjson(
       timeoutCheckInterval = null;
     }
     streamEnded = true;
+
+    void diagLog('ndjson.error', {
+      requestId: meta.requestId,
+      kind: 'onerror',
+      status: xhr.status,
+      statusText: xhr.statusText,
+      responseTextLength: typeof xhr.responseText === 'string' ? xhr.responseText.length : 0,
+      hadData: dataStarted,
+    });
     
     queue.push(error);
     if (resolveNext) {
@@ -211,6 +246,15 @@ export async function* streamNdjson(
       timeoutCheckInterval = null;
     }
     streamEnded = true;
+
+    void diagLog('ndjson.error', {
+      requestId: meta.requestId,
+      kind: 'ontimeout',
+      status: xhr.status,
+      statusText: xhr.statusText,
+      responseTextLength: typeof xhr.responseText === 'string' ? xhr.responseText.length : 0,
+      hadData: dataStarted,
+    });
     
     queue.push(error);
     if (resolveNext) {
@@ -236,6 +280,14 @@ export async function* streamNdjson(
       // (If we just end the stream normally, callers may mistakenly finalize partial output.)
       const abortError = new Error('Request aborted');
       (abortError as any).name = 'AbortError';
+
+      void diagLog('ndjson.abort', {
+        requestId: meta.requestId,
+        status: xhr.status,
+        statusText: xhr.statusText,
+        responseTextLength: typeof xhr.responseText === 'string' ? xhr.responseText.length : 0,
+        hadData: dataStarted,
+      });
       queue.push(abortError);
       if (resolveNext) {
         resolveNext();

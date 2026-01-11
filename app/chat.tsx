@@ -475,11 +475,22 @@ export default function ChatScreen() {
         webSearch,
         piiSettings,
       });
+      const requestId = generateUuid();
+      void diagLog('chat.submit', {
+        chatId: submittedChatId,
+        requestId,
+        webSearchEnabled: webSearch,
+        preferAsync: Platform.OS === 'ios' && !__DEV__,
+      });
       inFlightChatIdRef.current = submittedChatId;
       inFlightUserMessageIdRef.current = userMessage.id;
       inFlightStartedAtRef.current = userMessage.createdAt;
 
-      const result = await sendPromptRequest({ promptPayload: promptPayload as PromptRequest, userMessage });
+      const result = await sendPromptRequest({
+        promptPayload: promptPayload as PromptRequest,
+        userMessage,
+        requestId,
+      });
       console.log('✅ [CHAT SCREEN] Message submitted successfully');
       if (wasEditingMessageId) {
         console.log('✏️ [CHAT SCREEN] Edited message re-sent, exiting edit mode');
