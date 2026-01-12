@@ -1,61 +1,14 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { generateId } from './ids.js';
 import type { ChatMessage, ChatRecord, JobRecord, StateFile, UserRecord } from './types.js';
-import { log } from './log.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const dataDir = path.resolve(__dirname, '..', 'data');
-const statePath = path.resolve(dataDir, 'state.json');
 
 const defaultState: StateFile = { users: {}, jobs: {} };
 
 let memState: StateFile | null = null;
-let flushScheduled = false;
-
-async function ensureDataDir() {
-  await fs.mkdir(dataDir, { recursive: true });
-}
-
-async function loadFromDisk(): Promise<StateFile> {
-  await ensureDataDir();
-  try {
-    const raw = await fs.readFile(statePath, 'utf8');
-    const parsed = JSON.parse(raw) as StateFile;
-    return {
-      users: parsed?.users ?? {},
-      jobs: parsed?.jobs ?? {},
-    };
-  } catch {
-    return { ...defaultState };
-  }
-}
-
-async function flushToDisk(state: StateFile) {
-  await ensureDataDir();
-  await fs.writeFile(statePath, JSON.stringify(state, null, 2), 'utf8');
-}
-
-function scheduleFlush() {
-  if (flushScheduled) return;
-  flushScheduled = true;
-  setTimeout(async () => {
-    flushScheduled = false;
-    if (!memState) return;
-    try {
-      await flushToDisk(memState);
-    } catch (err) {
-      log('error', 'state.flush_failed', { extra: { error: String(err) } });
-    }
-  }, 250);
-}
 
 export async function getState(): Promise<StateFile> {
   if (memState) return memState;
-  memState = await loadFromDisk();
+  // In-memory only: no filesystem persistence.
+  memState = { users: {}, jobs: {} };
   return memState;
 }
 
@@ -65,7 +18,6 @@ export async function getOrCreateUser(userId: string): Promise<UserRecord> {
   if (existing) return existing;
   const next: UserRecord = { id: userId, pushTokens: [], chats: {} };
   state.users[userId] = next;
-  scheduleFlush();
   return next;
 }
 
@@ -83,7 +35,6 @@ export async function getOrCreateChat(userId: string, chatId: string, title = 'N
     piiParameters: {},
   };
   user.chats[chatId] = chat;
-  scheduleFlush();
   return chat;
 }
 
@@ -91,7 +42,6 @@ export async function appendMessage(userId: string, chatId: string, message: Cha
   const chat = await getOrCreateChat(userId, chatId);
   chat.messages.push(message);
   chat.updatedAt = message.createdAt;
-  scheduleFlush();
   return chat;
 }
 
@@ -119,7 +69,6 @@ export async function upsertPushToken(userId: string, expoPushToken: string) {
   if (!token) return user;
   if (!user.pushTokens.includes(token)) {
     user.pushTokens.push(token);
-    scheduleFlush();
   }
   return user;
 }
@@ -150,7 +99,6 @@ export async function createJob(params: {
     output: '',
   };
   state.jobs[id] = job;
-  scheduleFlush();
   return job;
 }
 
@@ -169,7 +117,6 @@ export async function updateJob(jobId: string, patch: Partial<JobRecord>): Promi
     updatedAt: Date.now(),
   };
   state.jobs[jobId] = next;
-  scheduleFlush();
   return next;
 }
 
