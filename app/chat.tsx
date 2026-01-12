@@ -886,6 +886,7 @@ export default function ChatScreen() {
     const anchorChatId = inFlightChatIdRef.current;
     const anchorMessageId = inFlightUserMessageIdRef.current;
     const anchorStartedAt = inFlightStartedAtRef.current;
+    const requestId = inFlightRequestId || generateUuid();
 
     console.log('🧭 [CHAT SCREEN] Resume reconcile anchors:', {
       anchorChatId,
@@ -940,15 +941,27 @@ export default function ChatScreen() {
     try {
       setPromptStatus({ type: 'info', message: 'Resuming…' });
 
-      const delaysMs = [0, 1000, 2000, 4000, 8000, 12000, 15000];
-      for (let attempt = 0; attempt < delaysMs.length; attempt++) {
-        const delay = delaysMs[attempt];
-        if (delay) {
-          await sleep(delay);
-        }
+      // Backend-recommended minimum working flow:
+      // Poll GET /chat until assistant appears, with backoff, up to 240s.
+      const startedAt = Date.now();
+      const maxWaitMs = 240000; // aligns with PROMPT_JOB_MAX_RUNTIME_MS in backend
+      const fastWindowMs = 20000;
+
+      let attempt = 0;
+      while (Date.now() - startedAt < maxWaitMs) {
+        // Poll cadence:
+        // - first ~20s: every 1–2s
+        // - then: every 3–5s
+        const elapsed = Date.now() - startedAt;
+        const inFastWindow = elapsed < fastWindowMs;
+        const nextDelay =
+          (inFastWindow ? 1000 : 3000) +
+          Math.floor(Math.random() * (inFastWindow ? 1000 : 2000));
 
         const chatData = await fetchChat(userHash, chatId);
         if (!chatData?.messages || chatData.messages.length === 0) {
+          attempt += 1;
+          await sleep(nextDelay);
           continue;
         }
 
@@ -959,6 +972,15 @@ export default function ChatScreen() {
             chatId,
             messageCount: chatData.messages.length,
           });
+          void diagLog('chat.resume.chat_poll', {
+            chatId,
+            requestId,
+            attempt,
+            elapsedMs: elapsed,
+            messageCount: chatData.messages.length,
+          });
+          attempt += 1;
+          await sleep(nextDelay);
           continue;
         }
 
@@ -1268,6 +1290,11 @@ export default function ChatScreen() {
                   hapticLight();
                   router.push('/manage');
                 }}
+                onLongPress={() => {
+                  hapticLight();
+                  router.push('/diagnostics');
+                }}
+                delayLongPress={250}
                 style={styles.iconButton}
               >
                 <SettingsIcon size={20} color={text} />

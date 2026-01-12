@@ -713,6 +713,15 @@ export function useChat({
 
           // Async acceptance mode (server returns JSON then ends without streaming tokens)
           if (obj?.accepted === true) {
+            if (typeof obj?.jobId === 'string') {
+              jobId = obj.jobId;
+              onJobMeta?.({
+                requestId: resolvedRequestId,
+                chatId: requestChatId,
+                jobId,
+                assistantMessageId: obj.assistantMessageId,
+              });
+            }
             void diagLog('chat.request.accepted', {
               chatId: requestChatId,
               requestId: resolvedRequestId,
