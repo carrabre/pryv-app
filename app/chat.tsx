@@ -64,6 +64,9 @@ export default function ChatScreen() {
   const lastDistanceFromBottomRef = useRef(0);
   const lastStreamActivityAtRef = useRef<number>(0);
   const resumeGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const streamStartAtRef = useRef<number | null>(null);
+  const firstStreamTokenLoggedRef = useRef(false);
+  const thinkingVisibilityRef = useRef<boolean | null>(null);
   const { account, isAuthenticated, userHash } = useAccount();
   const { colorScheme, setThemeMode } = useTheme();
   const chatIdRef = useRef<string | null>(null);
@@ -90,6 +93,7 @@ export default function ChatScreen() {
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
   const [isSendingApproved, setIsSendingApproved] = useState(false);
+  const [asyncPending, setAsyncPending] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -160,6 +164,10 @@ export default function ChatScreen() {
   const backgroundAbortedRef = useRef(false);
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+  const shouldShowThinking =
+    asyncPending ||
+    status === 'submitted' ||
+    (status === 'streaming' && (!dataStream || !dataStream.content));
 
   const resetApprovalState = useCallback(() => {
     setApprovePreview(null);
@@ -264,6 +272,32 @@ export default function ChatScreen() {
     console.log('🔄 [CHAT SCREEN] Chat status changed:', status);
   }, [status]);
 
+  useEffect(() => {
+    if (status === 'streaming') {
+      if (streamStartAtRef.current === null) {
+        streamStartAtRef.current = Date.now();
+        firstStreamTokenLoggedRef.current = false;
+        console.log('⏱️ [CHAT SCREEN] Streaming started');
+      }
+      return;
+    }
+    streamStartAtRef.current = null;
+    firstStreamTokenLoggedRef.current = false;
+  }, [status]);
+
+  useEffect(() => {
+    if (thinkingVisibilityRef.current === shouldShowThinking) {
+      return;
+    }
+    thinkingVisibilityRef.current = shouldShowThinking;
+    console.log('🧠 [CHAT SCREEN] ThinkingMessage visibility:', {
+      visible: shouldShowThinking,
+      status,
+      contentLength: dataStream?.content?.length ?? 0,
+      asyncPending,
+    });
+  }, [asyncPending, dataStream, shouldShowThinking, status]);
+
   // Log messages changes
   useEffect(() => {
     console.log('💬 [CHAT SCREEN] Messages updated, count:', messages.length);
@@ -275,8 +309,16 @@ export default function ChatScreen() {
   // Log dataStream changes
   useEffect(() => {
     console.log('📊 [CHAT SCREEN] DataStream updated:', dataStream ? `Content length: ${dataStream.content.length}` : 'null');
-    if (dataStream) {
-      console.log('💫 [CHAT SCREEN] First data received - ThinkingMessage should hide now');
+    if (dataStream && !firstStreamTokenLoggedRef.current) {
+      firstStreamTokenLoggedRef.current = true;
+      const now = Date.now();
+      const streamStartAt = streamStartAtRef.current;
+      const submitStartedAt = inFlightStartedAtRef.current;
+      console.log('💫 [CHAT SCREEN] First data received:', {
+        contentLength: dataStream.content.length,
+        msSinceStreaming: streamStartAt ? now - streamStartAt : null,
+        msSinceSubmit: submitStartedAt ? now - submitStartedAt : null,
+      });
     }
   }, [dataStream]);
 
@@ -379,6 +421,7 @@ export default function ChatScreen() {
         ? 'Preparing preview...'
         : 'Sending... keep streaming until response arrives',
     });
+    setAsyncPending(false);
 
     // Log web search details
     if (webSearch) {
@@ -486,10 +529,12 @@ export default function ChatScreen() {
       inFlightUserMessageIdRef.current = userMessage.id;
       inFlightStartedAtRef.current = userMessage.createdAt;
 
+      const preferAsync = appStateRef.current !== 'active';
       const result = await sendPromptRequest({
         promptPayload: promptPayload as PromptRequest,
         userMessage,
         requestId,
+        preferAsync,
       });
       console.log('✅ [CHAT SCREEN] Message submitted successfully');
       if (wasEditingMessageId) {
@@ -498,10 +543,12 @@ export default function ChatScreen() {
         setEditingMessagePreview(null);
       }
       if (result?.mode === 'async') {
+        setAsyncPending(true);
         setPromptStatus({ type: 'info', message: 'Generating… you can background the app; we’ll sync when ready.' });
         // Start reconcile even while still active, since async mode won’t stream tokens.
         reconcileChatAfterResume();
       } else {
+        setAsyncPending(false);
         setPromptStatus({
           type: 'success',
           message: `Chat ${submittedChatId} stored (status: ready)`,
@@ -509,6 +556,7 @@ export default function ChatScreen() {
       }
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
+      setAsyncPending(false);
       setPromptStatus({
         type: 'error',
         message: `Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
@@ -660,10 +708,12 @@ export default function ChatScreen() {
         inFlightUserMessageIdRef.current = userMessage.id;
         inFlightStartedAtRef.current = userMessage.createdAt;
 
+        const preferAsync = appStateRef.current !== 'active';
         const result = await sendPromptRequest({
           promptPayload: promptReq,
           userMessage,
           requestId,
+          preferAsync,
         });
 
         resetApprovalState();
@@ -993,14 +1043,17 @@ export default function ChatScreen() {
           syncHistoryWithMessages(chatId, formattedMessages, chatData?.title);
         }
         await refreshHistory();
+        setAsyncPending(false);
         setPromptStatus(null);
         return;
       }
 
       // Timed out: clear the sticky loading state but keep the chat usable.
+      setAsyncPending(false);
       setPromptStatus({ type: 'info', message: 'Still generating — pull to refresh.' });
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error reconciling chat after resume:', error);
+      setAsyncPending(false);
     } finally {
       resumeReconcileInProgressRef.current = false;
     }
@@ -1326,15 +1379,30 @@ export default function ChatScreen() {
             ))}
 
             {/* Show loading animation when submitted OR when streaming but no data yet */}
-            {(status === 'submitted' ||
-              (status === 'streaming' && (!dataStream || !dataStream.content)) ||
-              (streamingChatId !== null && streamingChatId === chatId)) && <ThinkingMessage />}
+            {shouldShowThinking && <ThinkingMessage />}
             
             {/* Show streaming message once we have data */}
             {status === 'streaming' && dataStream && dataStream.content && (
               <Message dataStream={dataStream} />
             )}
           </ScrollView>
+          {promptStatus && (
+            <Text
+              style={[
+                styles.promptStatusText,
+                {
+                  color:
+                    promptStatus.type === 'error'
+                      ? destructive
+                      : promptStatus.type === 'success'
+                      ? brandBlue
+                      : subtleText,
+                },
+              ]}
+            >
+              {promptStatus.message}
+            </Text>
+          )}
 
           {showScrollToBottom && (
             <TouchableOpacity

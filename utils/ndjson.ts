@@ -20,11 +20,17 @@ export async function* streamNdjson(
   let resolveNext: (() => void) | null = null;
   let buffer = '';
   let multiLineBuffer = ''; // Buffer for multi-line JSON objects
-  let requestStarted = false;
+  const requestStartedAt = Date.now();
+  const CHUNK_GAP_LOG_MS = 800;
+  const LARGE_CHUNK_LOG_BYTES = 2048;
+  let lastChunkAt = requestStartedAt;
+  let chunkCount = 0;
+  let loggedFirstChunk = false;
 
   const xhr = new XMLHttpRequest();
   
   xhr.open(init?.method || 'GET', url, true);
+  xhr.responseType = 'text';
 
   try {
     const u = new URL(url);
@@ -84,11 +90,17 @@ export async function* streamNdjson(
     }, 500);
   };
 
-  xhr.onprogress = () => {
-    const newText = xhr.responseText.substring(lastProcessedIndex);
-    lastProcessedIndex = xhr.responseText.length;
-    
+  const consumeIncomingText = () => {
+    const responseText = xhr.responseText || '';
+    const newText = responseText.substring(lastProcessedIndex);
+    lastProcessedIndex = responseText.length;
+
     if (!newText) return;
+
+    const now = Date.now();
+    const msSinceLastChunk = now - lastChunkAt;
+    lastChunkAt = now;
+    chunkCount += 1;
 
     // Start the inactivity timer on first data received
     if (!dataStarted) {
@@ -100,12 +112,40 @@ export async function* streamNdjson(
     lastDataTime = Date.now();
 
     buffer += newText;
-    
+
     // Split by newlines to get individual JSON lines
     const lines = buffer.split('\n');
-    
+
     // Keep the last incomplete line in the buffer
     buffer = lines.pop() || '';
+    const completeLineCount = lines.length;
+
+    if (!loggedFirstChunk) {
+      loggedFirstChunk = true;
+      void diagLog('ndjson.first_chunk', {
+        requestId: meta.requestId,
+        msSinceStart: now - requestStartedAt,
+        bytes: newText.length,
+        lines: completeLineCount,
+      });
+    }
+
+    if (msSinceLastChunk >= CHUNK_GAP_LOG_MS) {
+      void diagLog('ndjson.chunk_gap', {
+        requestId: meta.requestId,
+        ms: msSinceLastChunk,
+        bytes: newText.length,
+        lines: completeLineCount,
+        chunkCount,
+      });
+    } else if (newText.length >= LARGE_CHUNK_LOG_BYTES) {
+      void diagLog('ndjson.large_chunk', {
+        requestId: meta.requestId,
+        bytes: newText.length,
+        lines: completeLineCount,
+        chunkCount,
+      });
+    }
 
     // Process each complete line
     for (const line of lines) {
@@ -114,12 +154,12 @@ export async function* streamNdjson(
       try {
         // Try to parse the line as a single-line JSON object
         const parsed = JSON.parse(line);
-        
+
         // If we had accumulated multi-line buffer, it was incomplete
         if (multiLineBuffer) {
           multiLineBuffer = '';
         }
-        
+
         queue.push(parsed);
         if (resolveNext) {
           resolveNext();
@@ -128,7 +168,7 @@ export async function* streamNdjson(
       } catch (e) {
         // Failed to parse as single-line JSON, might be part of multi-line JSON
         multiLineBuffer += (multiLineBuffer ? '\n' : '') + line;
-        
+
         // Try to parse the accumulated multi-line buffer
         try {
           const parsed = JSON.parse(multiLineBuffer);
@@ -146,6 +186,13 @@ export async function* streamNdjson(
           }
         }
       }
+    }
+  };
+
+  xhr.onprogress = consumeIncomingText;
+  xhr.onreadystatechange = () => {
+    if (xhr.readyState === 3 || xhr.readyState === 4) {
+      consumeIncomingText();
     }
   };
 
@@ -321,4 +368,3 @@ export async function* streamNdjson(
     }
   }
 }
-
