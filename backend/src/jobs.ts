@@ -35,6 +35,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function runJob(job: JobRecord, payload: any) {
   const { id: jobId, requestId, userId, chatId, assistantMessageId } = job;
+  const jobStartedAt = Date.now();
 
   log('info', 'job.started', { requestId, jobId, userId, chatId });
   await updateJob(jobId, { status: 'running' });
@@ -62,10 +63,39 @@ export async function runJob(job: JobRecord, payload: any) {
     // Tokenize by “words” to resemble typical streaming.
     const tokens = baseAnswer.split(/(\s+)/).filter((t) => t.length > 0);
 
+    const TOKEN_GAP_LOG_MS = 500;
     let output = '';
+    let lastTokenAt = 0;
+    let tokenCount = 0;
+    let loggedFirstToken = false;
     for (const token of tokens) {
       output += token;
       await updateJob(jobId, { output });
+      const now = Date.now();
+      if (!loggedFirstToken) {
+        loggedFirstToken = true;
+        log('info', 'job.first_token', {
+          requestId,
+          jobId,
+          userId,
+          chatId,
+          extra: { msSinceStart: now - jobStartedAt },
+        });
+      }
+      if (lastTokenAt) {
+        const gapMs = now - lastTokenAt;
+        if (gapMs > TOKEN_GAP_LOG_MS) {
+          log('warn', 'job.token_gap', {
+            requestId,
+            jobId,
+            userId,
+            chatId,
+            extra: { gapMs, tokenCount, outputLength: output.length },
+          });
+        }
+      }
+      lastTokenAt = now;
+      tokenCount += 1;
       emit(jobId, 'token', token);
       await sleep(35);
     }
@@ -108,5 +138,4 @@ export async function runJob(job: JobRecord, payload: any) {
     log('error', 'job.failed', { requestId, jobId, userId, chatId, extra: { error: message } });
   }
 }
-
 

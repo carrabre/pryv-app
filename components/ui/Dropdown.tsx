@@ -84,7 +84,11 @@ export function Dropdown({
           },
         ]}
       >
-        <Text style={[styles.triggerText, { color: text }]}>
+        <Text
+          style={[styles.triggerText, { color: text }]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+        >
           {selectedItem?.label || placeholder}
         </Text>
         <ChevronDownIcon size={16} color={mutedForeground} />
@@ -228,10 +232,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 8,
     gap: 8,
+    maxWidth: 180,
+    flexShrink: 1,
   },
   triggerText: {
     fontSize: 14,
     fontWeight: '500',
+    flexShrink: 1,
   },
   overlay: {
     flex: 1,
