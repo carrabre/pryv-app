@@ -15,9 +15,11 @@ import {
   isVisionModel,
   supportsPdf,
   supportsWebSearch as modelSupportsWebSearch,
+  supportsVideo,
   ensureVisionModel,
   DEFAULT_PDF_MODEL,
   DEFAULT_WEB_SEARCH_MODEL,
+  DEFAULT_VIDEO_MODEL,
 } from '@/constants/models';
 import { buildAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import type { Attachment } from '@/utils/attachments';
@@ -324,6 +326,7 @@ export function useChat({
 
       const hasImages = attachments.some((a) => a.type === 'image');
       const hasPdfs = attachments.some((a) => a.type === 'pdf');
+      const hasVideos = attachments.some((a) => a.type === 'video');
       let effectiveModelId = modelId;
 
       if (hasImages && !isVisionModel(effectiveModelId)) {
@@ -341,13 +344,18 @@ export function useChat({
         console.log(`🔄 [CHAT] Auto-switched to ${getModel(effectiveModelId).name} for web search support`);
       }
 
+      if (hasVideos && !supportsVideo(effectiveModelId)) {
+        effectiveModelId = DEFAULT_VIDEO_MODEL;
+        console.log(`🔄 [CHAT] Auto-switched to ${getModel(effectiveModelId).name} for video support`);
+      }
+
       const model = getModel(effectiveModelId);
 
       const imageAttachments = attachments
-        .filter((a) => a.type === 'image')
+        .filter((a) => a.type === 'image' && a.dataUrl)
         .slice(0, MAX_VISION_IMAGES)
         .map((a) => ({
-          url: a.dataUrl,
+          url: a.dataUrl as string,
           detail: 'auto' as const,
         }));
 
@@ -356,9 +364,9 @@ export function useChat({
       }
 
       const pdfAttachments = attachments
-        .filter((a) => a.type === 'pdf')
+        .filter((a) => a.type === 'pdf' && a.dataUrl)
         .map((a) => ({
-          base64: extractPdfBase64(a.dataUrl),
+          base64: extractPdfBase64(a.dataUrl as string),
           fileName: a.name,
         }));
 
@@ -738,13 +746,38 @@ export function useChat({
           headers['Prefer'] = 'respond-async';
         }
 
+        const videoAttachments = userMessage.attachments?.filter((a) => a.type === 'video') || [];
+        if (videoAttachments.length > 1) {
+          console.warn('⚠️ [CHAT] Multiple video attachments detected; only the first will be sent.');
+        }
+
+        let body: any = JSON.stringify(promptPayload);
+        if (videoAttachments.length > 0) {
+          const video = videoAttachments[0];
+          if (!video.uri) {
+            throw new Error('Video attachment is missing a file URI');
+          }
+          const form = new FormData();
+          form.append('payload', JSON.stringify(promptPayload));
+          form.append(
+            'file',
+            {
+              uri: video.uri,
+              name: video.name || 'video.mp4',
+              type: video.mimeType || 'video/mp4',
+            } as any
+          );
+          body = form;
+          delete headers['Content-Type'];
+        }
+
         const ndjsonStream = streamNdjson(
           promptUrl,
           {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(promptPayload),
-          signal: controller.signal,
+            method: 'POST',
+            headers,
+            body,
+            signal: controller.signal,
           },
           { requestId: resolvedRequestId }
         );

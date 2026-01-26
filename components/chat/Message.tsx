@@ -417,13 +417,15 @@ export function Message({ message, dataStream }: MessageProps) {
                 <View key={index} style={styles.attachmentPreview}>
                   {attachment.type === 'image' ? (
                     <Image
-                      source={{ uri: attachment.dataUrl }}
+                      source={{ uri: attachment.dataUrl as string }}
                       style={styles.imagePreview}
                       resizeMode="cover"
                     />
                   ) : (
                     <View style={styles.pdfPreview}>
-                      <Text style={styles.pdfText}>📄 {attachment.name}</Text>
+                      <Text style={styles.pdfText}>
+                        {attachment.type === 'video' ? 'VIDEO' : '📄'} {attachment.name}
+                      </Text>
                     </View>
                   )}
                 </View>

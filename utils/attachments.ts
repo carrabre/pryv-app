@@ -11,15 +11,18 @@ import {
   MAX_VISION_IMAGE_MB,
   MAX_PDF_BYTES,
   MAX_VISION_IMAGES,
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_MB,
 } from '@/constants/api';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
-export type AttachmentType = 'image' | 'pdf';
+export type AttachmentType = 'image' | 'pdf' | 'video';
 
 export interface Attachment {
   name: string;
   type: AttachmentType;
-  dataUrl: string;
+  dataUrl?: string;
+  uri?: string;
   mimeType: string;
   size?: number; // Optional, for UI display
   /**
@@ -42,6 +45,32 @@ function formatBytes(bytes: number): string {
   const value = bytes / Math.pow(1024, i);
   const fixed = value >= 100 ? 0 : value >= 10 ? 1 : 2;
   return `${value.toFixed(fixed)} ${units[i]}`;
+}
+
+function fallbackFileName(uri: string, fallback: string): string {
+  const last = uri.split('/').pop();
+  if (!last) return fallback;
+  const clean = last.split('?')[0];
+  return clean && clean.includes('.') ? clean : fallback;
+}
+
+function isLikelyVideoFile(name: string): boolean {
+  return /\.(mp4|mov|m4v|avi|mkv|webm)$/i.test(name);
+}
+
+async function resolveFileSize(uri: string, reportedSize?: number | null): Promise<number | undefined> {
+  if (typeof reportedSize === 'number' && Number.isFinite(reportedSize)) {
+    return reportedSize;
+  }
+  try {
+    const info = await FileSystem.getInfoAsync(uri, { size: true });
+    if (info.exists && typeof info.size === 'number') {
+      return info.size;
+    }
+  } catch {
+    // Best-effort only.
+  }
+  return undefined;
 }
 
 /**
@@ -275,6 +304,56 @@ export async function pickImages(): Promise<PickResult> {
 }
 
 /**
+ * Pick videos from library
+ */
+export async function pickVideos(): Promise<PickResult> {
+  try {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      throw new Error('Permission to access photos was denied');
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['videos'] as any,
+      allowsMultipleSelection: false,
+    });
+
+    if (result.canceled) {
+      return { attachments: [], warnings: [] };
+    }
+
+    const asset = result.assets?.[0];
+    if (!asset) return { attachments: [], warnings: [] };
+
+    const size = await resolveFileSize(asset.uri, asset.fileSize ?? (asset as any).size);
+    if (typeof size === 'number' && size > MAX_VIDEO_BYTES) {
+      throw new Error(
+        `Selected video is too large (${formatBytes(size)} > ${MAX_VIDEO_MB}MB).`
+      );
+    }
+
+    const mimeType = asset.mimeType || 'video/mp4';
+    const name = asset.fileName || fallbackFileName(asset.uri, 'video.mp4');
+
+    return {
+      attachments: [
+        {
+          name,
+          type: 'video',
+          uri: asset.uri,
+          mimeType,
+          size,
+        },
+      ],
+      warnings: [],
+    };
+  } catch (error) {
+    console.error('Error picking videos:', error);
+    throw error;
+  }
+}
+
+/**
  * Take a photo with the device camera (iOS-only usage in UI)
  */
 export async function takePhoto(): Promise<PickResult> {
@@ -412,12 +491,12 @@ export async function pickDocuments(): Promise<PickResult> {
 }
 
 /**
- * Pick files (images or PDFs)
+ * Pick files (images, PDFs, or videos)
  */
 export async function pickFiles(): Promise<PickResult> {
   try {
     const result = await DocumentPicker.getDocumentAsync({
-      type: ['image/*', 'application/pdf'],
+      type: ['image/*', 'application/pdf', 'video/*'],
       multiple: true,
     });
 
@@ -427,15 +506,38 @@ export async function pickFiles(): Promise<PickResult> {
 
     const attachments: Attachment[] = [];
     const warnings: string[] = [];
+    let oversizedVideoCount = 0;
 
     for (const asset of result.assets) {
       if (!asset.uri) continue;
 
       const mimeType = asset.mimeType || 'application/octet-stream';
+      const fileName = asset.name || fallbackFileName(asset.uri, 'file');
       const isImage = mimeType.startsWith('image/');
       const isPdf = mimeType === 'application/pdf';
+      const isVideo =
+        mimeType.startsWith('video/') ||
+        (mimeType === 'application/octet-stream' && isLikelyVideoFile(fileName));
 
-      if (!isImage && !isPdf) continue;
+      if (!isImage && !isPdf && !isVideo) continue;
+
+      if (isVideo) {
+        const size = await resolveFileSize(asset.uri, (asset as any).size ?? (asset as any).fileSize);
+        if (typeof size === 'number' && size > MAX_VIDEO_BYTES) {
+          oversizedVideoCount += 1;
+          warnings.push(`"${fileName}" is too large and was skipped.`);
+          continue;
+        }
+
+        attachments.push({
+          name: fileName,
+          type: 'video',
+          uri: asset.uri,
+          mimeType: mimeType === 'application/octet-stream' ? 'video/mp4' : mimeType,
+          size,
+        });
+        continue;
+      }
 
       let dataUrl = await uriToBase64(asset.uri, mimeType);
       let effectiveMimeType = mimeType;
@@ -450,7 +552,7 @@ export async function pickFiles(): Promise<PickResult> {
           const compressed = await compressImageToDataUrl({
             uri: asset.uri,
             originalMimeType: mimeType,
-            originalFileName: asset.name,
+            originalFileName: fileName,
             maxBytes: maxSize,
             // DocumentPicker doesn't always provide width/height; omit when unknown.
           });
@@ -460,22 +562,22 @@ export async function pickFiles(): Promise<PickResult> {
           wasCompressed = true;
 
           warnings.push(
-            `Auto-compressed "${asset.name}" (${formatBytes(originalEstimatedBytes)} → ${formatBytes(estimatedBytes)}).`
+            `Auto-compressed "${fileName}" (${formatBytes(originalEstimatedBytes)} → ${formatBytes(estimatedBytes)}).`
           );
 
           if (estimatedBytes > maxSize) {
-            warnings.push(`"${asset.name}" is still too large after compression and was skipped.`);
+            warnings.push(`"${fileName}" is still too large after compression and was skipped.`);
             continue;
           }
         } else {
-          console.warn(`File ${asset.name} is too large, skipping`);
-          warnings.push(`"${asset.name}" is too large and was skipped.`);
+          console.warn(`File ${fileName} is too large, skipping`);
+          warnings.push(`"${fileName}" is too large and was skipped.`);
           continue;
         }
       }
 
       attachments.push({
-        name: isImage && wasCompressed ? asset.name.replace(/\.\w+$/, '.jpg') : asset.name,
+        name: isImage && wasCompressed ? fileName.replace(/\.\w+$/, '.jpg') : fileName,
         type: isImage ? 'image' : 'pdf',
         dataUrl,
         mimeType: isImage ? effectiveMimeType : mimeType,
@@ -483,6 +585,12 @@ export async function pickFiles(): Promise<PickResult> {
         wasCompressed: isImage && wasCompressed ? true : undefined,
         originalSize: isImage && wasCompressed ? originalEstimatedBytes : undefined,
       });
+    }
+
+    if (attachments.length === 0 && oversizedVideoCount > 0) {
+      throw new Error(
+        `Selected video is too large. It exceeds the ${MAX_VIDEO_MB}MB limit.`
+      );
     }
 
     return { attachments, warnings };

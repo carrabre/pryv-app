@@ -343,7 +343,7 @@ export async function* streamNdjson(
     });
   }
 
-  xhr.send(init?.body as string | undefined);
+  xhr.send(init?.body as any);
 
   // Yield items from queue as they arrive
   while (true) {
