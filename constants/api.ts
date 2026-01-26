@@ -34,3 +34,5 @@ export const MAX_VISION_IMAGES = 5;
 export const MAX_PDF_MB = 32;
 export const MAX_PDF_BYTES = 32 * 1024 * 1024;
 export const MAX_PDF_PAGES = 100;
+export const MAX_VIDEO_MB = 40;
+export const MAX_VIDEO_BYTES = MAX_VIDEO_MB * 1024 * 1024;

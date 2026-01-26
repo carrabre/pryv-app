@@ -26,7 +26,7 @@ import {
   GlobeIcon,
 } from '@/components/icons';
 import { PiiToggleButton } from '@/components/chat/PiiToggleButton';
-import { pickFiles, pickImages, takePhoto, type Attachment, type PickResult } from '@/utils/attachments';
+import { pickFiles, pickImages, pickVideos, takePhoto, type Attachment, type PickResult } from '@/utils/attachments';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import type { ChatStatus } from '@/hooks/useChat';
 
@@ -124,10 +124,10 @@ export function MultimodalInput({
       };
 
       if (Platform.OS === 'ios') {
-        const selection = await new Promise<'camera' | 'photos' | 'files' | null>((resolve) => {
+        const selection = await new Promise<'camera' | 'photos' | 'videos' | 'files' | null>((resolve) => {
           ActionSheetIOS.showActionSheetWithOptions(
             {
-              options: ['Cancel', 'Take Photo', 'Photo Library', 'Files'],
+              options: ['Cancel', 'Take Photo', 'Photo Library', 'Video Library', 'Files'],
               cancelButtonIndex: 0,
             },
             (buttonIndex) => {
@@ -136,6 +136,8 @@ export function MultimodalInput({
               } else if (buttonIndex === 2) {
                 resolve('photos');
               } else if (buttonIndex === 3) {
+                resolve('videos');
+              } else if (buttonIndex === 4) {
                 resolve('files');
               } else {
                 resolve(null);
@@ -149,7 +151,13 @@ export function MultimodalInput({
         }
 
         await pickAndHandle(
-          selection === 'camera' ? takePhoto : selection === 'photos' ? pickImages : pickFiles
+          selection === 'camera'
+            ? takePhoto
+            : selection === 'photos'
+              ? pickImages
+              : selection === 'videos'
+                ? pickVideos
+                : pickFiles
         );
         return;
       }
@@ -219,14 +227,14 @@ export function MultimodalInput({
                 <View key={index} style={styles.attachmentItem}>
                   {attachment.type === 'image' ? (
                     <Image
-                      source={{ uri: attachment.dataUrl }}
+                      source={{ uri: attachment.dataUrl as string }}
                       style={styles.attachmentImage}
                       resizeMode="cover"
                     />
                   ) : (
                     <View style={styles.attachmentPdf}>
                       <Text style={styles.attachmentPdfText} numberOfLines={1}>
-                        📄 {attachment.name}
+                        {attachment.type === 'video' ? 'VIDEO' : '📄'} {attachment.name}
                       </Text>
                     </View>
                   )}

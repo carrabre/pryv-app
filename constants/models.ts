@@ -88,6 +88,7 @@ export function getModel(id: ModelId): Model {
 export const DEFAULT_VISION_MODEL: ModelId = 'gpt-5.2';
 export const DEFAULT_PDF_MODEL: ModelId = 'claude-sonnet-4-5';
 export const DEFAULT_WEB_SEARCH_MODEL: ModelId = 'gpt-5.2';
+export const DEFAULT_VIDEO_MODEL: ModelId = 'gpt-5.2';
 
 /**
  * Check if a model supports vision (image input)
@@ -111,6 +112,14 @@ export function supportsPdf(id: ModelId): boolean {
 export function supportsWebSearch(id: ModelId): boolean {
   const model = getModel(id);
   return model.supportsWebSearch;
+}
+
+/**
+ * Check if a model supports video summaries (provider must be vision-capable).
+ */
+export function supportsVideo(id: ModelId): boolean {
+  const provider = getModel(id).provider;
+  return provider === 'openai' || provider === 'anthropic' || provider === 'xai';
 }
 
 /**

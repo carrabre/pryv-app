@@ -224,16 +224,17 @@ export default function ChatScreen() {
   }, []);
 
   const ensureAttachmentPrompt = useCallback(
-    (content: string, draftReq: PromptRequestBase | null) => {
+    (content: string, draftReq: PromptRequestBase | null, attachments?: Attachment[]) => {
       if (content.trim().length > 0) {
         return content;
       }
       const hasImages = Boolean((draftReq as any)?.images?.length);
       const hasPdfs = Boolean((draftReq as any)?.pdfs?.length);
-      if (!hasImages && !hasPdfs) {
+      const hasVideos = Boolean(attachments?.some((attachment) => attachment.type === 'video'));
+      if (!hasImages && !hasPdfs && !hasVideos) {
         return content;
       }
-      return getAttachmentPlaceholder({ hasImages, hasPdfs });
+      return getAttachmentPlaceholder({ hasImages, hasPdfs, hasVideos });
     },
     []
   );
@@ -432,12 +433,15 @@ export default function ChatScreen() {
     if (attachments.length > 0) {
       console.log('📎 [CHAT SCREEN] Sending attachments:', attachments.length);
       attachments.forEach((attachment, index) => {
+        const dataUrlPreview = attachment.dataUrl
+          ? `${attachment.dataUrl.substring(0, 100)}...`
+          : undefined;
         console.log(`  📎 Attachment ${index + 1}:`, {
           name: attachment.name,
           type: attachment.type,
           mimeType: attachment.mimeType,
           dataUrlLength: attachment.dataUrl?.length || 0,
-          dataUrlPreview: attachment.dataUrl?.substring(0, 100) + '...',
+          dataUrlPreview,
         });
       });
     }
@@ -591,7 +595,7 @@ export default function ChatScreen() {
         typeof nextContent === 'string'
           ? nextContent
           : (approveDraftReq as PromptRequestBase).message?.content ?? '';
-      const resolvedContent = ensureAttachmentPrompt(baseContent, approveDraftReq);
+      const resolvedContent = ensureAttachmentPrompt(baseContent, approveDraftReq, approveAttachments);
       const nextReq: PromptRequestBase = {
         ...(approveDraftReq as PromptRequestBase),
         message: {
@@ -635,7 +639,7 @@ export default function ChatScreen() {
         setIsPreviewing(false);
       }
     },
-    [approveDraftReq, ensureAttachmentPrompt, formatPiiError, setPiiSettings]
+    [approveAttachments, approveDraftReq, ensureAttachmentPrompt, formatPiiError, setPiiSettings]
   );
 
   const handleApproveAndSend = useCallback(
@@ -667,7 +671,7 @@ export default function ChatScreen() {
           { requestId }
         );
 
-        const resolvedContent = ensureAttachmentPrompt(hydratedPrompt, approveDraftReq);
+        const resolvedContent = ensureAttachmentPrompt(hydratedPrompt, approveDraftReq, approveAttachments);
         const nextDraftReq: PromptRequestBase = {
           ...(approveDraftReq as PromptRequestBase),
           message: {
