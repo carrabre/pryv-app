@@ -24,7 +24,7 @@ export interface ChatContextValue extends UseChatReturn {
 const ChatContext = createContext<ChatContextValue | null>(null);
 
 export function ChatProvider({ children }: { children: React.ReactNode }) {
-  const { userHash } = useAccount();
+  const { account, userHash } = useAccount();
   const {
     upsertLocalChat,
     cacheChatPiiParameters,
@@ -70,8 +70,20 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     [cacheChatPiiParameters, cacheMessagePiiSegments, upsertLocalChat]
   );
 
+  const signPromptMessage = useCallback(
+    (message: string) => {
+      if (!account) {
+        throw new Error('Wallet not connected');
+      }
+      return account.signMessage({ message });
+    },
+    [account]
+  );
+
   const chat = useChat({
     userId: userHash || undefined,
+    walletAddress: account?.address,
+    signMessage: signPromptMessage,
     onFinish: handleAssistantFinish,
     onRequestMeta: ({ requestId }) => {
       setInFlightRequestId(requestId);
