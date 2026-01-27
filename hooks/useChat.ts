@@ -201,6 +201,8 @@ export interface UsageLimitInfo {
 export interface UseChatOptions {
   id?: string;
   userId?: string;
+  walletAddress?: string;
+  signMessage?: (message: string) => Promise<string>;
   isNewChat?: boolean;
   onFinish?: (message: ChatMessage, info: { chatId: string }) => void;
   onRequestMeta?: (meta: { requestId: string; chatId: string }) => void;
@@ -256,6 +258,8 @@ export interface UseChatReturn {
 export function useChat({
   id,
   userId,
+  walletAddress,
+  signMessage,
   isNewChat = false,
   onFinish,
   onRequestMeta,
@@ -317,7 +321,7 @@ export function useChat({
       const requestPrompt =
         trimmedPrompt || (hasAttachments ? buildAttachmentPlaceholder(attachments) : trimmedPrompt);
       const userMessage: ChatMessage = {
-        id: generateId(),
+        id: generateUuid(),
         role: 'user',
         content: trimmedPrompt,
         createdAt: Date.now(),
@@ -739,8 +743,20 @@ export function useChat({
           requestId: resolvedRequestId,
         });
 
+        const resolvedWalletAddress = walletAddress?.trim();
+        if (!resolvedWalletAddress) {
+          console.error('❌ [CHAT] Cannot send prompt: walletAddress not ready', walletAddress);
+          throw new Error('Cannot send prompt: walletAddress not ready');
+        }
+        if (!signMessage) {
+          console.error('❌ [CHAT] Cannot send prompt: signMessage not available');
+          throw new Error('Cannot send prompt: signMessage not available');
+        }
+        const authMessage = `Pryv TEE | action=prompt | nonce=${generateUuid()} | ts=${new Date().toISOString()}`;
+        const signature = await signMessage(authMessage);
+
         const headers: Record<string, string> = {
-          ...(buildApiHeaders(resolvedUserId, resolvedRequestId) as any),
+          ...(buildApiHeaders(resolvedWalletAddress, resolvedRequestId) as any),
         };
         if (preferAsync) {
           headers['Prefer'] = 'respond-async';
@@ -751,14 +767,27 @@ export function useChat({
           console.warn('⚠️ [CHAT] Multiple video attachments detected; only the first will be sent.');
         }
 
-        let body: any = JSON.stringify(promptPayload);
+        const { message, modelId, userId: _payloadUserId, chatId: _payloadChatId, ...restPayload } =
+          promptPayload;
+        const teePayload = {
+          walletAddress: resolvedWalletAddress,
+          authMessage,
+          signature,
+          userId: resolvedUserId,
+          chatId: requestChatId,
+          modelId,
+          message,
+          ...restPayload,
+        };
+
+        let body: any = JSON.stringify(teePayload);
         if (videoAttachments.length > 0) {
           const video = videoAttachments[0];
           if (!video.uri) {
             throw new Error('Video attachment is missing a file URI');
           }
           const form = new FormData();
-          form.append('payload', JSON.stringify(promptPayload));
+          form.append('payload', JSON.stringify(teePayload));
           form.append(
             'file',
             {
@@ -1023,7 +1052,7 @@ export function useChat({
         controllerRef.current = null;
       }
     },
-    [limitInfo, onFinish, userId]
+    [limitInfo, onFinish, signMessage, userId, walletAddress]
   );
 
   const askAi = useCallback(
