@@ -553,10 +553,10 @@ export default function ChatScreen() {
         reconcileChatAfterResume();
       } else {
         setAsyncPending(false);
-        setPromptStatus({
-          type: 'success',
-          message: `Chat ${submittedChatId} stored (status: ready)`,
-        });
+        // setPromptStatus({
+        //   type: 'success',
+        //   message: `Chat ${submittedChatId} stored (status: ready)`,
+        // });
       }
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
