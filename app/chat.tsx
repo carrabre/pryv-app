@@ -416,12 +416,12 @@ export default function ChatScreen() {
       webSearch,
       userHash: userHash,
     });
-    setPromptStatus({
-      type: 'info',
-      message: piiSettings.requireApproval
-        ? 'Preparing preview...'
-        : 'Sending... keep streaming until response arrives',
-    });
+    // setPromptStatus({
+    //   type: 'info',
+    //   message: piiSettings.requireApproval
+    //     ? 'Preparing preview...'
+    //     : 'Sending... keep streaming until response arrives',
+    // });
     setAsyncPending(false);
 
     // Log web search details
