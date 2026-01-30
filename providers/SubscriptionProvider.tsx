@@ -18,6 +18,14 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   // Fetch subscription data at app level - always enabled when authenticated
   const isAuthenticated = Boolean(account && userHash);
 
+  React.useEffect(() => {
+    console.log('🚀 [SUBSCRIPTION PROVIDER] Mounted', {
+      hasAccount: Boolean(account),
+      hasUserHash: Boolean(userHash),
+      isAuthenticated,
+    });
+  }, [account, userHash, isAuthenticated]);
+
   const subscriptionData = useSubscription({
     walletAddress: account?.address,
     signMessage: account ? (message: string) => account.signMessage({ message }) : undefined,

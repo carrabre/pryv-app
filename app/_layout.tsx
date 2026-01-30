@@ -44,18 +44,81 @@ function installDiagnosticsConsoleCapture() {
 	if (g.__pryvDiagnosticsConsoleInstalled) return;
 	g.__pryvDiagnosticsConsoleInstalled = true;
 
+	const consoleWindowMs = 2000;
+	const consoleMaxPerWindow = 80;
+	g.__pryvConsoleBudget = {
+		resetAt: Date.now() + consoleWindowMs,
+		count: 0,
+		dropped: 0,
+	};
+	// Silence native console output to avoid Hermes inspector crashes.
+	g.__pryvConsoleSilenced = true;
+	g.__pryvConsoleOriginals = {
+		log: console.log.bind(console),
+		info: console.info.bind(console),
+		warn: console.warn.bind(console),
+		error: console.error.bind(console),
+	};
+
+	const coerceArg = (value: any): string => {
+		if (value instanceof Error) {
+			return `${value.name || "Error"}: ${value.message || ""}\n${value.stack || ""}`;
+		}
+		if (typeof value === "string") return value;
+		if (typeof value === "number" || typeof value === "boolean") return String(value);
+		if (value == null) return String(value);
+		try {
+			const seen = new Set<any>();
+			const json = JSON.stringify(
+				value,
+				(_key, val) => {
+					if (typeof val === "object" && val !== null) {
+						if (seen.has(val)) return "[Circular]";
+						seen.add(val);
+					}
+					return val;
+				},
+				0,
+			);
+			if (!json) return String(value);
+			return json.length > 1000 ? `${json.slice(0, 1000)}…` : json;
+		} catch {
+			return String(value);
+		}
+	};
+
+	const shouldLogToConsole = () => {
+		const now = Date.now();
+		if (now > g.__pryvConsoleBudget.resetAt) {
+			g.__pryvConsoleBudget.resetAt = now + consoleWindowMs;
+			g.__pryvConsoleBudget.count = 0;
+			g.__pryvConsoleBudget.dropped = 0;
+		}
+		g.__pryvConsoleBudget.count += 1;
+		if (g.__pryvConsoleBudget.count > consoleMaxPerWindow) {
+			g.__pryvConsoleBudget.dropped += 1;
+			return false;
+		}
+		return true;
+	};
+
 	const wrap = (level: "log" | "info" | "warn" | "error") => {
-		const original = console[level].bind(console);
+		const original = g.__pryvConsoleOriginals[level];
 		console[level] = (...args: any[]) => {
+			const safeArgs = args.map(coerceArg);
 			try {
 				void diagLog("console", {
 					level,
-					args,
+					args: safeArgs,
 				});
 			} catch {
 				// ignore
 			}
-			original(...args);
+			if (!g.__pryvConsoleSilenced && shouldLogToConsole()) {
+				original(...safeArgs);
+			} else if (!g.__pryvConsoleSilenced && g.__pryvConsoleBudget.dropped === 1) {
+				original("[console] Dropping logs to protect Hermes console.");
+			}
 		};
 	};
 
@@ -69,6 +132,74 @@ function installDiagnosticsConsoleCapture() {
 	});
 }
 
+function installGlobalErrorHandlers() {
+	const g = globalThis as any;
+	if (g.__pryvGlobalErrorHandlersInstalled) return;
+	g.__pryvGlobalErrorHandlersInstalled = true;
+
+	try {
+		const errorUtils = (globalThis as any).ErrorUtils;
+		if (errorUtils?.setGlobalHandler) {
+			const defaultHandler = errorUtils.getGlobalHandler?.();
+			errorUtils.setGlobalHandler((error: any, isFatal?: boolean) => {
+				console.error("💥 [GLOBAL] Unhandled JS error", { isFatal, error });
+				try {
+					void diagLog("global.error", {
+						isFatal,
+						message: error?.message,
+						name: error?.name,
+						stack: error?.stack,
+					});
+				} catch {
+					// ignore
+				}
+				if (typeof defaultHandler === "function") {
+					defaultHandler(error, isFatal);
+				}
+			});
+			console.log("🚀 [GLOBAL] ErrorUtils handler installed");
+		} else {
+			console.warn("⚠️ [GLOBAL] ErrorUtils not available");
+		}
+	} catch (err) {
+		console.warn("⚠️ [GLOBAL] Failed to install ErrorUtils handler", err);
+	}
+
+	try {
+		if (typeof (globalThis as any).addEventListener === "function") {
+			(globalThis as any).addEventListener("unhandledrejection", (event: any) => {
+				console.error("💥 [GLOBAL] Unhandled promise rejection", event?.reason || event);
+				try {
+					void diagLog("global.unhandled_rejection", {
+						reason: event?.reason?.message || String(event?.reason || event),
+						stack: event?.reason?.stack,
+					});
+				} catch {
+					// ignore
+				}
+			});
+			console.log("🚀 [GLOBAL] unhandledrejection listener installed");
+		}
+	} catch (err) {
+		console.warn("⚠️ [GLOBAL] Failed to install unhandledrejection listener", err);
+	}
+
+	try {
+		const proc = (globalThis as any).process;
+		if (proc?.on) {
+			proc.on("unhandledRejection", (reason: any) => {
+				console.error("💥 [GLOBAL] process unhandledRejection", reason);
+			});
+			proc.on("uncaughtException", (error: any) => {
+				console.error("💥 [GLOBAL] process uncaughtException", error);
+			});
+			console.log("🚀 [GLOBAL] process error handlers installed");
+		}
+	} catch (err) {
+		console.warn("⚠️ [GLOBAL] Failed to install process handlers", err);
+	}
+}
+
 function RootLayoutNav() {
 	const router = useRouter();
 	const segments = useSegments();
@@ -77,6 +208,8 @@ function RootLayoutNav() {
 
 	useEffect(() => {
 		installDiagnosticsConsoleCapture();
+		installGlobalErrorHandlers();
+		console.log("🚀 [LAYOUT] RootLayoutNav mounted");
 	}, []);
 
 	// Handle deep links for Stripe redirects and other navigation
@@ -218,7 +351,10 @@ export default function RootLayout() {
 
 	useEffect(() => {
 		if (loaded) {
+			console.log("🚀 [LAYOUT] Fonts loaded, hiding splash");
 			SplashScreen.hideAsync();
+		} else {
+			console.log("🚀 [LAYOUT] Fonts not loaded yet");
 		}
 	}, [loaded]);
 

@@ -7,7 +7,7 @@ Instructions for backend services on how to return users to the PryvChat mobile 
 - The app owns the deep link scheme (`pryvapp://`) and expects to be redirected to `pryvapp://payment/success?session_id={CHECKOUT_SESSION_ID}` when checkout completes.
 - Always validate redirect URLs that come from the client before handing them to Stripe.
 - Inject the validated URLs into Stripe’s `success_url` / `cancel_url` when creating a checkout session.
-- After the redirect fires, the app shows a success alert, navigates to `/subscription`, and calls `/subscription-status` to refresh the UI.
+- After the redirect fires, the app shows a success alert, navigates to `/subscription`, and calls `/subscription-status` with wallet auth fields to refresh the UI.
 
 ---
 
@@ -75,7 +75,7 @@ When the mobile app receives the deep link, it forwards the `session_id` to your
 
 1. App receives `pryvapp://payment/success?session_id=cs_test_123`.
 2. Frontend alerts the user and navigates to `/subscription`.
-3. Subscription screen calls `GET /subscription-status?userId={hashedUser}`.
+3. Subscription screen calls `GET /subscription-status?userId={hashedUser}&walletAddress={address}&message={authMessage}&signature={signature}`.
 4. Backend checks its Stripe webhooks or verifies the checkout session server-to-server.
 
 This keeps the client stateless and prevents tampering.
@@ -92,7 +92,7 @@ This keeps the client stateless and prevents tampering.
 6. Mobile OS hands the deep link to PryvChat, which:
    - Shows “Payment Successful!”
    - Navigates to `/subscription`
-   - Calls `/subscription-status` so the UI reflects the new tier.
+  - Calls `/subscription-status` (with wallet auth fields) so the UI reflects the new tier.
 
 ---
 

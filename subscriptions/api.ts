@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { generateUuid } from '@/utils/api';
+import { buildAuthMessage, generateUuid } from '@/utils/api';
 import {
   APP_ACCOUNT_TOKEN_PREFIX,
   AppleEnvironment,
@@ -71,11 +71,26 @@ export async function getOrCreateAppAccountToken(userId: string): Promise<string
 }
 
 export async function fetchSubscriptionStatus(
-  userId: string
+  userId: string,
+  walletAddress: string,
+  signMessage: (message: string) => Promise<string>
 ): Promise<SubscriptionStatusResponse> {
+  if (!walletAddress || !signMessage) {
+    throw new Error('Wallet auth is required for subscription status');
+  }
+
+  const normalizedWalletAddress = walletAddress.trim().toLowerCase();
+  if (!normalizedWalletAddress) {
+    throw new Error('Wallet auth is required for subscription status');
+  }
+
+  const authMessage = buildAuthMessage('subscription_status_read');
+  const signature = await signMessage(authMessage);
   const url = `${buildUrl(
     SUBSCRIPTION_STATUS_PATH
-  )}?userId=${encodeURIComponent(userId)}`;
+  )}?userId=${encodeURIComponent(userId)}&walletAddress=${encodeURIComponent(
+    normalizedWalletAddress
+  )}&message=${encodeURIComponent(authMessage)}&signature=${encodeURIComponent(signature)}`;
 
   const response = await fetch(url);
   const payload = await response.json().catch(() => null);

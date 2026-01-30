@@ -26,7 +26,8 @@ APPLE_PRODUCT_TIER_MAP = {
 
 ### 1.1 `GET /subscription-status`
 
-- Unchanged request signature (`userId` query string).
+- Requires wallet-auth query params: `userId`, `walletAddress`, `message`, `signature`.
+- `message` format: `Pryv TEE | action=subscription_status_read | nonce=... | ts=...`.
 - Response now includes `provider: 'stripe' | 'apple'` plus Apple-specific metadata in `apple` object if present.
 - The mobile app never computes entitlements locally; it calls this endpoint whenever UI needs to know the current tier.
 

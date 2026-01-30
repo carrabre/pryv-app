@@ -8,7 +8,12 @@
 // providers/AccountProvider.tsx - Line 190
 
 - const url = buildTeeEnclaveUrl(`/user?userId=${userHash}`);
-+ const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
++ const url = buildTeeEnclaveUrl(
++   `/user?userHash=${userHash}` +
++     `&walletAddress=${walletAddress}` +
++     `&message=${encodeURIComponent(authMessage)}` +
++     `&signature=${signature}`
++ );
 ```
 
 **Why this matters:** The backend `/user` endpoint expects `userHash` but was receiving `userId`, causing validation to fail with a 500 error.
@@ -37,13 +42,21 @@ const url = buildTeeEnclaveUrl(
 
 #### 2. Get User Data
 ```typescript
-// GET /user?userHash={hash}
+// GET /user?userHash={hash}&walletAddress={address}&message={message}&signature={signature}
 
-const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
+const url = buildTeeEnclaveUrl(
+  `/user?userHash=${userHash}` +
+    `&walletAddress=${walletAddress}` +
+    `&message=${encodeURIComponent(authMessage)}` +
+    `&signature=${signature}`
+);
 ```
 
 **Parameters:**
 - `userHash`: 64-character hex hash (from `/user-hash` endpoint)
+- `walletAddress`: Wallet address used to sign the message
+- `message`: Signed auth message (`Pryv TEE | action=user_read | nonce=... | ts=...`)
+- `signature`: Signature for the auth message
 
 **Returns:** `{ user: User }` - User object with tier, credits, etc.
 
@@ -55,13 +68,21 @@ const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
 
 #### 3. Get Chat History
 ```typescript
-// GET /chat-history?userId={hash}
+// GET /chat-history?userId={hash}&walletAddress={address}&message={message}&signature={signature}
 
-const url = buildTeeEnclaveUrl(`/chat-history?userId=${userHash}`);
+const url = buildTeeEnclaveUrl(
+  `/chat-history?userId=${userHash}` +
+    `&walletAddress=${walletAddress}` +
+    `&message=${encodeURIComponent(authMessage)}` +
+    `&signature=${signature}`
+);
 ```
 
 **Parameters:**
 - `userId`: User hash (yes, it's called userId but the value is the user hash)
+- `walletAddress`: Wallet address used to sign the message
+- `message`: Signed auth message (`Pryv TEE | action=chat_history_read | nonce=... | ts=...`)
+- `signature`: Signature for the auth message
 
 **Returns:** `ChatSummary[]` - Array of chat summaries
 
@@ -69,14 +90,22 @@ const url = buildTeeEnclaveUrl(`/chat-history?userId=${userHash}`);
 
 #### 4. Get Specific Chat
 ```typescript
-// GET /chat?userId={hash}&chatId={id}
+// GET /chat?userId={hash}&chatId={id}&walletAddress={address}&message={message}&signature={signature}
 
-const url = buildTeeEnclaveUrl(`/chat?userId=${userHash}&chatId=${chatId}`);
+const url = buildTeeEnclaveUrl(
+  `/chat?userId=${userHash}&chatId=${chatId}` +
+    `&walletAddress=${walletAddress}` +
+    `&message=${encodeURIComponent(authMessage)}` +
+    `&signature=${signature}`
+);
 ```
 
 **Parameters:**
 - `userId`: User hash
 - `chatId`: Chat ID
+- `walletAddress`: Wallet address used to sign the message
+- `message`: Signed auth message (`Pryv TEE | action=chat_read | nonce=... | ts=...`)
+- `signature`: Signature for the auth message
 
 **Returns:** `{ messages: ChatMessage[], piiParameters: {} }`
 
@@ -90,6 +119,9 @@ const response = await fetch(buildTeeEnclaveUrl('/prompt'), {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
+    walletAddress,       // Wallet used to sign the auth message
+    authMessage,         // Pryv TEE | action=prompt | nonce=... | ts=...
+    signature,           // Signature for authMessage
     userId: userHash,  // User hash in body
     chatId: chatId,
     message: message,
@@ -100,6 +132,9 @@ const response = await fetch(buildTeeEnclaveUrl('/prompt'), {
 ```
 
 **Body Parameters:**
+- `walletAddress`: Wallet address used to sign
+- `authMessage`: Auth message for this request (`action=prompt`)
+- `signature`: Signature for the auth message
 - `userId`: User hash
 - `chatId`: Chat ID
 - `message`: Message object
@@ -112,13 +147,21 @@ const response = await fetch(buildTeeEnclaveUrl('/prompt'), {
 
 #### 6. Get Subscription Status
 ```typescript
-// GET /subscription-status?userId={hash}
+// GET /subscription-status?userId={hash}&walletAddress={address}&message={message}&signature={signature}
 
-const url = buildTeeEnclaveUrl(`/subscription-status?userId=${userHash}`);
+const url = buildTeeEnclaveUrl(
+  `/subscription-status?userId=${userHash}` +
+    `&walletAddress=${walletAddress}` +
+    `&message=${encodeURIComponent(authMessage)}` +
+    `&signature=${signature}`
+);
 ```
 
 **Parameters:**
 - `userId`: User hash
+- `walletAddress`: Wallet address used to sign the message
+- `message`: Signed auth message (`Pryv TEE | action=subscription_status_read | nonce=... | ts=...`)
+- `signature`: Signature for the auth message
 
 **Returns:** `{ tier, usdLeftInPeriod, promptsLeft, ... }`
 
@@ -131,11 +174,11 @@ The backend API uses **inconsistent parameter naming**, which caused this bug:
 | Endpoint | Parameter Name | What It Actually Is |
 |----------|----------------|---------------------|
 | `/user-hash` | `walletAddress`, `message`, `signature` | Authentication credentials |
-| `/user` | **`userHash`** ⚠️ | 64-char SHA-256 hash |
-| `/chat-history` | `userId` | Same 64-char hash |
-| `/chat` | `userId` | Same 64-char hash |
-| `/subscription-status` | `userId` | Same 64-char hash |
-| `/prompt` (body) | `userId` | Same 64-char hash |
+| `/user` | `userHash`, `walletAddress`, `message`, `signature` | User hash + signed auth message |
+| `/chat-history` | `userId`, `walletAddress`, `message`, `signature` | User hash + signed auth message |
+| `/chat` | `userId`, `chatId`, `walletAddress`, `message`, `signature` | User hash + chat ID + signed auth message |
+| `/subscription-status` | `userId`, `walletAddress`, `message`, `signature` | User hash + signed auth message |
+| `/prompt` (body) | `walletAddress`, `authMessage`, `signature`, `userId` | Signed auth message + user hash |
 
 **The Key Distinction:**
 - **`/user` endpoint:** Expects `userHash` parameter
@@ -174,7 +217,12 @@ const url = buildTeeEnclaveUrl(`/user?userId=${userHash}`);
 ### ✅ Correct Parameter Name
 ```typescript
 // DO THIS
-const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
+const url = buildTeeEnclaveUrl(
+  `/user?userHash=${userHash}` +
+    `&walletAddress=${walletAddress}` +
+    `&message=${encodeURIComponent(authMessage)}` +
+    `&signature=${signature}`
+);
 ```
 
 ---
@@ -196,7 +244,12 @@ const url = `/user-hash?message=${encodeURIComponent(message)}`;
 ### ❌ No Validation
 ```typescript
 // DON'T DO THIS
-const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
+const url = buildTeeEnclaveUrl(
+  `/user?userHash=${userHash}` +
+    `&walletAddress=${walletAddress}` +
+    `&message=${encodeURIComponent(authMessage)}` +
+    `&signature=${signature}`
+);
 await fetch(url);  // Might send invalid hash!
 ```
 
@@ -207,7 +260,12 @@ if (!isValidUserHash(userHash)) {
   console.error('Invalid hash!');
   return;
 }
-const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
+const url = buildTeeEnclaveUrl(
+  `/user?userHash=${userHash}` +
+    `&walletAddress=${walletAddress}` +
+    `&message=${encodeURIComponent(authMessage)}` +
+    `&signature=${signature}`
+);
 await fetch(url);
 ```
 
@@ -256,14 +314,14 @@ All API requests include comprehensive logging:
 | `providers/AccountProvider.tsx` | `/user-hash`, `/user` | ✅ Fixed |
 | `hooks/useChat.ts` | `/prompt` | ✅ Correct |
 | `hooks/useChatHistory.ts` | `/chat-history`, `/chat` | ✅ Correct |
-| `hooks/useSubscription.ts` | `/subscription-status` | ✅ Correct |
+| `hooks/useAppleIapSubscription.ts` | `/subscription-status` | ✅ Correct (wallet auth required) |
 
 ## Summary
 
-The main bug was using `userId` instead of `userHash` for the `/user` endpoint. This is now fixed, and validation has been added to prevent similar issues.
+The main bug was using `userId` instead of `userHash` for the `/user` endpoint. This is now fixed, and wallet auth fields are now required for `/user` and `/subscription-status`.
 
 **Remember:** 
-- `/user` uses `userHash`
-- Everything else uses `userId`
-- Both receive the same 64-char hex value
+- `/user` uses `userHash` and requires wallet auth fields
+- `/subscription-status` uses `userId` (user hash) and requires wallet auth fields
+- Everything else uses `userId` (same 64-char hash) with its respective auth scheme
 

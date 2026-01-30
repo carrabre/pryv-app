@@ -81,7 +81,7 @@ export function useAppleIapSubscription({
   signMessage,
   enabled = true,
 }: UseSubscriptionOptions = {}): UseSubscriptionReturn {
-  const shouldEnable = enabled && isIos && Boolean(userId && walletAddress);
+  const shouldEnable = enabled && isIos && Boolean(userId && walletAddress && signMessage);
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(
     null
   );
@@ -91,10 +91,44 @@ export function useAppleIapSubscription({
   const [appAccountToken, setAppAccountToken] = useState<string | null>(null);
   const purchaseProcessingRef = useRef(false);
   const lastServerUpdateRef = useRef<number | null>(null);
+  const connectionStateRef = useRef<'idle' | 'connecting' | 'connected' | 'ended'>('idle');
+  const shouldEnableRef = useRef(shouldEnable);
+  const handlePurchaseVerificationRef = useRef<
+    (purchase: SubscriptionPurchase) => Promise<void>
+  >(async () => {});
+  const settlePendingPurchaseRef = useRef<(result: PurchaseResult) => void>(() => {});
+  const listenerStateRef = useRef<{
+    attached: boolean;
+    purchaseSub?: { remove: () => void };
+    errorSub?: { remove: () => void };
+  }>({ attached: false });
   const pendingPurchaseRef = useRef<{
     resolve: (result: PurchaseResult) => void;
     timeoutId?: ReturnType<typeof setTimeout>;
   } | null>(null);
+
+  useEffect(() => {
+    console.log('🚀 [IAP] Hook init', {
+      enabled,
+      shouldEnable,
+      hasUserId: Boolean(userId),
+      hasWalletAddress: Boolean(walletAddress),
+      hasSignMessage: Boolean(signMessage),
+      platform: Platform.OS,
+    });
+  }, [enabled, shouldEnable, userId, walletAddress, signMessage]);
+
+  useEffect(() => {
+    shouldEnableRef.current = shouldEnable;
+  }, [shouldEnable]);
+
+  useEffect(() => {
+    handlePurchaseVerificationRef.current = handlePurchaseVerification;
+  }, [handlePurchaseVerification]);
+
+  useEffect(() => {
+    settlePendingPurchaseRef.current = settlePendingPurchase;
+  }, [settlePendingPurchase]);
 
   const applyEntitlementResponse = useCallback(
     (entitlement?: SubscriptionStatusResponse | null) => {
@@ -115,7 +149,7 @@ export function useAppleIapSubscription({
       let delayMs = 2000;
 
       for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-        const status = await fetchSubscriptionStatus(userId);
+      const status = await fetchSubscriptionStatus(userId, walletAddress!, signMessage!);
         const updatedAt = status?.updated_at ?? null;
 
         if (previousUpdatedAt === null || (updatedAt && updatedAt > previousUpdatedAt)) {
@@ -130,7 +164,7 @@ export function useAppleIapSubscription({
 
       throw new Error('Subscription update not detected');
     },
-    [applyEntitlementResponse, shouldEnable, userId]
+    [applyEntitlementResponse, shouldEnable, userId, walletAddress, signMessage]
   );
 
   const ensureServerUpdated = useCallback(
@@ -236,7 +270,7 @@ export function useAppleIapSubscription({
     setChecking(true);
     try {
       console.log('[IAP] Refreshing subscription status', { userId, shouldEnable });
-      const entitlement = await fetchSubscriptionStatus(userId);
+      const entitlement = await fetchSubscriptionStatus(userId, walletAddress!, signMessage!);
       console.log('[IAP] Subscription status response', entitlement);
       applyEntitlementResponse(entitlement);
       setError(null);
@@ -246,7 +280,7 @@ export function useAppleIapSubscription({
     } finally {
       setChecking(false);
     }
-  }, [shouldEnable, userId, applyEntitlementResponse]);
+  }, [shouldEnable, userId, walletAddress, signMessage, applyEntitlementResponse]);
 
   const normalizedProvider = (subscription?.provider ?? '').toLowerCase();
   const hasStripeEntitlement = normalizedProvider === 'stripe';
@@ -265,12 +299,16 @@ export function useAppleIapSubscription({
       return;
     }
 
-    let mounted = true;
-
     const connect = async () => {
       try {
+        if (connectionStateRef.current === 'connected' || connectionStateRef.current === 'connecting') {
+          console.log('[IAP] Skipping initConnection: already in progress/connected');
+          return;
+        }
+        connectionStateRef.current = 'connecting';
         console.log('[IAP] Initializing StoreKit connection…');
         await initConnection();
+        connectionStateRef.current = 'connected';
         const storeProducts = await fetchProducts({
           skus: Object.values(TIER_TO_PRODUCT_ID),
           type: 'subs',
@@ -278,6 +316,7 @@ export function useAppleIapSubscription({
         console.log('[IAP] Fetched StoreKit products:', storeProducts);
         refresh();
       } catch (err) {
+        connectionStateRef.current = 'idle';
         console.error('[IAP] Failed to initialize StoreKit', err);
         setError('Failed to connect to App Store');
       }
@@ -286,8 +325,14 @@ export function useAppleIapSubscription({
     connect();
 
     return () => {
-      mounted = false;
-      endConnection().catch(() => undefined);
+      if (connectionStateRef.current === 'connected') {
+        connectionStateRef.current = 'ended';
+        endConnection().catch((err) => {
+          console.warn('[IAP] Failed to end StoreKit connection', err);
+        });
+      } else {
+        console.log('[IAP] Skipping endConnection (not connected)');
+      }
     };
   }, [shouldEnable, refresh]);
 
@@ -405,30 +450,38 @@ export function useAppleIapSubscription({
   );
 
   useEffect(() => {
-    if (!shouldEnable) {
+    if (!shouldEnable || listenerStateRef.current.attached) {
       return;
     }
 
-    const purchaseSub = purchaseUpdatedListener(async (purchase) => {
+    listenerStateRef.current.attached = true;
+    listenerStateRef.current.purchaseSub = purchaseUpdatedListener(async (purchase) => {
+      if (!shouldEnableRef.current) {
+        return;
+      }
       console.log('[IAP] Purchase updated event received', purchase);
-      await handlePurchaseVerification(purchase);
+      await handlePurchaseVerificationRef.current(purchase);
     });
 
-    const errorSub = purchaseErrorListener((err: PurchaseError) => {
+    listenerStateRef.current.errorSub = purchaseErrorListener((err: PurchaseError) => {
+      if (!shouldEnableRef.current) {
+        return;
+      }
       console.error('[IAP] Purchase error', err);
       if (err.code === 'E_USER_CANCELLED') {
-        settlePendingPurchase('cancelled');
+        settlePendingPurchaseRef.current('cancelled');
         return;
       }
       setError(err.message);
-      settlePendingPurchase('error');
+      settlePendingPurchaseRef.current('error');
     });
 
     return () => {
-      purchaseSub.remove();
-      errorSub.remove();
+      shouldEnableRef.current = false;
+      // Avoid removing IAP listeners during teardown; removePurchaseErrorListener
+      // can crash in the simulator when the native module is already tearing down.
     };
-  }, [shouldEnable, handlePurchaseVerification, settlePendingPurchase]);
+  }, [shouldEnable]);
 
   const subscribe = useCallback<
     UseSubscriptionReturn['subscribe']

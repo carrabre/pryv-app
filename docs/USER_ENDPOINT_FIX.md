@@ -30,7 +30,7 @@ You'll now see detailed logs like:
 ### Case 1: User Not Found (404)
 ```
 👤 [AUTH] Fetching user data with hashed ID: b3364e1c...
-🌐 [AUTH] Fetching from URL: http://localhost:5002/user?userId=b3364e1c...
+🌐 [AUTH] Fetching from URL: http://localhost:5002/user?userHash=b3364e1c...&walletAddress=0x...&message=Pryv%20TEE%20%7C%20action%3Duser_read%20%7C%20nonce%3D...%20%7C%20ts%3D...&signature=0x...
 📡 [AUTH] User endpoint response status: 404 Not Found
 ❌ [AUTH] User endpoint returned non-JSON response
 ❌ [AUTH] Status: 404
@@ -42,7 +42,7 @@ You'll now see detailed logs like:
 ### Case 2: Backend Error (500)
 ```
 👤 [AUTH] Fetching user data with hashed ID: b3364e1c...
-🌐 [AUTH] Fetching from URL: http://localhost:5002/user?userId=b3364e1c...
+🌐 [AUTH] Fetching from URL: http://localhost:5002/user?userHash=b3364e1c...&walletAddress=0x...&message=Pryv%20TEE%20%7C%20action%3Duser_read%20%7C%20nonce%3D...%20%7C%20ts%3D...&signature=0x...
 📡 [AUTH] User endpoint response status: 500 Internal Server Error
 ❌ [AUTH] User endpoint returned non-JSON response
 ❌ [AUTH] Status: 500
@@ -54,7 +54,7 @@ Check the backend server logs for details
 ### Case 3: Success (200)
 ```
 👤 [AUTH] Fetching user data with hashed ID: b3364e1c...
-🌐 [AUTH] Fetching from URL: http://localhost:5002/user?userId=b3364e1c...
+🌐 [AUTH] Fetching from URL: http://localhost:5002/user?userHash=b3364e1c...&walletAddress=0x...&message=Pryv%20TEE%20%7C%20action%3Duser_read%20%7C%20nonce%3D...%20%7C%20ts%3D...&signature=0x...
 📡 [AUTH] User endpoint response status: 200 OK
 👤 [AUTH] User data response: { status: 200, hasUser: true, data: {...} }
 ✅ [AUTH] User data loaded: { id: '...', tier: 'free', ... }
@@ -67,15 +67,19 @@ Your backend `/user` endpoint should:
 ### Option 1: Return User (Success)
 ```typescript
 app.get('/user', async (req, res) => {
-  const { userId } = req.query;
+  const { userHash, walletAddress, message, signature } = req.query;
   
   // Find user in database
-  const user = await db.findUserByHash(userId);
+  if (!userHash || !walletAddress || !message || !signature) {
+    return res.status(401).json({ error: 'Missing wallet auth fields' });
+  }
+
+  const user = await db.findUserByHash(userHash);
   
   if (user) {
     return res.status(200).json({
       user: {
-        id: userId,
+        id: userHash,
         walletAddress: user.walletAddress,
         tier: user.tier || 'free',
         usdLeftInPeriod: user.usdLeftInPeriod || 100,
@@ -96,21 +100,24 @@ app.get('/user', async (req, res) => {
 ### Option 2: Auto-Create User (Recommended)
 ```typescript
 app.get('/user', async (req, res) => {
-  const { userId } = req.query;
+  const { userHash, walletAddress, message, signature } = req.query;
   
-  if (!userId) {
-    return res.status(400).json({ error: 'Missing userId parameter' });
+  if (!userHash) {
+    return res.status(400).json({ error: 'Missing userHash parameter' });
+  }
+  if (!walletAddress || !message || !signature) {
+    return res.status(401).json({ error: 'Missing wallet auth fields' });
   }
   
   // Find or create user
-  let user = await db.findUserByHash(userId);
+  let user = await db.findUserByHash(userHash);
   
   if (!user) {
-    console.log('Creating new user for hash:', userId);
+    console.log('Creating new user for hash:', userHash);
     
     // Create new user with defaults
     user = await db.createUser({
-      id: userId,
+      id: userHash,
       tier: 'free',
       usdLeftInPeriod: 100,
       createdAt: Date.now()
@@ -157,7 +164,7 @@ app.get('/user', async (req, res) => {
 
 ### Test 1: Check if endpoint exists
 ```bash
-curl -v http://localhost:5002/user?userId=test123
+curl -v "http://localhost:5002/user?userHash=test123&walletAddress=0x123&message=Pryv%20TEE%20%7C%20action%3Duser_read%20%7C%20nonce%3Dabc%20%7C%20ts%3D2026-01-01T00%3A00%3A00.000Z&signature=0xsignature"
 ```
 
 **Expected (Success):**
@@ -181,7 +188,7 @@ curl -v http://localhost:5002/user?userId=test123
 ### Test 2: Check with real userHash
 ```bash
 # Get userHash from app logs, then:
-curl http://localhost:5002/user?userId=b3364e1ca362ceb687d1dbec96363e201bb73a12c73ce8becaad98264f61e2ac
+curl "http://localhost:5002/user?userHash=b3364e1ca362ceb687d1dbec96363e201bb73a12c73ce8becaad98264f61e2ac&walletAddress=0x123&message=Pryv%20TEE%20%7C%20action%3Duser_read%20%7C%20nonce%3Dabc%20%7C%20ts%3D2026-01-01T00%3A00%3A00.000Z&signature=0xsignature"
 ```
 
 ## 🔍 Debugging Steps
@@ -201,12 +208,13 @@ Look at your backend terminal when the error occurs. You should see:
 ### Step 3: Check URL
 The app is calling:
 ```
-GET /user?userId={userHash}
+GET /user?userHash={userHash}&walletAddress={address}&message={authMessage}&signature={signature}
 ```
 
 Make sure:
 - ✅ Endpoint is `/user` (not `/users` or `/api/user`)
-- ✅ Parameter is `userId` (not `id` or `userHash`)
+- ✅ Parameter is `userHash` (not `id` or `userId`)
+- ✅ Wallet auth fields are present (`walletAddress`, `message`, `signature`)
 - ✅ Backend is listening on the correct port
 
 ### Step 4: Test with Mock Data
@@ -214,12 +222,12 @@ Update your backend to return mock data temporarily:
 
 ```typescript
 app.get('/user', (req, res) => {
-  console.log('User endpoint hit with userId:', req.query.userId);
+  console.log('User endpoint hit with userHash:', req.query.userHash);
   
   // Return mock data to test
   return res.status(200).json({
     user: {
-      id: req.query.userId,
+      id: req.query.userHash,
       walletAddress: '0x0000000000000000000000000000000000000000',
       tier: 'free',
       usdLeftInPeriod: 100,
@@ -244,11 +252,12 @@ app.get('/user', (req, res) => {
 Backend `/user` endpoint should:
 
 - [ ] Exist at `GET /user`
-- [ ] Accept `userId` query parameter
+- [ ] Accept `userHash` query parameter
+- [ ] Require wallet auth fields (`walletAddress`, `message`, `signature`)
 - [ ] Return JSON (not HTML) for all responses
 - [ ] Return 200 with user object on success
 - [ ] Return 404 with JSON error if user not found (or auto-create)
-- [ ] Return 400 with JSON error if userId missing
+- [ ] Return 400 with JSON error if userHash missing
 - [ ] Return 500 with JSON error if server error
 - [ ] Log all requests for debugging
 - [ ] Include proper error handling
@@ -260,17 +269,20 @@ If you just want to get it working quickly, add this to your backend:
 ```typescript
 app.get('/user', async (req, res) => {
   try {
-    const { userId } = req.query;
+    const { userHash, walletAddress, message, signature } = req.query;
     
-    if (!userId) {
-      return res.status(400).json({ error: 'Missing userId' });
+    if (!userHash) {
+      return res.status(400).json({ error: 'Missing userHash' });
+    }
+    if (!walletAddress || !message || !signature) {
+      return res.status(401).json({ error: 'Missing wallet auth fields' });
     }
     
-    console.log('[USER] Request for userId:', userId);
+    console.log('[USER] Request for userHash:', userHash);
     
     // TODO: Replace with real database query
     const mockUser = {
-      id: userId,
+      id: userHash,
       walletAddress: 'Unknown',
       tier: 'free',
       usdLeftInPeriod: 100,

@@ -95,6 +95,15 @@ export function generateUuid(): string {
 }
 
 /**
+ * Build Pryv TEE auth message for protected requests.
+ */
+export function buildAuthMessage(action: string): string {
+  const nonce = generateUuid();
+  const ts = new Date().toISOString();
+  return `Pryv TEE | action=${action} | nonce=${nonce} | ts=${ts}`;
+}
+
+/**
  * Generate unique message ID
  */
 export function generateId(): string {

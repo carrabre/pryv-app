@@ -208,24 +208,38 @@ app.get('/user-hash', async (req: Request, res: Response) => {
  * 
  * Returns user data for a given user hash
  * 
- * GET /user?userId={userHash}
+ * GET /user?userHash={userHash}&walletAddress={address}&message={message}&signature={signature}
  */
 app.get('/user', async (req: Request, res: Response) => {
   try {
-    const { userId } = req.query
+    const { userHash, walletAddress, message, signature } = req.query
     
-    if (!userId || typeof userId !== 'string') {
+    if (!userHash || typeof userHash !== 'string') {
       return res.status(400).json({
-        error: 'Missing or invalid userId parameter'
+        error: 'Missing or invalid userHash parameter'
+      })
+    }
+
+    if (
+      !walletAddress ||
+      typeof walletAddress !== 'string' ||
+      !message ||
+      typeof message !== 'string' ||
+      !signature ||
+      typeof signature !== 'string'
+    ) {
+      return res.status(401).json({
+        error: 'Missing wallet auth fields'
       })
     }
     
-    console.log('👤 [USER] Fetching user data for:', userId)
+    // TODO: Verify EIP-191/EIP-6492 signature for the message
+    console.log('👤 [USER] Fetching user data for:', userHash)
     
     // TODO: Fetch user from database
     // For now, return mock data
     const mockUser = {
-      id: userId,
+      id: userHash,
       walletAddress: 'Unknown',  // Should fetch from database
       tier: 'free' as const,
       usdLeftInPeriod: 100,

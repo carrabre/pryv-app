@@ -17,6 +17,14 @@ export function useSubscription(
     APPLE_IAP_ENABLED && Platform.OS === 'ios' && userId
   );
 
+  console.log('🚀 [SUBSCRIPTION] Hook init', {
+    enabled,
+    prefersApple,
+    hasUserId: Boolean(userId),
+    platform: Platform.OS,
+    appleIapEnabled: APPLE_IAP_ENABLED,
+  });
+
   const apple = useAppleIapSubscription({
     ...options,
     enabled: prefersApple && enabled,

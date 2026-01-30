@@ -5,9 +5,10 @@
  * EIP-191 Authentication Flow:
  * ============================
  * This provider implements secure wallet-based authentication using EIP-191 signed messages.
- * 
+ *
  * Frontend (this file):
- * 1. Creates a unique message with UUID: "Retrieve My User Hash. UUID: {uuid}"
+ * 1. Creates a unique TEE auth message:
+ *    "Pryv TEE | action=<action> | nonce=<uuid> | ts=<iso8601>"
  * 2. Calls account.signMessage() which automatically applies EIP-191 format:
  *    - Prepends: "\x19Ethereum Signed Message:\n" + len(message)
  *    - This prevents signatures from being valid transactions
@@ -42,7 +43,7 @@ import type { Account, Wallet } from 'thirdweb/wallets';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildTeeEnclaveUrl } from '@/constants/api';
 import { TEE_ENCLAVE_URL } from '@/constants/api';
-import { generateUuid, isValidUserHash, debugUserHash } from '@/utils/api';
+import { buildAuthMessage, isValidUserHash, debugUserHash } from '@/utils/api';
 
 const USER_HASH_STORAGE_KEY_PREFIX = 'pryv_user_hash_';
 
@@ -111,6 +112,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const authConfigMissingRef = useRef(false);
 
   const sleep = useCallback((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)), []);
+
+  useEffect(() => {
+    console.log('🚀 [AUTH] AccountProvider mounted');
+    console.log('🚀 [AUTH] Config snapshot', {
+      hasTeeUrl: Boolean(TEE_ENCLAVE_URL),
+      teeUrlPreview: TEE_ENCLAVE_URL ? TEE_ENCLAVE_URL.slice(0, 40) : 'unset',
+    });
+  }, []);
 
   const resetAuthState = useCallback(() => {
     setUserHash(null);
@@ -218,8 +227,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       let lastError: Error | null = null;
 
       try {
-        // Create unique message for signing
-        const userHashMessage = `Retrieve My User Hash. UUID: ${generateUuid()}`;
+        // Create unique TEE auth message for signing
+        const userHashMessage = buildAuthMessage('user_hash');
         console.log('🔑 [AUTH] Requesting wallet signature for user hash...');
         console.log('🔑 [AUTH] Message to sign:', userHashMessage);
 
@@ -230,6 +239,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         const signature = await account.signMessage({ message: userHashMessage });
         console.log('✅ [AUTH] Wallet signature obtained (EIP-191 format)');
         console.log('✅ [AUTH] Signature (full):', signature);
+
+        if (userHashCacheRef.current) {
+          console.log('⚡️ [AUTH] User hash cached during signature, skipping /user-hash');
+          return userHashCacheRef.current;
+        }
 
         // Log complete payload being sent to backend
         console.log('📦 [AUTH] Complete payload for /user-hash:');
@@ -242,23 +256,26 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         // Exchange signature for user hash from backend
         // NOTE: The /user-hash endpoint requires ALL parameters as query params
         // It does NOT support header-based authentication (returns "Missing or invalid parameters")
-        const url = buildTeeEnclaveUrl(
-          `/user-hash?walletAddress=${account.address}&message=${encodeURIComponent(
-            userHashMessage
-          )}&signature=${signature}`
-        );
+        const baseUrl = buildTeeEnclaveUrl('/user-hash');
+        if (!baseUrl) {
+          console.error('❌ [AUTH] TEE enclave URL not configured');
+          console.error('Please set EXPO_PUBLIC_TEE_ENCLAVE_URL in your .env file');
+          return null;
+        }
+
+        const urlWithParams = new URL(baseUrl);
+        urlWithParams.searchParams.set('walletAddress', account.address);
+        urlWithParams.searchParams.set('message', userHashMessage);
+        urlWithParams.searchParams.set('signature', signature);
+        const url = urlWithParams.toString();
 
         console.log('🌐 [AUTH] Full request URL:', url);
         console.log('🔍 [AUTH] DEBUG - Can test this exact request with:');
         console.log(`curl "${url}"`);
         console.log('🔍 [AUTH] OR use the test script:');
-        console.log(`WALLET="${account.address}" MESSAGE="${userHashMessage}" SIGNATURE="${signature}" ./test_user_hash.sh`);
-
-        if (!url) {
-          console.error('❌ [AUTH] TEE enclave URL not configured');
-          console.error('Please set EXPO_PUBLIC_TEE_ENCLAVE_URL in your .env file');
-          return null;
-        }
+        console.log(
+          `WALLET="${account.address}" MESSAGE="${userHashMessage}" SIGNATURE="${signature}" ./test_user_hash.sh`
+        );
 
         console.log('🚀 [AUTH] Making fetch request...');
         console.log('🚀 [AUTH] URL length:', url.length, 'chars');
@@ -414,6 +431,23 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
     const retryDelaysMs = [0, 800, 2000];
     let lastError: Error | null = null;
+    const resolvedWalletAddress = account?.address?.trim();
+    if (!resolvedWalletAddress) {
+      console.error('❌ [AUTH] Wallet address not available for user fetch');
+      setError('Wallet address not available');
+      return;
+    }
+
+    let authMessage: string;
+    let signature: string;
+    try {
+      authMessage = buildAuthMessage('user_read');
+      signature = await account.signMessage({ message: authMessage });
+    } catch (err: any) {
+      console.error('❌ [AUTH] Failed to sign user auth message:', err);
+      setError(err?.message || 'Failed to sign auth message');
+      return;
+    }
 
     const requestPromise = (async () => {
       setIsLoading(true);
@@ -421,7 +455,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       try {
         console.log('👤 [AUTH] Fetching user data with hashed ID:', userHash);
         // CRITICAL: Use userHash parameter, not userId!
-        const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
+        const url = buildTeeEnclaveUrl(
+          `/user?userHash=${userHash}` +
+            `&walletAddress=${encodeURIComponent(resolvedWalletAddress)}` +
+            `&message=${encodeURIComponent(authMessage)}` +
+            `&signature=${encodeURIComponent(signature)}`
+        );
         if (!url) {
           console.error('❌ [AUTH] TEE enclave URL not configured for user fetch');
           return;
@@ -533,7 +572,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
     userFetchRequestRef.current = requestPromise;
     return requestPromise;
-  }, [sleep, userHash]);
+  }, [account, sleep, userHash]);
 
   useEffect(() => {
     fetchUser().catch((err) => {

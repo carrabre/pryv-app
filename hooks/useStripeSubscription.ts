@@ -69,9 +69,23 @@ export function useStripeSubscription({
   const lastWalletRef = useRef<string>();
   const lastHandledUrlRef = useRef<string | null>(null);
 
+  useEffect(() => {
+    console.log('🚀 [SUBSCRIPTION] Stripe hook init', {
+      enabled,
+      hasWalletAddress: Boolean(walletAddress),
+      hasSignMessage: Boolean(signMessage),
+      hasUserId: Boolean(userId),
+    });
+  }, [enabled, walletAddress, signMessage, userId]);
+
   // Check subscription status with deduplication
   const checkSubscription = useCallback(async () => {
     if (!enabled || !walletAddress || !signMessage) {
+      console.log('⛔️ [SUBSCRIPTION] Skipping status check (missing auth)', {
+        enabled,
+        hasWalletAddress: Boolean(walletAddress),
+        hasSignMessage: Boolean(signMessage),
+      });
       setSubscription(null);
       return;
     }
