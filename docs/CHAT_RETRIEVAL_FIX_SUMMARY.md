@@ -69,7 +69,12 @@ const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
 
 **After:**
 ```typescript
-const url = buildTeeEnclaveUrl(`/user?userId=${userHash}`);  // ✅ Using 'userId' parameter
+const url = buildTeeEnclaveUrl(
+  `/user?userHash=${userHash}` +
+    `&walletAddress=${walletAddress}` +
+    `&message=${encodeURIComponent(authMessage)}` +
+    `&signature=${signature}`
+);
 ```
 
 ### 3. Enhanced Logging
@@ -106,7 +111,7 @@ When you open the chat drawer, you should see:
 🔑 [CHAT HOOK] User ID (hashed): b3364e1ca362ceb687d1dbec96363e201bb73a12c73ce8becaad98264f61e2ac
 📜 [CHAT HISTORY] Fetching chat history
 📜 [CHAT HISTORY] User ID (hashed): b3364e1ca362ceb687d1dbec96363e201bb73a12c73ce8becaad98264f61e2ac
-📜 [CHAT HISTORY] Request URL: https://your-server/chat-history?userId=b3364e1c...
+📜 [CHAT HISTORY] Request URL: https://your-server/chat-history?userId=b3364e1c...&walletAddress=0x...&message=Pryv+TEE+%7C+action%3Dchat_history_read+...&signature=0x...
 ✅ [CHAT HISTORY] Successfully loaded 18 chats
 📜 [CHAT HISTORY] First chat: { id: "...", title: "Moon's Diameter", ... }
 ```
@@ -119,7 +124,7 @@ When you click on a chat, you should see:
 💬 [CHAT HISTORY] Fetching individual chat
 💬 [CHAT HISTORY] Chat ID: 2a2de5a8-dd63-4446-a4e2-830b1d3e5b2a
 💬 [CHAT HISTORY] User ID (hashed): b3364e1ca362ceb687d1dbec96363e201bb73a12c73ce8becaad98264f61e2ac
-💬 [CHAT HISTORY] Request URL: https://your-server/chat?userId=b3364e1c...&chatId=2a2de5a8...
+💬 [CHAT HISTORY] Request URL: https://your-server/chat?userId=b3364e1c...&chatId=2a2de5a8...&walletAddress=0x...&message=Pryv+TEE+%7C+action%3Dchat_read+...&signature=0x...
 ✅ [CHAT HISTORY] Successfully loaded chat with 5 messages
 ```
 
@@ -128,8 +133,8 @@ When you click on a chat, you should see:
 ### Files Modified:
 
 1. **`providers/AccountProvider.tsx`**
-   - Fixed: Reading `data.userId` instead of `data.userHash` 
-   - Fixed: Using `userId` query parameter instead of `userHash` for `/user` endpoint
+   - Fixed: Reading `data.userHash` and validating it
+   - Fixed: Sending wallet auth fields for `/user` (`walletAddress`, `message`, `signature`)
    - Added: Comprehensive logging for debugging
 
 2. **`hooks/useChatHistory.ts`**
@@ -169,13 +174,13 @@ The frontend now correctly implements the backend's expected flow:
 
 1. ✅ Call `/user-hash?walletAddress=...&message=...&signature=...`
 2. ✅ Extract `userHash` from response (the hashed user ID)
-3. ✅ Use this hashed `userHash` for all subsequent API calls (as `userId` parameter):
-   - `/user?userId={hashedId}`
-   - `/chat-history?userId={hashedId}`
-   - `/chat?userId={hashedId}&chatId={chatId}`
+3. ✅ Use this hashed `userHash` for all subsequent API calls:
+   - `/user?userHash={hashedId}&walletAddress={address}&message={authMessage}&signature={signature}`
+   - `/chat-history?userId={hashedId}&walletAddress={address}&message={authMessage}&signature={signature}`
+   - `/chat?userId={hashedId}&chatId={chatId}&walletAddress={address}&message={authMessage}&signature={signature}`
    - `/prompt` (with `userId` in payload)
 
-**Note**: The `/user-hash` endpoint returns the field as `userHash`, but other endpoints expect it as the `userId` query parameter.
+**Note**: The `/user-hash` endpoint returns the field as `userHash`; `/user` expects `userHash`, while other endpoints expect the same value under `userId`.
 
 ## 🎉 Success Indicators
 

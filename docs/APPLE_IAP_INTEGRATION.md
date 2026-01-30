@@ -32,7 +32,7 @@ The client uses [`react-native-iap@14`](https://github.com/dooboolab/react-nativ
 3. Request purchases with `requestSubscription({ sku, appAccountToken })`.
 4. Convert StoreKit 2 transactions to JWS blobs via `getTransactionJwsIOS`.
 5. Send the signed transaction to `POST https://api.pryv.ai/apple-iap/verify`.
-6. Refresh UI state using `GET https://api.pryv.ai/subscription-status?userId=<hash>`.
+6. Refresh UI state using `GET https://api.pryv.ai/subscription-status?userId=<hash>&walletAddress=<address>&message=<authMessage>&signature=<signature>` (message format: `Pryv TEE | action=subscription_status_read | nonce=... | ts=...`).
 
 All entitlement decisions live on the server. The app never trusts a receipt locally—it simply forwards Apple’s signed transaction and renders whatever the backend returns.
 

@@ -71,7 +71,7 @@ if (!userId || userId.length < 10) {
 
 ✅ **userId State:** Using `userHash` from AccountProvider  
 ✅ **isAuthenticated State:** Updated to check both account AND userHash  
-✅ **Authentication Sets userId:** Already implemented via `/user-hash` endpoint  
+✅ **Authentication Sets userHash:** Already implemented via `/user-hash` endpoint  
 ✅ **Validation Before Send:** Triple-layered validation (UI, Screen, Hook)  
 ✅ **Error Logging:** Comprehensive error messages at each validation layer  
 ✅ **Disabled UI:** Send button disabled when not authenticated or no valid userId  

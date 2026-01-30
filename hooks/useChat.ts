@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
 import { streamNdjson } from '@/utils/ndjson';
 import { diagLog } from '@/utils/diagnostics';
 import { buildTeeEnclaveUrl, MAX_VISION_IMAGES } from '@/constants/api';
-import { buildApiHeaders, generateId, generateUuid } from '@/utils/api';
+import { buildApiHeaders, buildAuthMessage, generateId, generateUuid } from '@/utils/api';
 import type { ModelId } from '@/constants/models';
 import {
   getModel,
@@ -752,7 +752,7 @@ export function useChat({
           console.error('❌ [CHAT] Cannot send prompt: signMessage not available');
           throw new Error('Cannot send prompt: signMessage not available');
         }
-        const authMessage = `Pryv TEE | action=prompt | nonce=${generateUuid()} | ts=${new Date().toISOString()}`;
+        const authMessage = buildAuthMessage('prompt');
         const signature = await signMessage(authMessage);
 
         const headers: Record<string, string> = {
@@ -770,13 +770,13 @@ export function useChat({
         const { message, modelId, userId: _payloadUserId, chatId: _payloadChatId, ...restPayload } =
           promptPayload;
         const teePayload = {
-          walletAddress: resolvedWalletAddress,
-          authMessage,
-          signature,
           userId: resolvedUserId,
           chatId: requestChatId,
           modelId,
           message,
+          walletAddress: resolvedWalletAddress,
+          authMessage,
+          signature,
           ...restPayload,
         };
 
@@ -800,8 +800,14 @@ export function useChat({
           delete headers['Content-Type'];
         }
 
+        const promptUrlWithParams = new URL(promptUrl);
+        promptUrlWithParams.searchParams.set('walletAddress', resolvedWalletAddress);
+        promptUrlWithParams.searchParams.set('authMessage', authMessage);
+        promptUrlWithParams.searchParams.set('message', authMessage);
+        promptUrlWithParams.searchParams.set('signature', signature);
+
         const ndjsonStream = streamNdjson(
-          promptUrl,
+          promptUrlWithParams.toString(),
           {
             method: 'POST',
             headers,

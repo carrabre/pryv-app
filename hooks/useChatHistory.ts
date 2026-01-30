@@ -3,8 +3,9 @@
  * Manages fetching chat history and individual chats from server
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { buildTeeEnclaveUrl } from '@/constants/api';
+import { buildAuthMessage } from '@/utils/api';
 import type { PiiSegment } from '@/utils/piiSegments';
 import { diagLog } from '@/utils/diagnostics';
 
@@ -136,7 +137,14 @@ const mergeServerHistoryWithOptimistic = (
   return sortChatHistory(merged);
 };
 
-export function useChatHistory(userId?: string): UseChatHistoryReturn {
+export function useChatHistory(
+  userId?: string,
+  options?: {
+    walletAddress?: string;
+    signMessage?: (message: string) => Promise<string>;
+  }
+): UseChatHistoryReturn {
+  const { walletAddress, signMessage } = options || {};
   const [chatHistory, setChatHistory] = useState<ChatSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -150,6 +158,14 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const retryDelaysMs = [0, 600, 1800];
   const minFetchIntervalMs = 4000;
+
+  useEffect(() => {
+    console.log('🚀 [CHAT HISTORY] Hook init', {
+      hasUserId: Boolean(userId),
+      hasWalletAddress: Boolean(walletAddress),
+      hasSignMessage: Boolean(signMessage),
+    });
+  }, [userId, walletAddress, signMessage]);
 
   const cacheChatPiiParameters = useCallback((chatId: string, params?: Record<string, string>) => {
     if (!chatId || !params || Object.keys(params).length === 0) {
@@ -226,8 +242,32 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
       return;
     }
 
+    const resolvedWalletAddress = walletAddress?.trim();
+    if (!resolvedWalletAddress) {
+      setError('Wallet address not available');
+      return;
+    }
+    if (!signMessage) {
+      setError('Wallet signature not available');
+      return;
+    }
+
+    let authMessage: string;
+    let signature: string;
+    try {
+      authMessage = buildAuthMessage('chat_history_read');
+      signature = await signMessage(authMessage);
+    } catch (err: any) {
+      console.error('❌ [CHAT HISTORY] Failed to sign auth message:', err);
+      setError(err?.message || 'Failed to sign auth message');
+      return;
+    }
+
     const urlWithParams = new URL(url);
     urlWithParams.searchParams.set('userId', uid);
+    urlWithParams.searchParams.set('walletAddress', resolvedWalletAddress);
+    urlWithParams.searchParams.set('message', authMessage);
+    urlWithParams.searchParams.set('signature', signature);
 
     const requestPromise = (async () => {
       setIsLoading(true);
@@ -330,76 +370,96 @@ export function useChatHistory(userId?: string): UseChatHistoryReturn {
 
     historyRequestRef.current = requestPromise;
     return requestPromise;
-  }, [minFetchIntervalMs, retryDelaysMs, sleep]);
+  }, [minFetchIntervalMs, retryDelaysMs, signMessage, sleep, walletAddress]);
 
   const fetchChat = useCallback(
     async (uid: string, chatId: string): Promise<ChatPayload | null> => {
-    try {
-      const url = buildTeeEnclaveUrl('/chat');
-      if (!url) {
-        throw new Error('TEE enclave URL not configured');
-      }
-
-      const urlWithParams = new URL(url);
-      urlWithParams.searchParams.set('userId', uid);
-      urlWithParams.searchParams.set('chatId', chatId);
-
-      console.log('💬 [CHAT HISTORY] Fetching individual chat');
-      console.log('💬 [CHAT HISTORY] Chat ID:', chatId);
-      console.log('💬 [CHAT HISTORY] User ID (hashed):', uid);
-      console.log('💬 [CHAT HISTORY] Request URL:', urlWithParams.toString());
-      void diagLog('chat.fetch_chat.start', { chatId, hasUserId: Boolean(uid) });
-
-      const res = await fetch(urlWithParams.toString(), {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-      });
-
-      const responseText = await res.text();
-      void diagLog('chat.fetch_chat.response', {
-        chatId,
-        status: res.status,
-        ok: res.ok,
-        bytes: responseText.length,
-      });
-
-      if (!res.ok) {
-        const transient = res.status === 429 || res.status >= 500;
-        console.error('❌ [CHAT HISTORY] Server returned error:', {
-          status: res.status,
-          textPreview: responseText.substring(0, 200),
-        });
-        if (transient) {
-          throw new Error(`Retryable chat fetch error (${res.status})`);
-        }
-        throw new Error(`Failed to load chat (${res.status})`);
-      }
-
-      let data: any;
       try {
-        data = JSON.parse(responseText);
-      } catch {
-        throw new Error('Chat response was not valid JSON');
-      }
-      console.log('✅ [CHAT HISTORY] Successfully loaded chat with', data.messages?.length || 0, 'messages');
-      void diagLog('chat.fetch_chat.parsed', { chatId, messageCount: data.messages?.length || 0 });
-      if (chatId && data?.piiParameters) {
-        setPiiParametersByChatId((prev) => ({
-          ...prev,
-          [chatId]: {
-            ...(prev[chatId] || {}),
-            ...data.piiParameters,
-          },
-        }));
-      }
-      return data as ChatPayload;
-    } catch (err: any) {
+        const url = buildTeeEnclaveUrl('/chat');
+        if (!url) {
+          throw new Error('TEE enclave URL not configured');
+        }
+
+        const resolvedWalletAddress = walletAddress?.trim();
+        if (!resolvedWalletAddress) {
+          throw new Error('Wallet address not available');
+        }
+        if (!signMessage) {
+          throw new Error('Wallet signature not available');
+        }
+
+        const authMessage = buildAuthMessage('chat_read');
+        const signature = await signMessage(authMessage);
+
+        const urlWithParams = new URL(url);
+        urlWithParams.searchParams.set('userId', uid);
+        urlWithParams.searchParams.set('chatId', chatId);
+        urlWithParams.searchParams.set('walletAddress', resolvedWalletAddress);
+        urlWithParams.searchParams.set('message', authMessage);
+        urlWithParams.searchParams.set('signature', signature);
+
+        console.log('💬 [CHAT HISTORY] Fetching individual chat');
+        console.log('💬 [CHAT HISTORY] Chat ID:', chatId);
+        console.log('💬 [CHAT HISTORY] User ID (hashed):', uid);
+        console.log('💬 [CHAT HISTORY] Request URL:', urlWithParams.toString());
+        void diagLog('chat.fetch_chat.start', { chatId, hasUserId: Boolean(uid) });
+
+        const res = await fetch(urlWithParams.toString(), {
+          method: 'GET',
+          headers: { 'Content-Type': 'application/json' },
+        });
+
+        const responseText = await res.text();
+        void diagLog('chat.fetch_chat.response', {
+          chatId,
+          status: res.status,
+          ok: res.ok,
+          bytes: responseText.length,
+        });
+
+        if (!res.ok) {
+          const transient = res.status === 429 || res.status >= 500;
+          console.error('❌ [CHAT HISTORY] Server returned error:', {
+            status: res.status,
+            textPreview: responseText.substring(0, 200),
+          });
+          if (transient) {
+            throw new Error(`Retryable chat fetch error (${res.status})`);
+          }
+          throw new Error(`Failed to load chat (${res.status})`);
+        }
+
+        let data: any;
+        try {
+          data = JSON.parse(responseText);
+        } catch {
+          throw new Error('Chat response was not valid JSON');
+        }
+        console.log(
+          '✅ [CHAT HISTORY] Successfully loaded chat with',
+          data.messages?.length || 0,
+          'messages'
+        );
+        void diagLog('chat.fetch_chat.parsed', { chatId, messageCount: data.messages?.length || 0 });
+        if (chatId && data?.piiParameters) {
+          setPiiParametersByChatId((prev) => ({
+            ...prev,
+            [chatId]: {
+              ...(prev[chatId] || {}),
+              ...data.piiParameters,
+            },
+          }));
+        }
+        return data as ChatPayload;
+      } catch (err: any) {
       console.error('❌ [CHAT HISTORY] Error fetching chat:', err);
       void diagLog('chat.fetch_chat.error', { chatId, errorMessage: err?.message, errorName: err?.name });
       setError(err.message || 'Failed to load chat');
       return null;
-    }
-  }, []);
+      }
+    },
+    [signMessage, walletAddress]
+  );
 
   const refreshHistory = useCallback(async () => {
     if (userId) {

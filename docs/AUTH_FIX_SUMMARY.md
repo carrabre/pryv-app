@@ -15,7 +15,12 @@ const url = buildTeeEnclaveUrl(`/user?userId=${userHash}`);
 
 **After (✅ CORRECT):**
 ```typescript
-const url = buildTeeEnclaveUrl(`/user?userHash=${userHash}`);
+const url = buildTeeEnclaveUrl(
+  `/user?userHash=${userHash}` +
+    `&walletAddress=${walletAddress}` +
+    `&message=${encodeURIComponent(authMessage)}` +
+    `&signature=${signature}`
+);
 ```
 
 ## Complete API Endpoint Parameter Reference
@@ -25,11 +30,11 @@ Based on the backend API, here are the correct parameter names for each endpoint
 | Endpoint | Method | Parameter Name | Expected Value |
 |----------|--------|----------------|----------------|
 | `/user-hash` | GET | `walletAddress`, `message`, `signature` | Wallet address, signed message, signature |
-| `/user` | GET | **`userHash`** | 64-char hex hash |
-| `/chat-history` | GET | `userId` | 64-char hex hash |
-| `/chat` | GET | `userId`, `chatId` | User hash + chat ID |
-| `/subscription-status` | GET | `userId` | 64-char hex hash |
-| `/prompt` | POST | Body: `userId` | User hash in request body |
+| `/user` | GET | `userHash`, `walletAddress`, `message`, `signature` | User hash + signed auth message |
+| `/chat-history` | GET | `userId`, `walletAddress`, `message`, `signature` | User hash + signed auth message |
+| `/chat` | GET | `userId`, `chatId`, `walletAddress`, `message`, `signature` | User hash + chat ID + signed auth message |
+| `/subscription-status` | GET | `userId`, `walletAddress`, `message`, `signature` | User hash + signed auth message |
+| `/prompt` | POST | Body: `walletAddress`, `authMessage`, `signature`, `userId` | Signed auth message + user hash |
 
 **Note:** Even though some endpoints use `userId` as the parameter name, the actual value is still the user hash (64-char hex string).
 
@@ -115,8 +120,8 @@ if (!isValidUserHash(userHash)) {
    - Proper streaming implementation
 
 3. **Chat History Hook** (`hooks/useChatHistory.ts`)
-   - Correctly uses `userId` parameter
-   - Both `/chat-history` and `/chat` endpoints correct
+   - Uses `userId` plus signed auth message
+   - Both `/chat-history` and `/chat` endpoints include wallet auth
 
 4. **Subscription Hook** (`hooks/useSubscription.ts`)
    - Correctly uses `userId` parameter
