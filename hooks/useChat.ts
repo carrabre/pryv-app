@@ -7,7 +7,7 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { Platform } from 'react-native';
 import { streamNdjson } from '@/utils/ndjson';
 import { diagLog } from '@/utils/diagnostics';
-import { buildTeeEnclaveUrl, MAX_VISION_IMAGES } from '@/constants/api';
+import { buildTeeEnclaveUrl, MAX_VIDEO_FILES, MAX_VISION_IMAGES } from '@/constants/api';
 import { buildApiHeaders, buildAuthMessage, generateId, generateUuid } from '@/utils/api';
 import type { ModelId } from '@/constants/models';
 import {
@@ -300,22 +300,6 @@ export function useChat({
         throw new Error('Cannot send prompt: userId not ready');
       }
 
-      const sanitizedPiiSettings: PiiSettings = piiSettings
-        ? {
-            skipAll: piiSettings.skipAll,
-            entities: [...piiSettings.entities],
-            requireApproval: !!piiSettings.requireApproval,
-          }
-        : {
-            skipAll: DEFAULT_PII_SETTINGS.skipAll,
-            entities: [...DEFAULT_PII_SETTINGS.entities],
-            requireApproval: DEFAULT_PII_SETTINGS.requireApproval,
-          };
-      const piiEntities = sanitizedPiiSettings.skipAll
-        ? undefined
-        : sanitizedPiiSettings.entities;
-      const skipPiiRedaction = sanitizedPiiSettings.skipAll ? true : undefined;
-
       const trimmedPrompt = prompt.trim();
       const hasAttachments = attachments.length > 0;
       const requestPrompt =
@@ -328,9 +312,34 @@ export function useChat({
         attachments: attachments.length > 0 ? attachments : undefined,
       };
 
+      const sanitizedPiiSettings: PiiSettings = piiSettings
+        ? {
+            skipAll: piiSettings.skipAll,
+            entities: [...piiSettings.entities],
+            requireApproval: !!piiSettings.requireApproval,
+          }
+        : {
+            skipAll: DEFAULT_PII_SETTINGS.skipAll,
+            entities: [...DEFAULT_PII_SETTINGS.entities],
+            requireApproval: DEFAULT_PII_SETTINGS.requireApproval,
+          };
+
       const hasImages = attachments.some((a) => a.type === 'image');
       const hasPdfs = attachments.some((a) => a.type === 'pdf');
       const hasVideos = attachments.some((a) => a.type === 'video');
+
+      if (hasVideos) {
+        if (!sanitizedPiiSettings.skipAll || sanitizedPiiSettings.requireApproval) {
+          console.log('🛡️ [CHAT] Forcing PII redaction OFF for video upload');
+        }
+        sanitizedPiiSettings.skipAll = true;
+        sanitizedPiiSettings.requireApproval = false;
+      }
+
+      const piiEntities = sanitizedPiiSettings.skipAll
+        ? undefined
+        : sanitizedPiiSettings.entities;
+      const skipPiiRedaction = sanitizedPiiSettings.skipAll ? true : undefined;
       let effectiveModelId = modelId;
 
       if (hasImages && !isVisionModel(effectiveModelId)) {
@@ -763,8 +772,10 @@ export function useChat({
         }
 
         const videoAttachments = userMessage.attachments?.filter((a) => a.type === 'video') || [];
-        if (videoAttachments.length > 1) {
-          console.warn('⚠️ [CHAT] Multiple video attachments detected; only the first will be sent.');
+        if (videoAttachments.length > MAX_VIDEO_FILES) {
+          console.warn(
+            `⚠️ [CHAT] Too many video attachments (${videoAttachments.length}); only the first ${MAX_VIDEO_FILES} will be sent.`
+          );
         }
 
         const { message, modelId, userId: _payloadUserId, chatId: _payloadChatId, ...restPayload } =

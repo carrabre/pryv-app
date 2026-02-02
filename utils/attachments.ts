@@ -13,6 +13,7 @@ import {
   MAX_VISION_IMAGES,
   MAX_VIDEO_BYTES,
   MAX_VIDEO_MB,
+  MAX_VIDEO_FILES,
 } from '@/constants/api';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
@@ -507,6 +508,7 @@ export async function pickFiles(): Promise<PickResult> {
     const attachments: Attachment[] = [];
     const warnings: string[] = [];
     let oversizedVideoCount = 0;
+    let videoCount = 0;
 
     for (const asset of result.assets) {
       if (!asset.uri) continue;
@@ -522,6 +524,10 @@ export async function pickFiles(): Promise<PickResult> {
       if (!isImage && !isPdf && !isVideo) continue;
 
       if (isVideo) {
+        if (videoCount >= MAX_VIDEO_FILES) {
+          warnings.push(`Only ${MAX_VIDEO_FILES} video attachment is allowed; skipped "${fileName}".`);
+          continue;
+        }
         const size = await resolveFileSize(asset.uri, (asset as any).size ?? (asset as any).fileSize);
         if (typeof size === 'number' && size > MAX_VIDEO_BYTES) {
           oversizedVideoCount += 1;
@@ -529,6 +535,7 @@ export async function pickFiles(): Promise<PickResult> {
           continue;
         }
 
+        videoCount += 1;
         attachments.push({
           name: fileName,
           type: 'video',

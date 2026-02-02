@@ -403,6 +403,14 @@ export default function ChatScreen() {
     }
 
     const submittedChatId = chatId;
+    const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
+    const effectivePiiSettings = hasVideoAttachments
+      ? {
+          ...piiSettings,
+          skipAll: true,
+          requireApproval: false,
+        }
+      : piiSettings;
     const wasEditingMessageId = editingMessageId;
     const prompt = input;
     const optimisticTitle = buildChatTitle(prompt);
@@ -432,6 +440,9 @@ export default function ChatScreen() {
       webSearch,
       userHash: userHash,
     });
+    if (hasVideoAttachments && (!piiSettings.skipAll || piiSettings.requireApproval)) {
+      console.log('🛡️ [CHAT SCREEN] PII redaction disabled for video upload');
+    }
     // setPromptStatus({
     //   type: 'info',
     //   message: piiSettings.requireApproval
@@ -462,7 +473,7 @@ export default function ChatScreen() {
       });
     }
 
-    if (piiSettings.requireApproval) {
+    if (effectivePiiSettings.requireApproval) {
       const requestId = generateUuid();
       setApproveRequestId(requestId);
       setApproveOpen(true);
@@ -476,10 +487,10 @@ export default function ChatScreen() {
           modelId: selectedModel,
           attachments,
           webSearch,
-          piiSettings,
+          piiSettings: effectivePiiSettings,
         });
 
-        const skipAll = piiSettings.skipAll;
+        const skipAll = effectivePiiSettings.skipAll;
         const redactText = !skipAll;
         const redactImage = !skipAll;
         const redactPdf = !skipAll;
@@ -497,7 +508,7 @@ export default function ChatScreen() {
           ...(promptPayload as PromptRequestBase),
           noPiiRedaction: skipAll || !redactText,
           skipPiiRedaction,
-          piiEntities: skipAll ? undefined : piiSettings.entities,
+          piiEntities: skipAll ? undefined : effectivePiiSettings.entities,
           piiConfig: {
             preview: {
               includeRedactedMedia: true,
@@ -537,7 +548,7 @@ export default function ChatScreen() {
         modelId: selectedModel,
         attachments,
         webSearch,
-        piiSettings,
+        piiSettings: effectivePiiSettings,
       });
       const requestId = generateUuid();
       void diagLog('chat.submit', {
