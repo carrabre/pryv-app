@@ -45,7 +45,7 @@ import type { PiiSettings } from '@/constants/pii';
 import type { Attachment } from '@/utils/attachments';
 import { getAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import { hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
-import { generateUuid, ChatSDKError } from '@/utils/api';
+import { buildAuthMessage, generateUuid, ChatSDKError } from '@/utils/api';
 import { piiPreview, piiApprove } from '@/lib/pii/client';
 import type { PromptRequest, PromptRequestBase, PiiPreviewResponse } from '@/lib/pii/types';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
@@ -94,6 +94,22 @@ export default function ChatScreen() {
   const [isApproving, setIsApproving] = useState(false);
   const [isSendingApproved, setIsSendingApproved] = useState(false);
   const [asyncPending, setAsyncPending] = useState(false);
+
+  const buildPiiAuthPayload = useCallback(
+    async (action: 'pii_preview' | 'pii_approve') => {
+      const walletAddress = account?.address?.trim();
+      if (!walletAddress) {
+        throw new Error('Wallet address not available');
+      }
+      if (!account?.signMessage) {
+        throw new Error('Wallet signing not available');
+      }
+      const authMessage = buildAuthMessage(action);
+      const signature = await account.signMessage({ message: authMessage });
+      return { walletAddress, authMessage, signature };
+    },
+    [account]
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -504,7 +520,8 @@ export default function ChatScreen() {
 
         setApproveDraftReq(draftReq);
 
-        const preview = await piiPreview(draftReq, { requestId });
+        const authPayload = await buildPiiAuthPayload('pii_preview');
+        const preview = await piiPreview({ ...draftReq, ...authPayload }, { requestId });
         setApprovePreview(preview);
       } catch (error) {
         setApproveError(formatPiiError(error));
@@ -630,7 +647,8 @@ export default function ChatScreen() {
       setApproveDraftReq(nextReq);
 
       try {
-        const preview = await piiPreview(nextReq, { requestId });
+        const authPayload = await buildPiiAuthPayload('pii_preview');
+        const preview = await piiPreview({ ...nextReq, ...authPayload }, { requestId });
         setApprovePreview(preview);
         setPiiSettings(nextSettings);
       } catch (error) {
@@ -666,8 +684,9 @@ export default function ChatScreen() {
       setApproveError(null);
 
       try {
+        const authPayload = await buildPiiAuthPayload('pii_approve');
         const approval = await piiApprove(
-          { draftId: approvePreview.draftId, clientDigest: approvePreview.draftDigest },
+          { draftId: approvePreview.draftId, clientDigest: approvePreview.draftDigest, ...authPayload },
           { requestId }
         );
 
