@@ -60,12 +60,20 @@ export interface PromptRequestBase {
   urls?: string[];
 }
 
+export interface WalletAuthFields {
+  walletAddress: string;
+  authMessage: string;
+  signature: string;
+}
+
+export type PiiPreviewRequest = PromptRequestBase & WalletAuthFields;
+
 export interface PromptRequest extends PromptRequestBase {
   piiDraftId?: string;
   piiApprovalToken?: string;
 }
 
-export interface PiiApproveRequest {
+export interface PiiApproveRequest extends WalletAuthFields {
   draftId: string;
   clientDigest: string;
 }

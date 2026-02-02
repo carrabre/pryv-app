@@ -1,6 +1,6 @@
 import { buildTeeEnclaveUrl } from '@/constants/api';
 import { buildApiHeaders, ChatSDKError } from '@/utils/api';
-import type { PiiApproveRequest, PiiApproveResponse, PiiPreviewResponse, PromptRequestBase } from '@/lib/pii/types';
+import type { PiiApproveRequest, PiiApproveResponse, PiiPreviewRequest, PiiPreviewResponse } from '@/lib/pii/types';
 
 interface PiiRequestOptions {
   requestId?: string;
@@ -26,7 +26,7 @@ const handleErrorResponse = async (res: Response) => {
 };
 
 export async function piiPreview(
-  payload: PromptRequestBase,
+  payload: PiiPreviewRequest,
   options: PiiRequestOptions = {}
 ): Promise<PiiPreviewResponse> {
   const url = buildTeeEnclaveUrl('/pii/preview');
@@ -49,7 +49,7 @@ export async function piiPreview(
 
   const res = await fetch(url, {
     method: 'POST',
-    headers: buildApiHeaders(undefined, options.requestId),
+    headers: buildApiHeaders(payload.walletAddress, options.requestId),
     body,
   });
 
@@ -72,7 +72,7 @@ export async function piiApprove(
 
   const res = await fetch(url, {
     method: 'POST',
-    headers: buildApiHeaders(undefined, options.requestId),
+    headers: buildApiHeaders(payload.walletAddress, options.requestId),
     body: JSON.stringify(payload),
   });
 
