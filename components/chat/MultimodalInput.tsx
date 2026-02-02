@@ -72,6 +72,7 @@ export function MultimodalInput({
   const mutedForeground = useThemeColor({}, 'mutedForeground');
 
   const isStreaming = status === 'streaming' || status === 'submitted';
+  const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
   const canSend = (value.trim().length > 0 || attachments.length > 0) && !disabled;
 
   const handlePickAttachments = async () => {
@@ -297,7 +298,7 @@ export function MultimodalInput({
             onPress={onPressPiiSettings}
             isEnabled={piiEnabled}
             enabledCount={piiCount}
-            disabled={disabled || isStreaming || piiDisabled}
+            disabled={disabled || isStreaming || piiDisabled || hasVideoAttachments}
             isLoading={piiLoading}
           />
 
