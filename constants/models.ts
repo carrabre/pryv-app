@@ -9,6 +9,7 @@ export type ModelId =
   | 'gemini-3-pro-preview'
   | 'claude-sonnet-4-5'
   | 'claude-opus-4-5'
+  | 'claude-opus-4-6'
   | 'grok-4-1-fast-reasoning';
 
 export interface Model {
@@ -67,6 +68,15 @@ export const Models: Record<ModelId, Model> = {
     supportsPdf: true,
     supportsWebSearch: false,
     description: 'Anthropic\'s frontier model',
+  },
+  'claude-opus-4-6': {
+    id: 'claude-opus-4-6',
+    name: 'Claude Opus 4.6',
+    provider: 'anthropic',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: false,
+    description: 'Anthropic\'s newest frontier model',
   },
   'grok-4-1-fast-reasoning': {
     id: 'grok-4-1-fast-reasoning',
