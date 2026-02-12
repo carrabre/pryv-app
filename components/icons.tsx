@@ -88,6 +88,19 @@ export const GlobeIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   </Svg>
 );
 
+export const MicIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
+  <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
+    <Rect x="5.5" y="2" width="5" height="8" rx="2.5" stroke={color} strokeWidth="1.5" />
+    <Path
+      d="M3.5 7.5C3.5 10 5.3 11.75 8 11.75C10.7 11.75 12.5 10 12.5 7.5M8 11.75V14M5.5 14H10.5"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
 export const ShieldIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
     <Path

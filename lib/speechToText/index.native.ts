@@ -1,5 +1,4 @@
 import * as FileSystem from 'expo-file-system';
-import { initWhisper } from 'whisper.rn';
 import type { SpeechToTextEngine, SpeechToTextInitOptions, SpeechToTextTranscribeOptions } from './types';
 
 type WhisperContext = {
@@ -11,30 +10,64 @@ type WhisperContext = {
 };
 
 const DEFAULT_MODEL_FILE = 'ggml-base.bin';
+const DEFAULT_MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main';
+
+type WhisperModule = {
+  initWhisper: (options: { filePath: string }) => Promise<WhisperContext>;
+};
+
+const modelDownloadPromises = new Map<string, Promise<string>>();
 
 export const createSpeechToTextEngine = (): SpeechToTextEngine => {
   let whisperContext: WhisperContext | null = null;
   let activeModelPath: string | null = null;
+  let whisperModule: WhisperModule | null = null;
+
+  const loadWhisperModule = async (): Promise<WhisperModule> => {
+    if (whisperModule) {
+      return whisperModule;
+    }
+    try {
+      whisperModule = (await import('whisper.rn')) as WhisperModule;
+      return whisperModule;
+    } catch {
+      throw new Error('Speech transcription dependency missing. Install `whisper.rn` and rebuild the app.');
+    }
+  };
+
+  const resolveModelUrl = (baseUrl: string, modelFileName: string): string => {
+    if (/\.bin([?#].*)?$/i.test(baseUrl)) {
+      return baseUrl;
+    }
+    const normalizedBase = baseUrl.replace(/\/$/, '');
+    return `${normalizedBase}/${modelFileName}`;
+  };
 
   const ensureModelFile = async (options: SpeechToTextInitOptions): Promise<string> => {
-    const baseUrl = options.baseUrl;
-    if (!baseUrl) {
-      throw new Error('Missing model base URL. Set EXPO_PUBLIC_ASR_MODEL_BASE_URL.');
-    }
-
+    const baseUrl = (options.baseUrl || DEFAULT_MODEL_BASE_URL).trim();
     const modelFileName = options.modelFileName || DEFAULT_MODEL_FILE;
     const modelsDir = `${FileSystem.documentDirectory}whisper/`;
     await FileSystem.makeDirectoryAsync(modelsDir, { intermediates: true });
 
     const modelPath = `${modelsDir}${modelFileName}`;
-    const modelInfo = await FileSystem.getInfoAsync(modelPath);
-    if (!modelInfo.exists) {
-      const normalizedBase = baseUrl.replace(/\/$/, '');
-      const modelUrl = `${normalizedBase}/${modelFileName}`;
-      await FileSystem.downloadAsync(modelUrl, modelPath);
+    const existing = modelDownloadPromises.get(modelPath);
+    if (existing) {
+      return existing;
     }
-
-    return modelPath;
+    const downloadPromise = (async () => {
+      const modelInfo = await FileSystem.getInfoAsync(modelPath);
+      if (!modelInfo.exists) {
+        const modelUrl = resolveModelUrl(baseUrl, modelFileName);
+        await FileSystem.downloadAsync(modelUrl, modelPath);
+      }
+      return modelPath;
+    })();
+    modelDownloadPromises.set(modelPath, downloadPromise);
+    try {
+      return await downloadPromise;
+    } finally {
+      modelDownloadPromises.delete(modelPath);
+    }
   };
 
   const init = async (options: SpeechToTextInitOptions) => {
@@ -44,7 +77,12 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
 
     const modelPath = await ensureModelFile(options);
     activeModelPath = modelPath;
+    const { initWhisper } = await loadWhisperModule();
     whisperContext = (await initWhisper({ filePath: modelPath })) as WhisperContext;
+  };
+
+  const prefetchModel = async (options: SpeechToTextInitOptions) => {
+    await ensureModelFile(options);
   };
 
   const transcribe = async (input: { uri?: string }, options: SpeechToTextTranscribeOptions) => {
@@ -81,6 +119,7 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
 
   return {
     init,
+    prefetchModel,
     transcribe,
     deleteModelData,
     release,

@@ -22,6 +22,7 @@ import { SubscriptionProvider } from "@/providers/SubscriptionProvider";
 import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { NotificationsProvider } from "@/providers/NotificationsProvider";
+import { useSpeechToTextPreload } from "@/hooks/useSpeechToTextPreload";
 import { LoadingScreen } from "@/components/LoadingScreen";
 
 import { ErrorScreen } from "@/components/ErrorScreen";
@@ -205,6 +206,8 @@ function RootLayoutNav() {
 	const segments = useSegments();
 	const { isAuthenticated, error, refreshUser } = useAccount();
 	const { colorScheme } = useTheme();
+
+	useSpeechToTextPreload(isAuthenticated);
 
 	useEffect(() => {
 		installDiagnosticsConsoleCapture();

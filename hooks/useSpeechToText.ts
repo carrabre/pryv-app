@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import { Audio } from 'expo-av';
 import { createSpeechToTextEngine } from '@/lib/speechToText';
 import type { SpeechToTextEngine } from '@/lib/speechToText/types';
 import { DEFAULT_WHISPER_LANGUAGE } from '@/constants/whisperLanguages';
@@ -11,18 +10,47 @@ type UseSpeechToTextOptions = {
   onTranscription: (text: string) => void;
 };
 
-const recordingOptions: Audio.RecordingOptions = {
+type NativeRecording = {
+  prepareToRecordAsync: (options: any) => Promise<void>;
+  startAsync: () => Promise<void>;
+  stopAndUnloadAsync: () => Promise<void>;
+  getURI: () => string | null;
+};
+
+type ExpoAudioModule = {
+  requestPermissionsAsync: () => Promise<{ granted: boolean }>;
+  setAudioModeAsync: (options: { allowsRecordingIOS: boolean; playsInSilentModeIOS: boolean }) => Promise<void>;
+  Recording: new () => NativeRecording;
+  AndroidOutputFormat: { DEFAULT: unknown };
+  AndroidAudioEncoder: { DEFAULT: unknown };
+  IOSAudioQuality: { HIGH: unknown };
+};
+
+const DEFAULT_WEB_MODEL_ID = 'Xenova/whisper-base';
+const DEFAULT_NATIVE_MODEL_ID = 'ggml-base';
+const DEFAULT_NATIVE_MODEL_FILE = 'ggml-base.bin';
+const DEFAULT_NATIVE_MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main';
+
+const normalizeUrl = (value?: string): string | undefined => {
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  return trimmed.replace(/\/$/, '');
+};
+
+const buildRecordingOptions = (audioModule: ExpoAudioModule) => ({
   android: {
     extension: '.wav',
-    outputFormat: Audio.AndroidOutputFormat.DEFAULT,
-    audioEncoder: Audio.AndroidAudioEncoder.DEFAULT,
+    outputFormat: audioModule.AndroidOutputFormat.DEFAULT,
+    audioEncoder: audioModule.AndroidAudioEncoder.DEFAULT,
     sampleRate: 16000,
     numberOfChannels: 1,
     bitRate: 128000,
   },
   ios: {
     extension: '.wav',
-    audioQuality: Audio.IOSAudioQuality.HIGH,
+    audioQuality: audioModule.IOSAudioQuality.HIGH,
     sampleRate: 16000,
     numberOfChannels: 1,
     bitRate: 128000,
@@ -34,11 +62,12 @@ const recordingOptions: Audio.RecordingOptions = {
     mimeType: 'audio/webm',
     bitsPerSecond: 128000,
   },
-};
+});
 
 export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => {
   const engineRef = useRef<SpeechToTextEngine | null>(null);
-  const recordingRef = useRef<Audio.Recording | null>(null);
+  const audioModuleRef = useRef<ExpoAudioModule | null>(null);
+  const recordingRef = useRef<NativeRecording | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -47,8 +76,34 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
   const [error, setError] = useState<string | null>(null);
   const [language, setLanguage] = useState(DEFAULT_WHISPER_LANGUAGE);
 
-  const modelBaseUrl = useMemo(() => {
-    return process.env.EXPO_PUBLIC_ASR_MODEL_BASE_URL || (Platform.OS === 'web' ? '/models' : undefined);
+  const webModelId = useMemo(() => {
+    return process.env.EXPO_PUBLIC_ASR_WEB_MODEL_ID?.trim() || DEFAULT_WEB_MODEL_ID;
+  }, []);
+  const webModelBaseUrl = useMemo(() => normalizeUrl(process.env.EXPO_PUBLIC_ASR_WEB_MODEL_BASE_URL), []);
+  const nativeModelBaseUrl = useMemo(
+    () => normalizeUrl(process.env.EXPO_PUBLIC_ASR_MODEL_BASE_URL) || DEFAULT_NATIVE_MODEL_BASE_URL,
+    []
+  );
+  const modelBaseUrl = Platform.OS === 'web' ? webModelBaseUrl : nativeModelBaseUrl;
+
+  const ensureAudioModule = useCallback(async (): Promise<ExpoAudioModule> => {
+    if (audioModuleRef.current) {
+      return audioModuleRef.current;
+    }
+
+    try {
+      // eslint-disable-next-line import/no-unresolved
+      const mod = await import('expo-av');
+      if (!mod?.Audio) {
+        throw new Error('expo-av Audio module is unavailable.');
+      }
+      audioModuleRef.current = mod.Audio as ExpoAudioModule;
+      return audioModuleRef.current;
+    } catch {
+      throw new Error(
+        'Audio recording dependency missing. Install `expo-av` (`npx expo install expo-av`) and rebuild.'
+      );
+    }
   }, []);
 
   const ensureEngineReady = useCallback(async () => {
@@ -59,18 +114,15 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       return;
     }
 
-    const baseUrl = modelBaseUrl;
-    if (!baseUrl) {
-      throw new Error('Speech model base URL is not configured.');
-    }
-    const normalizedBase = baseUrl.replace(/\/$/, '');
+    const isWeb = Platform.OS === 'web';
     await engineRef.current.init({
-      modelId: Platform.OS === 'web' ? 'Xenova/whisper-base' : 'ggml-base',
-      baseUrl: normalizedBase,
-      wasmPath: Platform.OS === 'web' ? `${normalizedBase}/wasm/` : undefined,
-      modelFileName: Platform.OS === 'web' ? undefined : 'ggml-base.bin',
+      modelId: isWeb ? webModelId : DEFAULT_NATIVE_MODEL_ID,
+      baseUrl: isWeb ? webModelBaseUrl : nativeModelBaseUrl,
+      wasmPath: isWeb && webModelBaseUrl ? `${webModelBaseUrl}/wasm/` : undefined,
+      modelFileName: isWeb ? undefined : DEFAULT_NATIVE_MODEL_FILE,
+      allowRemoteModels: isWeb ? !webModelBaseUrl : undefined,
     });
-  }, [modelBaseUrl]);
+  }, [nativeModelBaseUrl, webModelBaseUrl, webModelId]);
 
   const startRecording = useCallback(async () => {
     if (status !== 'idle' && status !== 'error') {
@@ -107,30 +159,30 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       return;
     }
 
-    const permission = await Audio.requestPermissionsAsync();
+    const audioModule = await ensureAudioModule();
+    const permission = await audioModule.requestPermissionsAsync();
     if (!permission.granted) {
       setStatus('error');
       setError('Microphone permission denied.');
       return;
     }
 
-    await Audio.setAudioModeAsync({
+    await audioModule.setAudioModeAsync({
       allowsRecordingIOS: true,
       playsInSilentModeIOS: true,
     });
 
-    const recording = new Audio.Recording();
-    await recording.prepareToRecordAsync(recordingOptions);
+    const recording = new audioModule.Recording();
+    await recording.prepareToRecordAsync(buildRecordingOptions(audioModule));
     await recording.startAsync();
     recordingRef.current = recording;
     setStatus('recording');
-  }, [status]);
+  }, [ensureAudioModule, status]);
 
   const stopRecording = useCallback(async () => {
     if (status !== 'recording') {
       return;
     }
-    setStatus('transcribing');
 
     try {
       if (Platform.OS === 'web') {
@@ -150,7 +202,9 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
         mediaStreamRef.current = null;
         mediaRecorderRef.current = null;
 
+        setStatus('loading');
         await ensureEngineReady();
+        setStatus('transcribing');
         const result = await engineRef.current!.transcribe(
           { blob },
           { language, task: 'transcribe' }
@@ -170,7 +224,9 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       const uri = recording.getURI();
       recordingRef.current = null;
 
+      setStatus('loading');
       await ensureEngineReady();
+      setStatus('transcribing');
       const result = await engineRef.current!.transcribe(
         { uri: uri || undefined },
         { language, task: 'transcribe' }

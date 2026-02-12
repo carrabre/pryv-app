@@ -5,6 +5,7 @@ export type SpeechToTextInitOptions = {
   baseUrl?: string;
   wasmPath?: string;
   modelFileName?: string;
+  allowRemoteModels?: boolean;
 };
 
 export type SpeechToTextTranscribeOptions = {
@@ -24,6 +25,7 @@ export type SpeechToTextInput = {
 
 export type SpeechToTextEngine = {
   init: (options: SpeechToTextInitOptions) => Promise<void>;
+  prefetchModel?: (options: SpeechToTextInitOptions) => Promise<void>;
   transcribe: (input: SpeechToTextInput, options: SpeechToTextTranscribeOptions) => Promise<SpeechToTextResult>;
   deleteModelData: () => Promise<void>;
   release: () => Promise<void>;

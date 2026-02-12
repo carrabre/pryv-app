@@ -20,7 +20,8 @@
       "buildNumber": "6",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "We use photo access so you can upload images while chatting with Pryv.",
-        "NSCameraUsageDescription": "We use the camera so you can take a photo to upload while chatting with Pryv."
+        "NSCameraUsageDescription": "We use the camera so you can take a photo to upload while chatting with Pryv.",
+        "NSMicrophoneUsageDescription": "We use microphone access so you can transcribe voice input in chat."
       }
     },
     "android": {
@@ -28,6 +29,9 @@
         "foregroundImage": "./assets/images/appLogo.png",
         "backgroundColor": "#ffffff"
       },
+      "permissions": [
+        "RECORD_AUDIO"
+      ],
       "package": "com.pryv.xyz",
       "versionCode": 6
     },
@@ -48,10 +52,10 @@
         {
           "android": {
             "minSdkVersion": 26,
-            "newArchEnabled": true
+            "newArchEnabled": false
           },
           "ios": {
-            "newArchEnabled": true,
+            "newArchEnabled": false,
             "extraPods": [
               {
                 "name": "OpenSSL-Universal",
