@@ -32,6 +32,36 @@ This document lists all environment variables required to run the PryvChat mobil
 - **Example:** `EXPO_PUBLIC_APP_SCHEME=pryvapp`
 - **Note:** This should match the `scheme` value in `app.json`. Used for constructing deep links like `pryvapp://payment/success`
 
+### Speech-to-Text (Optional)
+
+#### `EXPO_PUBLIC_ASR_MODEL_BASE_URL`
+- **Required:** No
+- **Type:** String (URL)
+- **Default:** `https://huggingface.co/ggerganov/whisper.cpp/resolve/main`
+- **Description:** Base URL for native Whisper model download (`ggml-base.bin`)
+- **Example:** `EXPO_PUBLIC_ASR_MODEL_BASE_URL=https://cdn.example.com/whisper`
+
+#### `EXPO_PUBLIC_ASR_WEB_MODEL_BASE_URL`
+- **Required:** No
+- **Type:** String (URL)
+- **Default:** unset (web uses remote `Xenova/whisper-base`)
+- **Description:** Optional local/self-hosted web ASR model path. If set, app expects Transformers.js assets under this base path.
+- **Example:** `EXPO_PUBLIC_ASR_WEB_MODEL_BASE_URL=https://cdn.example.com/models`
+
+#### `EXPO_PUBLIC_ASR_WEB_MODEL_ID`
+- **Required:** No
+- **Type:** String
+- **Default:** `Xenova/whisper-base`
+- **Description:** Model ID used by web transcription engine.
+- **Example:** `EXPO_PUBLIC_ASR_WEB_MODEL_ID=Xenova/whisper-base`
+
+#### `EXPO_PUBLIC_ASR_PRELOAD_ON_START`
+- **Required:** No
+- **Type:** Boolean string (`true`/`false`)
+- **Default:** `true`
+- **Description:** Enables automatic ASR model pre-download while app is open (with best-effort retry on foreground/background transitions).
+- **Example:** `EXPO_PUBLIC_ASR_PRELOAD_ON_START=true`
+
 ## Complete .env Template
 
 Create a `.env` file in your project root with the following template:
@@ -53,6 +83,15 @@ EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend-api.com
 # Used for Stripe payment redirects and other navigation
 # Should match the "scheme" value in app.json
 EXPO_PUBLIC_APP_SCHEME=pryvapp
+
+# Optional: Speech-to-text
+# Native model source (ggml-base.bin)
+EXPO_PUBLIC_ASR_MODEL_BASE_URL=
+# Optional web self-hosted model base URL (leave empty to use remote HF models)
+EXPO_PUBLIC_ASR_WEB_MODEL_BASE_URL=
+EXPO_PUBLIC_ASR_WEB_MODEL_ID=Xenova/whisper-base
+# Enable automatic model pre-download on app startup
+EXPO_PUBLIC_ASR_PRELOAD_ON_START=true
 
 ```
 
@@ -203,4 +242,3 @@ If you encounter issues:
 2. Review the [Setup Guide](./SETUP.md)
 3. Verify all environment variables are set correctly
 4. Ensure the backend is running and accessible
-

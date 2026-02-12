@@ -1,7 +1,25 @@
-import { env, pipeline } from '@huggingface/transformers';
 import type { SpeechToTextEngine, SpeechToTextInitOptions, SpeechToTextTranscribeOptions } from './types';
 
 type WhisperPipeline = (audio: { array: Float32Array; sampling_rate: number }, options?: { language?: string }) => Promise<{ text: string }>;
+type TransformersModule = {
+  env: {
+    allowRemoteModels: boolean;
+    localModelPath?: string;
+    useBrowserCache: boolean;
+    backends: {
+      onnx: {
+        wasm: {
+          wasmPaths?: string;
+        };
+      };
+    };
+  };
+  pipeline: (
+    task: 'automatic-speech-recognition',
+    modelId: string,
+    options?: { dtype?: string }
+  ) => Promise<WhisperPipeline>;
+};
 
 const decodeAudioBlob = async (blob: Blob): Promise<{ array: Float32Array; samplingRate: number }> => {
   const arrayBuffer = await blob.arrayBuffer();
@@ -31,14 +49,33 @@ const clearBrowserCaches = async () => {
 
 export const createSpeechToTextEngine = (): SpeechToTextEngine => {
   let transcriber: WhisperPipeline | null = null;
+  let transformers: TransformersModule | null = null;
+
+  const loadTransformers = async (): Promise<TransformersModule> => {
+    if (transformers) {
+      return transformers;
+    }
+    try {
+      transformers = (await import('@huggingface/transformers')) as TransformersModule;
+      return transformers;
+    } catch {
+      throw new Error(
+        'Speech transcription dependency missing. Install `@huggingface/transformers` and restart.'
+      );
+    }
+  };
 
   const init = async (options: SpeechToTextInitOptions) => {
     if (transcriber) {
       return;
     }
+    const { env, pipeline } = await loadTransformers();
 
-    env.allowRemoteModels = false;
-    env.localModelPath = options.baseUrl || '/models';
+    const hasLocalModelPath = Boolean(options.baseUrl);
+    env.allowRemoteModels = options.allowRemoteModels ?? !hasLocalModelPath;
+    if (hasLocalModelPath) {
+      env.localModelPath = options.baseUrl || '/models';
+    }
     env.useBrowserCache = true;
     if (options.wasmPath) {
       env.backends.onnx.wasm.wasmPaths = options.wasmPath;
@@ -48,6 +85,10 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
       dtype: 'q8',
     })) as WhisperPipeline;
     transcriber = pipe;
+  };
+
+  const prefetchModel = async (options: SpeechToTextInitOptions) => {
+    await init(options);
   };
 
   const transcribe = async (input: { blob?: Blob }, options: SpeechToTextTranscribeOptions) => {
@@ -78,6 +119,7 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
 
   return {
     init,
+    prefetchModel,
     transcribe,
     deleteModelData,
     release,

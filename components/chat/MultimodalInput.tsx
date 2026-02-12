@@ -3,7 +3,7 @@
  * Chat input with file attachments, web search, and model selection
  */
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   StyleSheet,
@@ -13,6 +13,7 @@ import {
   ScrollView,
   Platform,
   ActionSheetIOS,
+  ActivityIndicator,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { useThemeColor } from '@/hooks/useThemeColor';
@@ -21,6 +22,7 @@ import { Button } from '@/components/ui/Button';
 import {
   ArrowUpIcon,
   StopIcon,
+  MicIcon,
   PaperclipIcon,
   XCircleIcon,
   GlobeIcon,
@@ -29,6 +31,7 @@ import { PiiToggleButton } from '@/components/chat/PiiToggleButton';
 import { pickFiles, pickImages, pickVideos, takePhoto, type Attachment, type PickResult } from '@/utils/attachments';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import type { ChatStatus } from '@/hooks/useChat';
+import { useSpeechToText } from '@/hooks/useSpeechToText';
 
 export interface MultimodalInputProps {
   value: string;
@@ -74,6 +77,67 @@ export function MultimodalInput({
   const isStreaming = status === 'streaming' || status === 'submitted';
   const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
   const canSend = (value.trim().length > 0 || attachments.length > 0) && !disabled;
+  const handleTranscription = useCallback(
+    (transcribedText: string) => {
+      const trimmed = transcribedText.trim();
+      if (!trimmed) {
+        Toast.show({
+          type: 'info',
+          text1: 'No speech detected',
+        });
+        return;
+      }
+
+      const nextValue = value.trim().length > 0 ? `${value.trimEnd()} ${trimmed}` : trimmed;
+      onChangeText(nextValue);
+      Toast.show({
+        type: 'success',
+        text1: 'Transcription added',
+      });
+    },
+    [onChangeText, value]
+  );
+  const {
+    status: speechStatus,
+    error: speechError,
+    startRecording,
+    stopRecording,
+  } = useSpeechToText({ onTranscription: handleTranscription });
+  const isRecordingAudio = speechStatus === 'recording';
+  const isLoadingModel = speechStatus === 'loading';
+  const isTranscribingAudio = speechStatus === 'transcribing';
+  const voiceButtonDisabled = disabled || isStreaming || isLoadingModel || isTranscribingAudio;
+
+  useEffect(() => {
+    if (!speechError) {
+      return;
+    }
+    Toast.show({
+      type: 'error',
+      text1: 'Transcription failed',
+      text2: speechError,
+    });
+  }, [speechError]);
+
+  const handleVoiceInput = useCallback(async () => {
+    if (voiceButtonDisabled && !isRecordingAudio) {
+      return;
+    }
+    try {
+      hapticLight();
+      if (isRecordingAudio) {
+        await stopRecording();
+        return;
+      }
+      await startRecording();
+    } catch (error) {
+      Toast.show({
+        type: 'error',
+        text1: 'Unable to access microphone',
+        text2: String(error),
+      });
+    }
+  }, [isRecordingAudio, startRecording, stopRecording, voiceButtonDisabled]);
 
   const handlePickAttachments = async () => {
     try {
@@ -293,6 +357,28 @@ export function MultimodalInput({
             )}
           </TouchableOpacity>
 
+          {/* Voice input */}
+          <TouchableOpacity
+            onPress={handleVoiceInput}
+            disabled={voiceButtonDisabled}
+            style={[
+              styles.actionButton,
+              {
+                backgroundColor: isRecordingAudio ? brandBlue : background,
+                borderColor: border,
+                opacity: voiceButtonDisabled ? 0.5 : 1,
+              },
+            ]}
+          >
+            {isRecordingAudio ? (
+              <StopIcon size={14} color="#FFFFFF" />
+            ) : isLoadingModel ? (
+              <ActivityIndicator size="small" color={mutedForeground} />
+            ) : (
+              <MicIcon size={16} color={mutedForeground} />
+            )}
+          </TouchableOpacity>
+
           {/* PII settings */}
           <PiiToggleButton
             onPress={onPressPiiSettings}
@@ -354,6 +440,16 @@ export function MultimodalInput({
           )}
         </View>
       </View>
+
+      {(isRecordingAudio || isLoadingModel || isTranscribingAudio) && (
+        <Text style={[styles.speechStatus, { color: mutedForeground }]}>
+          {isRecordingAudio
+            ? 'Recording... tap again to transcribe'
+            : isLoadingModel
+              ? 'Preparing speech model...'
+              : 'Transcribing audio...'}
+        </Text>
+      )}
     </View>
   );
 }
@@ -448,5 +544,9 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 12,
+  },
+  speechStatus: {
+    fontSize: 12,
+    marginTop: -2,
   },
 });

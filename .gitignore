@@ -38,4 +38,8 @@ eas/
 credentials.json
 public/.well-known/apple-app-site-association
 public/.well-known/assetlinks.json
+# Optional local Whisper assets (keep README tracked)
+public/models/**/*.onnx
+public/models/**/*.onnx_data
+public/models/**/*.bin
 eas-android.md
