@@ -19,6 +19,12 @@ const levelOrder: Record<LogLevel, number> = {
 const envLevel = (process.env.LOG_LEVEL || 'info').toLowerCase() as LogLevel;
 const minLevel = levelOrder[envLevel] ?? levelOrder.info;
 
+const redactId = (value?: string) => {
+  if (!value) return undefined;
+  if (value.length <= 12) return value;
+  return `${value.slice(0, 6)}...${value.slice(-4)}`;
+};
+
 const safeJson = (value: unknown) => {
   try {
     return JSON.stringify(value);
@@ -38,8 +44,8 @@ export function log(level: LogLevel, event: string, ctx: LogContext = {}) {
     event,
     requestId: ctx.requestId || undefined,
     jobId: ctx.jobId || undefined,
-    chatId: ctx.chatId || undefined,
-    userId: ctx.userId || undefined,
+    chatId: redactId(ctx.chatId),
+    userId: redactId(ctx.userId),
     route: ctx.route || undefined,
     extra: ctx.extra || undefined,
   };
@@ -52,5 +58,4 @@ export function log(level: LogLevel, event: string, ctx: LogContext = {}) {
   // eslint-disable-next-line no-console
   else console.log(line);
 }
-
 

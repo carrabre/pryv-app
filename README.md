@@ -170,6 +170,8 @@ This table includes variables in `.env.example` plus variables read directly in 
 | `EXPO_PUBLIC_THIRDWEB_CLIENT_ID` | Yes | `lib/thirdweb.ts`, `app/_layout.tsx` | Thirdweb client initialization | App throws on missing value |
 | `EXPO_PUBLIC_TEE_ENCLAVE_URL` | Yes for networked features | `constants/api.ts`, auth/chat/subscription services | Base API URL | Trailing slash trimmed |
 | `EXPO_PUBLIC_APP_SCHEME` | Recommended | `services/stripeService.ts` | Deep-link return URI scheme | Falls back to `pryvapp` |
+| `EXPO_PUBLIC_ALLOW_LEGACY_AUTH_QUERY` | Optional | auth/chat/subscription services | Legacy fallback to pass wallet auth via query params | default `false` (header auth only) |
+| `EXPO_PUBLIC_ENABLE_DIAGNOSTICS` | Optional | `utils/diagnostics.ts`, diagnostics screens | Enables diagnostics capture/export outside dev builds | default `false` |
 | `EXPO_PUBLIC_APPLE_IAP_ENABLED` | Optional | `hooks/useSubscription.ts` | Enable/disable Apple IAP selection | Apple path enabled unless explicitly `false` |
 | `EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID` | Optional | `screens/SubscriptionScreen.tsx` | Stripe plan mapping for Basic | Used by Stripe subscribe button |
 | `EXPO_PUBLIC_STRIPE_PRO_PRICE_ID` | Optional | `screens/SubscriptionScreen.tsx` | Stripe plan mapping for Pro | Used by Stripe subscribe button |
@@ -394,7 +396,7 @@ buildAuthMessage('user_hash')
 // Pryv TEE | action=user_hash | nonce=<uuid> | ts=<iso>
 ```
 
-3. App calls `GET /user-hash?walletAddress&message&signature`.
+3. App calls `GET /user-hash` with signed auth headers (`x-wallet-address`, `x-auth-message`, `x-auth-sig`).
 4. Backend returns `userHash` (expected 64-char hex).
 5. App validates format (`isValidUserHash`), caches it per wallet in AsyncStorage.
 6. App signs another message for user profile read and requests `/user`.
@@ -567,6 +569,7 @@ Properties:
 - default sanitized mode removes sensitive keys/payloads
 - optional verbose mode
 - pub/sub for live UI updates
+- disabled in production unless `EXPO_PUBLIC_ENABLE_DIAGNOSTICS=true`
 
 `/diagnostics` screen allows:
 - filter views (all/chat/net/console/errors)
@@ -645,9 +648,10 @@ Possible limit event:
 ### 8.4 Security Pattern Used by Frontend
 
 For protected reads/writes, app signs auth messages and passes:
-- wallet address
-- auth message
-- signature
+- `x-wallet-address`
+- `x-auth-message`
+- `x-auth-sig`
+- optional legacy query auth only when `EXPO_PUBLIC_ALLOW_LEGACY_AUTH_QUERY=true`
 
 Common actions used in `buildAuthMessage(action)`:
 - `user_hash`

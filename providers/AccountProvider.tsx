@@ -41,14 +41,23 @@ import React, { createContext, useContext, useEffect, useState, ReactNode, useRe
 import { useActiveAccount, useActiveWallet, useDisconnect } from 'thirdweb/react';
 import type { Account, Wallet } from 'thirdweb/wallets';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { buildTeeEnclaveUrl } from '@/constants/api';
-import { TEE_ENCLAVE_URL } from '@/constants/api';
-import { buildAuthMessage, isValidUserHash, debugUserHash } from '@/utils/api';
+import { buildTeeEnclaveUrl, TEE_ENCLAVE_URL } from '@/constants/api';
+import { PII_SETTINGS_STORAGE_KEY } from '@/constants/pii';
+import {
+  attachWalletQueryAuth,
+  buildAuthMessage,
+  buildWalletAuthHeaders,
+  isValidUserHash,
+} from '@/utils/api';
 
 const USER_HASH_STORAGE_KEY_PREFIX = 'pryv_user_hash_';
 
-const getUserHashStorageKey = (address?: string) =>
-  address ? `${USER_HASH_STORAGE_KEY_PREFIX}${address.toLowerCase()}` : '';
+const normalizeWalletAddress = (address?: string) => address?.trim().toLowerCase() || '';
+
+const getUserHashStorageKey = (address?: string) => {
+  const normalizedAddress = normalizeWalletAddress(address);
+  return normalizedAddress ? `${USER_HASH_STORAGE_KEY_PREFIX}${normalizedAddress}` : '';
+};
 
 const cacheUserHash = async (address: string, hash: string) => {
   const key = getUserHashStorageKey(address);
@@ -105,11 +114,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const userHashCacheRef = useRef<string | null>(null);
-  const userHashRequestRef = useRef<Promise<string | null> | null>(null);
+  const userHashCacheByWalletRef = useRef<Map<string, string>>(new Map());
+  const userHashRequestByWalletRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const userFetchRequestRef = useRef<Promise<void> | null>(null);
   const hasFetchedUserRef = useRef(false);
   const authConfigMissingRef = useRef(false);
+  const lastAccountAddressRef = useRef<string | null>(null);
 
   const sleep = useCallback((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)), []);
 
@@ -117,17 +127,27 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     console.log('🚀 [AUTH] AccountProvider mounted');
     console.log('🚀 [AUTH] Config snapshot', {
       hasTeeUrl: Boolean(TEE_ENCLAVE_URL),
-      teeUrlPreview: TEE_ENCLAVE_URL ? TEE_ENCLAVE_URL.slice(0, 40) : 'unset',
     });
   }, []);
 
-  const resetAuthState = useCallback(() => {
+  const clearWalletScopedHashCache = useCallback((address?: string) => {
+    const normalizedAddress = normalizeWalletAddress(address);
+    if (!normalizedAddress) {
+      return;
+    }
+    userHashCacheByWalletRef.current.delete(normalizedAddress);
+    userHashRequestByWalletRef.current.delete(normalizedAddress);
+  }, []);
+
+  const resetAuthState = useCallback((options?: { clearWalletHashCache?: boolean }) => {
     setUserHash(null);
     setUser(null);
     setIsLoading(false);
     setError(null);
-    userHashCacheRef.current = null;
-    userHashRequestRef.current = null;
+    if (options?.clearWalletHashCache !== false) {
+      userHashCacheByWalletRef.current.clear();
+      userHashRequestByWalletRef.current.clear();
+    }
     userFetchRequestRef.current = null;
     hasFetchedUserRef.current = false;
   }, []);
@@ -139,7 +159,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         (key) =>
           key.startsWith(USER_HASH_STORAGE_KEY_PREFIX) ||
           key.startsWith('pryv_password_verified_') ||
-          key === 'walletAddress'
+          key === 'walletAddress' ||
+          key === PII_SETTINGS_STORAGE_KEY ||
+          key.startsWith(`${PII_SETTINGS_STORAGE_KEY}:`)
       );
       if (keysToRemove.length) {
         await AsyncStorage.multiRemove(keysToRemove);
@@ -155,8 +177,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     try {
       if (wallet) {
         await disconnect(wallet);
-      } else {
-        await disconnect();
       }
     } catch (err) {
       console.warn('⚠️ [AUTH] Wallet disconnect failed:', err);
@@ -167,35 +187,45 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   // Clear user data when account changes or disconnects
   useEffect(() => {
-    if (!account) {
+    const currentAddress = normalizeWalletAddress(account?.address);
+    const previousAddress = lastAccountAddressRef.current;
+
+    if (!currentAddress) {
       console.log('🔄 [AUTH] Account disconnected, clearing user data');
+      if (previousAddress) {
+        clearWalletScopedHashCache(previousAddress);
+      }
+      lastAccountAddressRef.current = null;
       resetAuthState();
       return;
     }
 
-    // If account changed (different address), clear previous user data
-    if (userHash && user && user.walletAddress && user.walletAddress !== account.address) {
+    if (previousAddress && previousAddress !== currentAddress) {
       console.log('🔄 [AUTH] Account changed, clearing previous user data');
-      resetAuthState();
+      clearWalletScopedHashCache(previousAddress);
+      resetAuthState({ clearWalletHashCache: false });
     }
-  }, [account?.address, resetAuthState, user, userHash]);
+
+    lastAccountAddressRef.current = currentAddress;
+  }, [account?.address, clearWalletScopedHashCache, resetAuthState]);
 
   // Hydrate user hash from storage so returning users can skip the signature round-trip
   useEffect(() => {
+    const normalizedWalletAddress = normalizeWalletAddress(account?.address);
     if (
-      !account?.address ||
+      !normalizedWalletAddress ||
       userHash ||
-      userHashCacheRef.current ||
-      userHashRequestRef.current ||
+      userHashCacheByWalletRef.current.has(normalizedWalletAddress) ||
+      userHashRequestByWalletRef.current.has(normalizedWalletAddress) ||
       authConfigMissingRef.current
     ) {
       return;
     }
 
-    loadCachedUserHash(account.address).then((cachedHash) => {
-      if (cachedHash) {
+    loadCachedUserHash(normalizedWalletAddress).then((cachedHash) => {
+      if (cachedHash && isValidUserHash(cachedHash)) {
         console.log('⚡️ [AUTH] Loaded cached user hash for wallet, skipping signature request');
-        userHashCacheRef.current = cachedHash;
+        userHashCacheByWalletRef.current.set(normalizedWalletAddress, cachedHash);
         setUserHash(cachedHash);
       }
     });
@@ -203,14 +233,25 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   const requestUserHash = useCallback(async (): Promise<string | null> => {
     if (!account || authConfigMissingRef.current) return null;
-    if (userHashCacheRef.current) {
-      if (!userHash) {
-        setUserHash(userHashCacheRef.current);
-      }
-      return userHashCacheRef.current;
+    const resolvedWalletAddress = account.address?.trim();
+    const normalizedWalletAddress = normalizeWalletAddress(resolvedWalletAddress);
+
+    if (!resolvedWalletAddress || !normalizedWalletAddress) {
+      console.error('❌ [AUTH] Wallet address not available for user hash request');
+      return null;
     }
-    if (userHashRequestRef.current) {
-      return userHashRequestRef.current;
+
+    const cachedHash = userHashCacheByWalletRef.current.get(normalizedWalletAddress);
+    if (cachedHash) {
+      if (!userHash) {
+        setUserHash(cachedHash);
+      }
+      return cachedHash;
+    }
+
+    const existingRequest = userHashRequestByWalletRef.current.get(normalizedWalletAddress);
+    if (existingRequest) {
+      return existingRequest;
     }
 
     const requestPromise = (async () => {
@@ -230,32 +271,21 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         // Create unique TEE auth message for signing
         const userHashMessage = buildAuthMessage('user_hash');
         console.log('🔑 [AUTH] Requesting wallet signature for user hash...');
-        console.log('🔑 [AUTH] Message to sign:', userHashMessage);
 
         // Request wallet signature (EIP-191 compliant)
         // Thirdweb's signMessage automatically adds the EIP-191 prefix:
         // "\x19Ethereum Signed Message:\n" + len(message) + message
         // This ensures the signature cannot be used as a valid transaction
         const signature = await account.signMessage({ message: userHashMessage });
-        console.log('✅ [AUTH] Wallet signature obtained (EIP-191 format)');
-        console.log('✅ [AUTH] Signature (full):', signature);
+        console.log('✅ [AUTH] Wallet signature obtained');
 
-        if (userHashCacheRef.current) {
+        const newlyCachedHash = userHashCacheByWalletRef.current.get(normalizedWalletAddress);
+        if (newlyCachedHash) {
           console.log('⚡️ [AUTH] User hash cached during signature, skipping /user-hash');
-          return userHashCacheRef.current;
+          return newlyCachedHash;
         }
 
-        // Log complete payload being sent to backend
-        console.log('📦 [AUTH] Complete payload for /user-hash:');
-        console.log('  ├─ walletAddress:', account.address);
-        console.log('  ├─ message (original):', userHashMessage);
-        console.log('  ├─ message (URL encoded):', encodeURIComponent(userHashMessage));
-        console.log('  ├─ signature:', signature);
-        console.log('  └─ signature length:', signature.length, 'chars');
-
-        // Exchange signature for user hash from backend
-        // NOTE: The /user-hash endpoint requires ALL parameters as query params
-        // It does NOT support header-based authentication (returns "Missing or invalid parameters")
+        // Exchange signature for user hash from backend.
         const baseUrl = buildTeeEnclaveUrl('/user-hash');
         if (!baseUrl) {
           console.error('❌ [AUTH] TEE enclave URL not configured');
@@ -263,22 +293,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           return null;
         }
 
-        const urlWithParams = new URL(baseUrl);
-        urlWithParams.searchParams.set('walletAddress', account.address);
-        urlWithParams.searchParams.set('message', userHashMessage);
-        urlWithParams.searchParams.set('signature', signature);
-        const url = urlWithParams.toString();
-
-        console.log('🌐 [AUTH] Full request URL:', url);
-        console.log('🔍 [AUTH] DEBUG - Can test this exact request with:');
-        console.log(`curl "${url}"`);
-        console.log('🔍 [AUTH] OR use the test script:');
-        console.log(
-          `WALLET="${account.address}" MESSAGE="${userHashMessage}" SIGNATURE="${signature}" ./test_user_hash.sh`
-        );
-
-        console.log('🚀 [AUTH] Making fetch request...');
-        console.log('🚀 [AUTH] URL length:', url.length, 'chars');
+        const requestUrl = new URL(baseUrl);
+        attachWalletQueryAuth(requestUrl, resolvedWalletAddress, userHashMessage, signature);
 
         for (const delay of retryDelaysMs) {
           if (delay) {
@@ -286,9 +302,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           }
 
           try {
-            const res = await fetch(url, {
+            const res = await fetch(requestUrl.toString(), {
               method: 'GET',
               headers: {
+                ...(buildWalletAuthHeaders(
+                  account.address,
+                  userHashMessage,
+                  signature
+                ) as Record<string, string>),
                 'Accept': 'application/json',
                 'User-Agent': 'PryvApp/1.0',
               },
@@ -296,17 +317,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
             console.log('📤 [AUTH] Request completed');
             console.log('📤 [AUTH] Status:', res.status, res.statusText);
-            console.log('📤 [AUTH] Headers:', JSON.stringify(Object.fromEntries(res.headers.entries()), null, 2));
 
             const responseText = await res.text();
 
             if (!res.ok) {
               const transient = res.status === 429 || res.status >= 500;
               const errorMessage = `Backend returned status ${res.status}`;
-              console.error('❌ [AUTH] Failed to get user hash:', {
-                status: res.status,
-                textPreview: responseText.substring(0, 200),
-              });
+              console.error('❌ [AUTH] Failed to get user hash:', { status: res.status });
 
               if (transient) {
                 lastError = new Error(errorMessage);
@@ -320,30 +337,30 @@ export function AccountProvider({ children }: { children: ReactNode }) {
               data = JSON.parse(responseText);
             } catch (parseError) {
               console.error('❌ [AUTH] Backend returned non-JSON response');
-              console.error('❌ [AUTH] Response body:', responseText.substring(0, 500));
               throw new Error(`Backend error (${res.status}): ${responseText.substring(0, 200)}`);
             }
 
-            console.log('✅ [AUTH] Received hashed user ID from server:', {
-              walletAddress: account.address,
-              userHash: data.userHash,
-              userHashLength: data.userHash?.length,
-            });
+            const responseUserHash =
+              typeof data?.userHash === 'string'
+                ? data.userHash
+                : typeof data?.user_hash === 'string'
+                  ? data.user_hash
+                  : typeof data?.userId === 'string'
+                    ? data.userId
+                    : null;
 
-            if (!data.userHash) {
+            if (!responseUserHash) {
               throw new Error('Backend response missing userHash');
             }
 
             // Validate the user hash format
-            if (!isValidUserHash(data.userHash)) {
+            if (!isValidUserHash(responseUserHash)) {
               console.error('❌ [AUTH] Invalid user hash format received from server');
-              debugUserHash(data.userHash);
               throw new Error('Invalid user hash format - must be 64 hex characters');
             }
 
-            console.log('✅ [AUTH] User hash retrieved successfully:', data.userHash);
-            debugUserHash(data.userHash);
-            return data.userHash as string;
+            console.log('✅ [AUTH] User hash retrieved successfully');
+            return responseUserHash;
           } catch (err: any) {
             lastError = err instanceof Error ? err : new Error('Failed to obtain user hash');
           }
@@ -375,29 +392,29 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     })()
       .then((hash) => {
         if (hash) {
-          userHashCacheRef.current = hash;
+          userHashCacheByWalletRef.current.set(normalizedWalletAddress, hash);
           setUserHash(hash);
-          if (account?.address) {
-            cacheUserHash(account.address, hash);
-          }
+          cacheUserHash(normalizedWalletAddress, hash);
         }
         return hash;
       })
       .finally(() => {
-        userHashRequestRef.current = null;
+        userHashRequestByWalletRef.current.delete(normalizedWalletAddress);
       });
 
-    userHashRequestRef.current = requestPromise;
+    userHashRequestByWalletRef.current.set(normalizedWalletAddress, requestPromise);
     return requestPromise;
   }, [account, sleep, userHash]);
 
   // Generate user hash from wallet signature
   useEffect(() => {
+    const normalizedWalletAddress = normalizeWalletAddress(account?.address);
     if (
       !account ||
+      !normalizedWalletAddress ||
       userHash ||
-      userHashCacheRef.current ||
-      userHashRequestRef.current ||
+      userHashCacheByWalletRef.current.has(normalizedWalletAddress) ||
+      userHashRequestByWalletRef.current.has(normalizedWalletAddress) ||
       authConfigMissingRef.current
     )
       return;
@@ -409,13 +426,16 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   // Fetch user data using user hash
   const fetchUser = useCallback(async (options?: { force?: boolean }) => {
     if (userHash == null) return;
+    if (!account) {
+      setError('Wallet account not available');
+      return;
+    }
 
     const force = options?.force === true;
 
     // Validate user hash before making request
     if (!isValidUserHash(userHash)) {
       console.error('❌ [AUTH] Invalid user hash format, cannot fetch user');
-      debugUserHash(userHash);
       return;
     }
 
@@ -453,20 +473,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       setIsLoading(true);
 
       try {
-        console.log('👤 [AUTH] Fetching user data with hashed ID:', userHash);
         // CRITICAL: Use userHash parameter, not userId!
-        const url = buildTeeEnclaveUrl(
-          `/user?userHash=${userHash}` +
-            `&walletAddress=${encodeURIComponent(resolvedWalletAddress)}` +
-            `&message=${encodeURIComponent(authMessage)}` +
-            `&signature=${encodeURIComponent(signature)}`
-        );
-        if (!url) {
+        const baseUrl = buildTeeEnclaveUrl(`/user?userHash=${encodeURIComponent(userHash)}`);
+        if (!baseUrl) {
           console.error('❌ [AUTH] TEE enclave URL not configured for user fetch');
           return;
         }
 
-        console.log('🌐 [AUTH] Fetching from URL:', url);
+        const requestUrl = new URL(baseUrl);
+        attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
 
         for (const delay of retryDelaysMs) {
           if (delay) {
@@ -474,9 +489,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           }
 
           try {
-            const res = await fetch(url, {
+            const res = await fetch(requestUrl.toString(), {
               method: 'GET',
               headers: {
+                ...(buildWalletAuthHeaders(
+                  resolvedWalletAddress,
+                  authMessage,
+                  signature
+                ) as Record<string, string>),
                 'Content-Type': 'application/json',
               },
             });
@@ -489,10 +509,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             if (!res.ok) {
               const transient = res.status === 429 || res.status >= 500;
               const errorMessage = `Failed to fetch user (${res.status})`;
-              console.error('❌ [AUTH] User endpoint error:', {
-                status: res.status,
-                textPreview: responseText.substring(0, 200),
-              });
+              console.error('❌ [AUTH] User endpoint error:', { status: res.status });
 
               if (transient) {
                 lastError = new Error(errorMessage);
@@ -508,15 +525,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             } catch (parseError) {
               console.error('❌ [AUTH] User endpoint returned non-JSON response');
               console.error('❌ [AUTH] Status:', res.status);
-              console.error('❌ [AUTH] Response body:', responseText.substring(0, 500));
               throw new Error('User endpoint returned non-JSON response');
             }
-
-            console.log('👤 [AUTH] User data response:', {
-              status: res.status,
-              hasUser: !!data.user,
-              data: data
-            });
 
             if (data.user) {
               const normalizedUser: User = {
@@ -527,7 +537,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
                   account?.address ||
                   '',
               };
-              console.log('✅ [AUTH] User data loaded:', normalizedUser);
+              console.log('✅ [AUTH] User data loaded');
               setUser(normalizedUser);
               hasFetchedUserRef.current = true;
               setError(null);

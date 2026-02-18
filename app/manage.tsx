@@ -31,7 +31,7 @@ import { RewardsCard } from '@/components/RewardsCard';
 import { formatHumanDate } from '@/utils/time';
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import { hapticLight } from '@/utils/haptics';
-import { diagClear, diagGetNdjson } from '@/utils/diagnostics';
+import { DIAGNOSTICS_ENABLED, diagClear, diagGetNdjson } from '@/utils/diagnostics';
 
 type SectionKey = 'subscription' | 'preferences' | 'rewards' | 'account';
 
@@ -188,8 +188,6 @@ export default function ManageScreen() {
         entitlementStatus,
         subscriptionUpdatedAt: subscriptionStatus.updatedAt,
         planChangedAt,
-        walletAddress: account?.address,
-        userHash,
         message:
           'Backend should reconcile user.tier with entitlement to avoid UI divergence.',
       });
@@ -201,8 +199,6 @@ export default function ManageScreen() {
     entitlementStatus,
     subscriptionStatus.updatedAt,
     user?.tier,
-    account?.address,
-    userHash,
     subscriptionStatus,
   ]);
 
@@ -257,6 +253,10 @@ export default function ManageScreen() {
   );
 
   const handleCopyDiagnostics = useCallback(async () => {
+    if (!DIAGNOSTICS_ENABLED) {
+      Alert.alert('Unavailable', 'Diagnostics are disabled in this build.');
+      return;
+    }
     try {
       const ndjson = await diagGetNdjson();
       const header = `Pryv Diagnostics (no prompt text / no PII)\nGenerated: ${new Date().toISOString()}\n\n`;
@@ -275,6 +275,10 @@ export default function ManageScreen() {
   }, []);
 
   const handleClearDiagnostics = useCallback(() => {
+    if (!DIAGNOSTICS_ENABLED) {
+      Alert.alert('Unavailable', 'Diagnostics are disabled in this build.');
+      return;
+    }
     Alert.alert('Clear diagnostics?', 'This removes the on-device diagnostics timeline.', [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -294,6 +298,10 @@ export default function ManageScreen() {
   }, []);
 
   const handleViewDiagnostics = useCallback(() => {
+    if (!DIAGNOSTICS_ENABLED) {
+      Alert.alert('Unavailable', 'Diagnostics are disabled in this build.');
+      return;
+    }
     hapticLight();
     router.push('/diagnostics' as any);
   }, [router]);
@@ -760,43 +768,54 @@ export default function ManageScreen() {
                 </TouchableOpacity>
               </View>
 
-              <View style={{ gap: 10 }}>
-                <Text style={[styles.cardLabel, { color: subtext }]}>
-                  Diagnostics (no prompt text / no PII)
-                </Text>
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <TouchableOpacity
-                    style={[styles.explorerButton, { borderColor: brandBlue, backgroundColor: card, flex: 1 }]}
-                    onPress={() => {
-                      hapticLight();
-                      void handleCopyDiagnostics();
-                    }}
-                  >
-                    <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
-                      Copy diagnostics
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.explorerButton, { borderColor: brandBlue, backgroundColor: card, flex: 1 }]}
-                    onPress={handleViewDiagnostics}
-                  >
-                    <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
-                      View
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.explorerButton, { borderColor: border, backgroundColor: card, flex: 1 }]}
-                    onPress={() => {
-                      hapticLight();
-                      handleClearDiagnostics();
-                    }}
-                  >
-                    <Text style={[styles.explorerButtonText, { color: subtext }]}>
-                      Clear
-                    </Text>
-                  </TouchableOpacity>
+              {DIAGNOSTICS_ENABLED && (
+                <View style={{ gap: 10 }}>
+                  <Text style={[styles.cardLabel, { color: subtext }]}>
+                    Diagnostics (no prompt text / no PII)
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <TouchableOpacity
+                      style={[
+                        styles.explorerButton,
+                        { borderColor: brandBlue, backgroundColor: card, flex: 1 },
+                      ]}
+                      onPress={() => {
+                        hapticLight();
+                        void handleCopyDiagnostics();
+                      }}
+                    >
+                      <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
+                        Copy diagnostics
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.explorerButton,
+                        { borderColor: brandBlue, backgroundColor: card, flex: 1 },
+                      ]}
+                      onPress={handleViewDiagnostics}
+                    >
+                      <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
+                        View
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.explorerButton,
+                        { borderColor: border, backgroundColor: card, flex: 1 },
+                      ]}
+                      onPress={() => {
+                        hapticLight();
+                        handleClearDiagnostics();
+                      }}
+                    >
+                      <Text style={[styles.explorerButtonText, { color: subtext }]}>
+                        Clear
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-              </View>
+              )}
             </View>
 
             <View style={[styles.dangerCard, { borderColor: border, backgroundColor: card }]}>

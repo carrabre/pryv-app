@@ -9,6 +9,9 @@ type DiagEvent = {
 const KEY = 'pryv:diagnostics:v1';
 const SETTINGS_KEY = 'pryv:diagnostics:settings:v1';
 const MAX_EVENTS = 200;
+const FORCE_ENABLE_DIAGNOSTICS =
+  (process.env.EXPO_PUBLIC_ENABLE_DIAGNOSTICS || '').toLowerCase() === 'true';
+export const DIAGNOSTICS_ENABLED = Boolean(__DEV__ || FORCE_ENABLE_DIAGNOSTICS);
 
 let cache: DiagEvent[] | null = null;
 let loadInFlight: Promise<DiagEvent[]> | null = null;
@@ -27,7 +30,9 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 const alwaysDropKey = (key: string) =>
-  /^(prompt|content|text|message|dataUrl|base64|images|pdfs|attachments|file|files|blob|binary)$/i.test(key);
+  /^(prompt|content|text|message|dataUrl|base64|images|pdfs|attachments|file|files|blob|binary|signature|sig|auth|authmessage|token|wallet(address)?|user(id|hash)?|url|query|string|requesturl|deeplink|redirect|session(id)?|cookie|authorization)$/i.test(
+    key
+  );
 
 const shouldDropKey = (key: string, verbose: boolean) => {
   if (alwaysDropKey(key)) return true;
@@ -89,6 +94,10 @@ const sanitizeData = (
 };
 
 const load = async (): Promise<DiagEvent[]> => {
+  if (!DIAGNOSTICS_ENABLED) {
+    cache = [];
+    return cache;
+  }
   if (cache) return cache;
   if (loadInFlight) return loadInFlight;
   loadInFlight = (async () => {
@@ -112,6 +121,10 @@ const load = async (): Promise<DiagEvent[]> => {
 };
 
 const loadSettings = async (): Promise<DiagSettings> => {
+  if (!DIAGNOSTICS_ENABLED) {
+    settingsCache = { verbose: false };
+    return settingsCache;
+  }
   if (settingsCache) return settingsCache;
   if (settingsLoadInFlight) return settingsLoadInFlight;
   settingsLoadInFlight = (async () => {
@@ -136,6 +149,9 @@ const loadSettings = async (): Promise<DiagSettings> => {
 };
 
 const persist = async (events: DiagEvent[]) => {
+  if (!DIAGNOSTICS_ENABLED) {
+    return;
+  }
   try {
     await AsyncStorage.setItem(KEY, JSON.stringify(events));
   } catch {
@@ -144,6 +160,9 @@ const persist = async (events: DiagEvent[]) => {
 };
 
 const persistSettings = async (settings: DiagSettings) => {
+  if (!DIAGNOSTICS_ENABLED) {
+    return;
+  }
   try {
     await AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
@@ -152,6 +171,9 @@ const persistSettings = async (settings: DiagSettings) => {
 };
 
 export async function diagLog(type: string, data?: Record<string, unknown>) {
+  if (!DIAGNOSTICS_ENABLED) {
+    return;
+  }
   try {
     const settings = await loadSettings();
     const events = await load();
@@ -173,6 +195,10 @@ export async function diagLog(type: string, data?: Record<string, unknown>) {
 }
 
 export async function diagClear() {
+  if (!DIAGNOSTICS_ENABLED) {
+    cache = [];
+    return;
+  }
   cache = [];
   try {
     await AsyncStorage.removeItem(KEY);
@@ -182,19 +208,31 @@ export async function diagClear() {
 }
 
 export async function diagGetEvents(): Promise<DiagEvent[]> {
+  if (!DIAGNOSTICS_ENABLED) {
+    return [];
+  }
   return await load();
 }
 
 export async function diagGetNdjson(): Promise<string> {
+  if (!DIAGNOSTICS_ENABLED) {
+    return '';
+  }
   const events = await load();
   return events.map((e) => JSON.stringify(e)).join('\n');
 }
 
 export async function diagGetSettings(): Promise<DiagSettings> {
+  if (!DIAGNOSTICS_ENABLED) {
+    return { verbose: false };
+  }
   return await loadSettings();
 }
 
 export async function diagSetSettings(next: Partial<DiagSettings> | ((prev: DiagSettings) => DiagSettings)) {
+  if (!DIAGNOSTICS_ENABLED) {
+    return;
+  }
   try {
     const prev = await loadSettings();
     const updated = typeof next === 'function' ? next(prev) : { ...prev, ...next };
@@ -206,9 +244,11 @@ export async function diagSetSettings(next: Partial<DiagSettings> | ((prev: Diag
 }
 
 export function diagSubscribe(listener: DiagSubscriber): () => void {
+  if (!DIAGNOSTICS_ENABLED) {
+    return () => {};
+  }
   subscribers.add(listener);
   return () => {
     subscribers.delete(listener);
   };
 }
-

@@ -15,6 +15,7 @@ import Toast from 'react-native-toast-message';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { hapticLight } from '@/utils/haptics';
 import {
+  DIAGNOSTICS_ENABLED,
   diagClear,
   diagGetEvents,
   diagGetSettings,
@@ -63,6 +64,9 @@ export default function DiagnosticsScreen() {
   const scrollRef = useRef<ScrollView>(null);
 
   useEffect(() => {
+    if (!DIAGNOSTICS_ENABLED) {
+      return;
+    }
     (async () => {
       const [loadedEvents, loadedSettings] = await Promise.all([diagGetEvents(), diagGetSettings()]);
       setEvents(loadedEvents);
@@ -184,6 +188,33 @@ export default function DiagnosticsScreen() {
       </TouchableOpacity>
     );
   };
+
+  if (!DIAGNOSTICS_ENABLED) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
+        <View style={[styles.header, { borderBottomColor: border }]}>
+          <TouchableOpacity
+            onPress={() => {
+              hapticLight();
+              router.back();
+            }}
+          >
+            <Text style={[styles.backButton, { color: brandBlue }]}>← Back</Text>
+          </TouchableOpacity>
+          <Text style={[styles.headerTitle, { color: text }]}>Diagnostics</Text>
+          <View style={{ width: 60 }} />
+        </View>
+        <View style={{ padding: 16 }}>
+          <View style={[styles.empty, { borderColor: border, backgroundColor: card }]}>
+            <Text style={{ color: text, fontWeight: '600' }}>Diagnostics disabled</Text>
+            <Text style={{ color: subtext, marginTop: 6 }}>
+              This build has diagnostics export turned off for privacy.
+            </Text>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
@@ -348,4 +379,3 @@ const styles = StyleSheet.create({
     padding: 14,
   },
 });
-

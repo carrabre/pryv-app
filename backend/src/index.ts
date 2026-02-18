@@ -5,7 +5,47 @@ import { log } from './log.js';
 
 const app = express();
 
-app.use(cors());
+const defaultAllowedOrigins = [
+  'http://localhost:19006',
+  'http://localhost:8081',
+  'http://127.0.0.1:19006',
+  'http://127.0.0.1:8081',
+];
+
+const configuredOrigins = String(process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const allowedOrigins = new Set([...defaultAllowedOrigins, ...configuredOrigins]);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow non-browser/native clients that do not send Origin.
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      if (allowedOrigins.has(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error('Not allowed by CORS'));
+    },
+    methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Accept',
+      'Prefer',
+      'X-Request-Id',
+      'X-Wallet-Address',
+      'X-Auth-Message',
+      'X-Auth-Sig',
+      'X-Auth-Ts',
+    ],
+  })
+);
 app.use(express.json({ limit: '10mb' }));
 
 app.use((req: any, _res: any, next: any) => {
@@ -23,8 +63,8 @@ app.use((req: any, _res: any, next: any) => {
 app.use(buildRouter());
 
 const port = Number(process.env.PORT || 8787);
-app.listen(port, () => {
-  log('info', 'server.started', { extra: { port } });
+const host = String(process.env.HOST || '127.0.0.1');
+app.listen(port, host, () => {
+  log('info', 'server.started', { extra: { host, port } });
 });
-
 

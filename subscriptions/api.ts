@@ -1,5 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { buildAuthMessage, generateUuid } from '@/utils/api';
+import {
+  ALLOW_LEGACY_AUTH_QUERY,
+  buildAuthMessage,
+  buildWalletAuthHeaders,
+  generateUuid,
+} from '@/utils/api';
 import {
   APP_ACCOUNT_TOKEN_PREFIX,
   AppleEnvironment,
@@ -86,13 +91,20 @@ export async function fetchSubscriptionStatus(
 
   const authMessage = buildAuthMessage('subscription_status_read');
   const signature = await signMessage(authMessage);
-  const url = `${buildUrl(
-    SUBSCRIPTION_STATUS_PATH
-  )}?userId=${encodeURIComponent(userId)}&walletAddress=${encodeURIComponent(
-    normalizedWalletAddress
-  )}&message=${encodeURIComponent(authMessage)}&signature=${encodeURIComponent(signature)}`;
+  const url = new URL(buildUrl(SUBSCRIPTION_STATUS_PATH));
+  url.searchParams.set('userId', userId);
+  if (ALLOW_LEGACY_AUTH_QUERY) {
+    url.searchParams.set('walletAddress', normalizedWalletAddress);
+    url.searchParams.set('message', authMessage);
+    url.searchParams.set('signature', signature);
+  }
 
-  const response = await fetch(url);
+  const response = await fetch(url.toString(), {
+    headers: {
+      ...buildWalletAuthHeaders(normalizedWalletAddress, authMessage, signature),
+      Accept: 'application/json',
+    },
+  });
   const payload = await response.json().catch(() => null);
 
   if (!response.ok) {
@@ -143,4 +155,3 @@ export async function verifyApplePurchase(
 
   return (json || { has_subscription: false }) as SubscriptionStatusResponse;
 }
-

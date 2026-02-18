@@ -27,7 +27,7 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 
 import { ErrorScreen } from "@/components/ErrorScreen";
 import { client, chain } from "@/lib/thirdweb";
-import { diagLog } from "@/utils/diagnostics";
+import { DIAGNOSTICS_ENABLED, diagLog } from "@/utils/diagnostics";
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -40,6 +40,7 @@ if (!thirdwebClientId) {
 }
 
 function installDiagnosticsConsoleCapture() {
+	if (!DIAGNOSTICS_ENABLED || !__DEV__) return;
 	// Prevent double-install (Fast Refresh, navigation remounts).
 	const g = globalThis as any;
 	if (g.__pryvDiagnosticsConsoleInstalled) return;
@@ -134,6 +135,7 @@ function installDiagnosticsConsoleCapture() {
 }
 
 function installGlobalErrorHandlers() {
+	if (!DIAGNOSTICS_ENABLED) return;
 	const g = globalThis as any;
 	if (g.__pryvGlobalErrorHandlersInstalled) return;
 	g.__pryvGlobalErrorHandlersInstalled = true;
@@ -210,8 +212,10 @@ function RootLayoutNav() {
 	useSpeechToTextPreload(isAuthenticated);
 
 	useEffect(() => {
-		installDiagnosticsConsoleCapture();
-		installGlobalErrorHandlers();
+		if (DIAGNOSTICS_ENABLED) {
+			installDiagnosticsConsoleCapture();
+			installGlobalErrorHandlers();
+		}
 		console.log("🚀 [LAYOUT] RootLayoutNav mounted");
 	}, []);
 
