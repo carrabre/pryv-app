@@ -30,11 +30,51 @@ if ! command -v pod >/dev/null 2>&1; then
   sudo gem install cocoapods
 fi
 
+reset_cocoapods_trunk_source() {
+  local trunk_repo_dir="$HOME/.cocoapods/repos/trunk"
+
+  # In CI images, trunk can exist in a stale state and block pod install source setup.
+  if pod repo list 2>/dev/null | rg -q "^trunk"; then
+    pod repo remove trunk || true
+  fi
+
+  if [ -e "$trunk_repo_dir" ]; then
+    rm -rf "$trunk_repo_dir"
+  fi
+}
+
+install_pods_with_recovery() {
+  local pod_log_file
+  pod_log_file="$(mktemp)"
+
+  set +e
+  pod install 2>&1 | tee "$pod_log_file"
+  local pod_status=${PIPESTATUS[0]}
+  set -e
+
+  if [ "$pod_status" -eq 0 ]; then
+    rm -f "$pod_log_file"
+    return 0
+  fi
+
+  if rg -q "Unable to add a source with url .* named \`trunk\`" "$pod_log_file"; then
+    echo "Detected CocoaPods trunk source collision; resetting trunk source and retrying once..."
+    reset_cocoapods_trunk_source
+    pod install
+  else
+    echo "pod install failed for a non-recoverable reason. See log: $pod_log_file"
+    return "$pod_status"
+  fi
+
+  rm -f "$pod_log_file"
+}
+
 # Install Pods for the iOS target
 if [ -f "ios/Podfile" ]; then
   echo "Running pod install in ios/..."
   cd ios
-  pod install
+  reset_cocoapods_trunk_source
+  install_pods_with_recovery
 else
   echo "No Podfile found at ios/Podfile; skipping pod install."
 fi
