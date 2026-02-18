@@ -5,7 +5,11 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { buildTeeEnclaveUrl } from '@/constants/api';
-import { buildAuthMessage } from '@/utils/api';
+import {
+  attachWalletQueryAuth,
+  buildAuthMessage,
+  buildWalletAuthHeaders,
+} from '@/utils/api';
 import type { PiiSegment } from '@/utils/piiSegments';
 import { diagLog } from '@/utils/diagnostics';
 
@@ -155,17 +159,30 @@ export function useChatHistory(
   const historyRequestRef = useRef<Promise<void> | null>(null);
   const lastFetchedUserRef = useRef<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
+  const activeUserRef = useRef<string | null>(userId || null);
+  const lastResetUserRef = useRef<string | null>(userId || null);
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const retryDelaysMs = [0, 600, 1800];
   const minFetchIntervalMs = 4000;
+  activeUserRef.current = userId || null;
 
   useEffect(() => {
-    console.log('🚀 [CHAT HISTORY] Hook init', {
-      hasUserId: Boolean(userId),
-      hasWalletAddress: Boolean(walletAddress),
-      hasSignMessage: Boolean(signMessage),
-    });
-  }, [userId, walletAddress, signMessage]);
+    const nextUser = userId || null;
+    if (lastResetUserRef.current === nextUser) {
+      return;
+    }
+
+    console.log('🔄 [CHAT HISTORY] Active user changed, clearing in-memory chat cache');
+    lastResetUserRef.current = nextUser;
+    historyRequestRef.current = null;
+    lastFetchedUserRef.current = null;
+    lastFetchedAtRef.current = 0;
+    setChatHistory([]);
+    setPiiParametersByChatId({});
+    setPiiSegmentsByChatId({});
+    setError(null);
+    setIsLoading(false);
+  }, [userId]);
 
   const cacheChatPiiParameters = useCallback((chatId: string, params?: Record<string, string>) => {
     if (!chatId || !params || Object.keys(params).length === 0) {
@@ -218,6 +235,10 @@ export function useChatHistory(
 
   const fetchChatHistory = useCallback(async (uid: string, options?: { force?: boolean }) => {
     if (!uid) return;
+    if (activeUserRef.current !== uid) {
+      console.log('⚠️ [CHAT HISTORY] Ignoring fetch for inactive user');
+      return;
+    }
 
     const force = options?.force === true;
     const now = Date.now();
@@ -263,13 +284,16 @@ export function useChatHistory(
       return;
     }
 
-    const urlWithParams = new URL(url);
-    urlWithParams.searchParams.set('userId', uid);
-    urlWithParams.searchParams.set('walletAddress', resolvedWalletAddress);
-    urlWithParams.searchParams.set('message', authMessage);
-    urlWithParams.searchParams.set('signature', signature);
+    const requestUrl = new URL(url);
+    requestUrl.searchParams.set('userId', uid);
+    attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
 
     const requestPromise = (async () => {
+      const isActiveUser = () => activeUserRef.current === uid;
+      if (!isActiveUser()) {
+        return;
+      }
+
       setIsLoading(true);
       setError(null);
 
@@ -282,12 +306,17 @@ export function useChatHistory(
 
         try {
           console.log('📜 [CHAT HISTORY] Fetching chat history');
-          console.log('📜 [CHAT HISTORY] User ID (hashed):', uid);
-          console.log('📜 [CHAT HISTORY] Request URL:', urlWithParams.toString());
 
-          const res = await fetch(urlWithParams.toString(), {
+          const res = await fetch(requestUrl.toString(), {
             method: 'GET',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(buildWalletAuthHeaders(
+                resolvedWalletAddress,
+                authMessage,
+                signature
+              ) as Record<string, string>),
+            },
           });
 
           const responseText = await res.text();
@@ -295,10 +324,7 @@ export function useChatHistory(
           if (!res.ok) {
             const transient = res.status === 429 || res.status >= 500;
             const errorMessage = `Failed to load chat history (${res.status})`;
-            console.error('❌ [CHAT HISTORY] Server returned error:', {
-              status: res.status,
-              textPreview: responseText.substring(0, 200),
-            });
+            console.error('❌ [CHAT HISTORY] Server returned error:', { status: res.status });
 
             if (transient) {
               lastError = new Error(errorMessage);
@@ -315,8 +341,8 @@ export function useChatHistory(
           }
 
           console.log('✅ [CHAT HISTORY] Successfully loaded', data.length, 'chats');
-          if (data.length > 0) {
-            console.log('📜 [CHAT HISTORY] First chat:', data[0]);
+          if (!isActiveUser()) {
+            return;
           }
 
           const historyArray = Array.isArray(data) ? data : [];
@@ -355,17 +381,21 @@ export function useChatHistory(
         }
       }
 
-      setChatHistory([]);
-      if (lastError) {
-        setError(lastError.message);
-        throw lastError;
-      } else {
-        setError('Failed to load chat history');
-        throw new Error('Failed to load chat history');
+      if (isActiveUser()) {
+        setChatHistory([]);
+        if (lastError) {
+          setError(lastError.message);
+          throw lastError;
+        } else {
+          setError('Failed to load chat history');
+          throw new Error('Failed to load chat history');
+        }
       }
     })().finally(() => {
       historyRequestRef.current = null;
-      setIsLoading(false);
+      if (activeUserRef.current === uid) {
+        setIsLoading(false);
+      }
     });
 
     historyRequestRef.current = requestPromise;
@@ -374,7 +404,12 @@ export function useChatHistory(
 
   const fetchChat = useCallback(
     async (uid: string, chatId: string): Promise<ChatPayload | null> => {
+      if (activeUserRef.current !== uid) {
+        console.log('⚠️ [CHAT HISTORY] Ignoring chat fetch for inactive user');
+        return null;
+      }
       try {
+        const isActiveUser = () => activeUserRef.current === uid;
         const url = buildTeeEnclaveUrl('/chat');
         if (!url) {
           throw new Error('TEE enclave URL not configured');
@@ -391,22 +426,24 @@ export function useChatHistory(
         const authMessage = buildAuthMessage('chat_read');
         const signature = await signMessage(authMessage);
 
-        const urlWithParams = new URL(url);
-        urlWithParams.searchParams.set('userId', uid);
-        urlWithParams.searchParams.set('chatId', chatId);
-        urlWithParams.searchParams.set('walletAddress', resolvedWalletAddress);
-        urlWithParams.searchParams.set('message', authMessage);
-        urlWithParams.searchParams.set('signature', signature);
+        const requestUrl = new URL(url);
+        requestUrl.searchParams.set('userId', uid);
+        requestUrl.searchParams.set('chatId', chatId);
+        attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
 
         console.log('💬 [CHAT HISTORY] Fetching individual chat');
-        console.log('💬 [CHAT HISTORY] Chat ID:', chatId);
-        console.log('💬 [CHAT HISTORY] User ID (hashed):', uid);
-        console.log('💬 [CHAT HISTORY] Request URL:', urlWithParams.toString());
         void diagLog('chat.fetch_chat.start', { chatId, hasUserId: Boolean(uid) });
 
-        const res = await fetch(urlWithParams.toString(), {
+        const res = await fetch(requestUrl.toString(), {
           method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(buildWalletAuthHeaders(
+              resolvedWalletAddress,
+              authMessage,
+              signature
+            ) as Record<string, string>),
+          },
         });
 
         const responseText = await res.text();
@@ -419,10 +456,7 @@ export function useChatHistory(
 
         if (!res.ok) {
           const transient = res.status === 429 || res.status >= 500;
-          console.error('❌ [CHAT HISTORY] Server returned error:', {
-            status: res.status,
-            textPreview: responseText.substring(0, 200),
-          });
+          console.error('❌ [CHAT HISTORY] Server returned error:', { status: res.status });
           if (transient) {
             throw new Error(`Retryable chat fetch error (${res.status})`);
           }
@@ -440,6 +474,9 @@ export function useChatHistory(
           data.messages?.length || 0,
           'messages'
         );
+        if (!isActiveUser()) {
+          return null;
+        }
         void diagLog('chat.fetch_chat.parsed', { chatId, messageCount: data.messages?.length || 0 });
         if (chatId && data?.piiParameters) {
           setPiiParametersByChatId((prev) => ({
@@ -452,10 +489,16 @@ export function useChatHistory(
         }
         return data as ChatPayload;
       } catch (err: any) {
-      console.error('❌ [CHAT HISTORY] Error fetching chat:', err);
-      void diagLog('chat.fetch_chat.error', { chatId, errorMessage: err?.message, errorName: err?.name });
-      setError(err.message || 'Failed to load chat');
-      return null;
+        console.error('❌ [CHAT HISTORY] Error fetching chat:', err);
+        void diagLog('chat.fetch_chat.error', {
+          chatId,
+          errorMessage: err?.message,
+          errorName: err?.name,
+        });
+        if (activeUserRef.current === uid) {
+          setError(err.message || 'Failed to load chat');
+        }
+        return null;
       }
     },
     [signMessage, walletAddress]

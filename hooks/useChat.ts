@@ -8,7 +8,13 @@ import { Platform } from 'react-native';
 import { streamNdjson } from '@/utils/ndjson';
 import { diagLog } from '@/utils/diagnostics';
 import { buildTeeEnclaveUrl, MAX_VIDEO_FILES, MAX_VISION_IMAGES } from '@/constants/api';
-import { buildApiHeaders, buildAuthMessage, generateId, generateUuid } from '@/utils/api';
+import {
+  buildApiHeaders,
+  buildAuthMessage,
+  buildWalletAuthHeaders,
+  generateId,
+  generateUuid,
+} from '@/utils/api';
 import type { ModelId } from '@/constants/models';
 import {
   getModel,
@@ -274,18 +280,39 @@ export function useChat({
   const lastPromptRef = useRef<string>('');
   const activeChatIdRef = useRef(chatId);
   const requestTokenRef = useRef(0);
+  const identityKey = `${userId || ''}:${walletAddress?.toLowerCase() || ''}`;
+  const identityKeyRef = useRef(identityKey);
 
   const clearLimitInfo = useCallback(() => {
     setLimitInfo(null);
   }, []);
 
   useEffect(() => {
-    console.log('🔑 [CHAT HOOK] User ID (hashed):', userId || 'Not set');
-  }, [userId]);
-
-  useEffect(() => {
     activeChatIdRef.current = chatId;
   }, [chatId]);
+
+  useEffect(() => {
+    if (identityKeyRef.current === identityKey) {
+      return;
+    }
+
+    identityKeyRef.current = identityKey;
+    console.log('🔄 [CHAT] Auth identity changed, resetting chat state');
+
+    // Invalidate and abort anything still tied to the previous identity.
+    requestTokenRef.current += 1;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+
+    const nextChatId = generateId();
+    activeChatIdRef.current = nextChatId;
+    setChatId(nextChatId);
+    setMessages([]);
+    setStatus('ready');
+    setDataStream(null);
+    setLimitInfo(null);
+    lastPromptRef.current = '';
+  }, [identityKey]);
 
   const buildPromptRequest = useCallback(
     (prompt: string, options: AskAiOptions = {}): BuildPromptResult => {
@@ -432,7 +459,7 @@ export function useChat({
 
       const resolvedUserId = userId || promptPayload.userId;
       if (!resolvedUserId || resolvedUserId.length < 10) {
-        console.error('❌ [CHAT] Cannot send prompt: userId not ready', resolvedUserId);
+        console.error('❌ [CHAT] Cannot send prompt: userId not ready');
         throw new Error('Cannot send prompt: userId not ready');
       }
 
@@ -754,7 +781,7 @@ export function useChat({
 
         const resolvedWalletAddress = walletAddress?.trim();
         if (!resolvedWalletAddress) {
-          console.error('❌ [CHAT] Cannot send prompt: walletAddress not ready', walletAddress);
+          console.error('❌ [CHAT] Cannot send prompt: walletAddress not ready');
           throw new Error('Cannot send prompt: walletAddress not ready');
         }
         if (!signMessage) {
@@ -766,6 +793,11 @@ export function useChat({
 
         const headers: Record<string, string> = {
           ...(buildApiHeaders(resolvedWalletAddress, resolvedRequestId) as any),
+          ...(buildWalletAuthHeaders(
+            resolvedWalletAddress,
+            authMessage,
+            signature
+          ) as Record<string, string>),
         };
         if (preferAsync) {
           headers['Prefer'] = 'respond-async';
@@ -811,14 +843,8 @@ export function useChat({
           delete headers['Content-Type'];
         }
 
-        const promptUrlWithParams = new URL(promptUrl);
-        promptUrlWithParams.searchParams.set('walletAddress', resolvedWalletAddress);
-        promptUrlWithParams.searchParams.set('authMessage', authMessage);
-        promptUrlWithParams.searchParams.set('message', authMessage);
-        promptUrlWithParams.searchParams.set('signature', signature);
-
         const ndjsonStream = streamNdjson(
-          promptUrlWithParams.toString(),
+          promptUrl,
           {
             method: 'POST',
             headers,
@@ -1096,11 +1122,9 @@ export function useChat({
       }
 
       console.log('🚀 [CHAT] Starting chat request:', {
-        prompt: trimmedPrompt.substring(0, 100) + (trimmedPrompt.length > 100 ? '...' : ''),
         modelId: promptPayload.modelId,
         attachmentsCount: attachments.length,
         webSearch,
-        userId: promptPayload.userId,
         piiRedactionEnabled: !sanitizedPiiSettings.skipAll,
         piiEntityCount: sanitizedPiiSettings.entities.length,
       });
@@ -1111,15 +1135,6 @@ export function useChat({
 
       if (attachments.length > 0) {
         console.log('📎 [CHAT] Processing attachments:', attachments.length);
-        attachments.forEach((attachment, index) => {
-          console.log(`📎 [CHAT] Attachment ${index + 1}:`, {
-            name: attachment.name,
-            type: attachment.type,
-            mimeType: attachment.mimeType,
-            size: attachment.size,
-            dataUrlLength: attachment.dataUrl?.length || 0,
-          });
-        });
       }
 
       await sendPromptRequest({ promptPayload, userMessage });

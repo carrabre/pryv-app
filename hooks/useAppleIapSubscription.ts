@@ -42,6 +42,13 @@ const defaultStatus: SubscriptionStatus = {
 const fallbackManageUrl =
   'https://apps.apple.com/account/subscriptions?itscg=0176&itsct=apps_subs_manage';
 
+const debugLog = (...args: unknown[]) => {
+  if (!__DEV__) {
+    return;
+  }
+  console.log(...args);
+};
+
 const mapEntitlementToSubscriptionStatus = (
   entitlement?: SubscriptionStatusResponse | null
 ): SubscriptionStatus => {
@@ -108,7 +115,7 @@ export function useAppleIapSubscription({
   } | null>(null);
 
   useEffect(() => {
-    console.log('🚀 [IAP] Hook init', {
+    debugLog('🚀 [IAP] Hook init', {
       enabled,
       shouldEnable,
       hasUserId: Boolean(userId),
@@ -180,7 +187,7 @@ export function useAppleIapSubscription({
         return applyEntitlementResponse(entitlement);
       }
 
-      console.log(
+      debugLog(
         '[IAP] Subscription timestamp did not advance, polling for backend confirmation'
       );
 
@@ -269,9 +276,9 @@ export function useAppleIapSubscription({
 
     setChecking(true);
     try {
-      console.log('[IAP] Refreshing subscription status', { userId, shouldEnable });
+      debugLog('[IAP] Refreshing subscription status', { userId, shouldEnable });
       const entitlement = await fetchSubscriptionStatus(userId, walletAddress!, signMessage!);
-      console.log('[IAP] Subscription status response', entitlement);
+      debugLog('[IAP] Subscription status response', entitlement);
       applyEntitlementResponse(entitlement);
       setError(null);
     } catch (err: any) {
@@ -302,18 +309,18 @@ export function useAppleIapSubscription({
     const connect = async () => {
       try {
         if (connectionStateRef.current === 'connected' || connectionStateRef.current === 'connecting') {
-          console.log('[IAP] Skipping initConnection: already in progress/connected');
+          debugLog('[IAP] Skipping initConnection: already in progress/connected');
           return;
         }
         connectionStateRef.current = 'connecting';
-        console.log('[IAP] Initializing StoreKit connection…');
+        debugLog('[IAP] Initializing StoreKit connection…');
         await initConnection();
         connectionStateRef.current = 'connected';
         const storeProducts = await fetchProducts({
           skus: Object.values(TIER_TO_PRODUCT_ID),
           type: 'subs',
         });
-        console.log('[IAP] Fetched StoreKit products:', storeProducts);
+        debugLog('[IAP] Fetched StoreKit products:', storeProducts);
         refresh();
       } catch (err) {
         connectionStateRef.current = 'idle';
@@ -331,7 +338,7 @@ export function useAppleIapSubscription({
           console.warn('[IAP] Failed to end StoreKit connection', err);
         });
       } else {
-        console.log('[IAP] Skipping endConnection (not connected)');
+        debugLog('[IAP] Skipping endConnection (not connected)');
       }
     };
   }, [shouldEnable, refresh]);
@@ -348,7 +355,7 @@ export function useAppleIapSubscription({
       }
 
       if (hasStripeEntitlement) {
-        console.log(
+        debugLog(
           '[IAP] Stripe subscription detected, ignoring StoreKit purchase update'
         );
         settlePendingPurchase('success');
@@ -367,7 +374,7 @@ export function useAppleIapSubscription({
       setLoading(true);
 
       try {
-        console.log('[IAP] Verifying purchase with backend', {
+        debugLog('[IAP] Verifying purchase with backend', {
           transactionId: purchase.transactionId,
           productId: purchase.productId,
         });
@@ -397,7 +404,7 @@ export function useAppleIapSubscription({
           );
         }
 
-        console.log('[IAP] Fetching StoreKit JWS', {
+        debugLog('[IAP] Fetching StoreKit JWS', {
           sku: storeKitSku,
           transactionId: transactionIdentifier,
         });
@@ -410,7 +417,7 @@ export function useAppleIapSubscription({
           );
         }
 
-        console.log(
+        debugLog(
           '[IAP] Received transaction JWS (length)',
           signedTransaction.length
         );
@@ -422,12 +429,12 @@ export function useAppleIapSubscription({
           productId: purchase.productId,
           appAccountToken: token,
         });
-        console.log('[IAP] Backend verification response', entitlement);
+        debugLog('[IAP] Backend verification response', entitlement);
 
         await ensureServerUpdated(entitlement);
         setError(null);
         await finishTransaction({ purchase, isConsumable: false });
-        console.log('[IAP] Finished transaction for', purchase.transactionId);
+        debugLog('[IAP] Finished transaction for', purchase.transactionId);
         settlePendingPurchase('success');
       } catch (err: any) {
         console.error('[IAP] Failed to verify purchase', err);
@@ -459,7 +466,7 @@ export function useAppleIapSubscription({
       if (!shouldEnableRef.current) {
         return;
       }
-      console.log('[IAP] Purchase updated event received', purchase);
+      debugLog('[IAP] Purchase updated event received', purchase);
       await handlePurchaseVerificationRef.current(purchase);
     });
 
@@ -499,12 +506,12 @@ export function useAppleIapSubscription({
         }
 
         try {
-          console.log(
+          debugLog(
             '[IAP] Stripe subscription detected – opening customer portal instead of Apple purchase'
           );
           await openCustomerPortal(walletAddress, signMessage, userId);
           setTimeout(() => {
-            console.log(
+            debugLog(
               '[IAP] Refreshing subscription after Stripe portal from subscribe() guard'
             );
             refresh();
@@ -538,7 +545,7 @@ export function useAppleIapSubscription({
       const purchaseResultPromise = waitForPurchaseResult();
 
       try {
-        console.log('[IAP] Starting purchase', {
+        debugLog('[IAP] Starting purchase', {
           tier,
           productId,
           hasToken: Boolean(token),
@@ -553,7 +560,7 @@ export function useAppleIapSubscription({
             },
           },
         });
-        console.log('[IAP] requestPurchase invoked successfully');
+        debugLog('[IAP] requestPurchase invoked successfully');
         const outcome = await purchaseResultPromise;
         return outcome;
       } catch (err: any) {
@@ -597,10 +604,10 @@ export function useAppleIapSubscription({
       }
 
       try {
-        console.log('[IAP] Stripe subscription detected, opening customer portal');
+        debugLog('[IAP] Stripe subscription detected, opening customer portal');
         await openCustomerPortal(walletAddress, signMessage, userId);
         setTimeout(() => {
-          console.log('[IAP] Refreshing subscription after Stripe portal');
+          debugLog('[IAP] Refreshing subscription after Stripe portal');
           refresh();
         }, 2000);
         return;
@@ -624,7 +631,7 @@ export function useAppleIapSubscription({
     }
 
     if (hasStripeEntitlement) {
-      console.log(
+      debugLog(
         '[IAP] Stripe subscription detected, skipping Apple purchase restore'
       );
       return;
@@ -634,15 +641,15 @@ export function useAppleIapSubscription({
     setError(null);
 
     try {
-      console.log('[IAP] Restoring purchases…');
+      debugLog('[IAP] Restoring purchases…');
       const purchases = await getAvailablePurchases();
-      console.log('[IAP] Available purchases from StoreKit:', purchases);
+      debugLog('[IAP] Available purchases from StoreKit:', purchases);
       const matching = purchases.filter((purchase) =>
         Object.values(TIER_TO_PRODUCT_ID).includes(purchase.productId)
       );
 
       if (!matching.length) {
-        console.log('[IAP] No matching Apple subscriptions to restore, refreshing status');
+        debugLog('[IAP] No matching Apple subscriptions to restore, refreshing status');
         await refresh();
         return;
       }
@@ -659,14 +666,14 @@ export function useAppleIapSubscription({
         null;
 
       if (subscription?.hasSubscription && lastUpdate && latestTx <= lastUpdate) {
-        console.log(
+        debugLog(
           '[IAP] Apple subscription already recorded and no newer transaction found; refreshing status only'
         );
         await refresh();
         return;
       }
 
-      console.log('[IAP] Restoring matching purchases', matching);
+      debugLog('[IAP] Restoring matching purchases', matching);
       await Promise.all(
         matching.map((purchase) =>
           handlePurchaseVerification(purchase as SubscriptionPurchase)
@@ -737,4 +744,3 @@ export function useAppleIapSubscription({
     restorePurchases,
   };
 }
-

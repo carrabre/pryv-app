@@ -5,6 +5,7 @@
  */
 
 import * as WebBrowser from 'expo-web-browser';
+import { ALLOW_LEGACY_AUTH_QUERY } from '@/utils/api';
 
 const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
 const API_BASE_URL = (process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '').replace(/\/+$/, '');
@@ -14,6 +15,13 @@ const SUCCESS_CLOSE_REDIRECT = API_BASE_URL
     )}`
   : undefined;
 const CANCEL_REDIRECT = `${APP_SCHEME}://chat?cancelled=true`;
+
+const debugLog = (...args: unknown[]) => {
+  if (!__DEV__) {
+    return;
+  }
+  console.log(...args);
+};
 
 export interface CreateCheckoutParams {
   walletAddress: string;
@@ -61,11 +69,11 @@ async function signAuthMessage(
   const timestamp = Date.now();
   const message = `pryv-auth:${walletAddress.toLowerCase()}:${timestamp}`;
   
-  console.log('🔐 [STRIPE] Signing auth message:', message);
+  debugLog('🔐 [STRIPE] Signing auth message:', message);
   
   const signature = await signMessageFn(message);
   
-  console.log('✅ [STRIPE] Message signed successfully');
+  debugLog('✅ [STRIPE] Message signed successfully');
   
   return { signature, timestamp };
 }
@@ -84,7 +92,7 @@ export async function createCheckoutSession(
 ): Promise<CheckoutResponse> {
   const { walletAddress, signMessage, priceId, tier } = params;
   
-  console.log('💳 [STRIPE] Creating checkout session:', { 
+  debugLog('💳 [STRIPE] Creating checkout session:', { 
     walletAddress, 
     priceId, 
     tier 
@@ -115,7 +123,7 @@ export async function createCheckoutSession(
   
   // Make API request
   const url = `${API_BASE_URL}/api/mobile/subscribe-simple`;
-  console.log('🌐 [STRIPE] POST', url);
+  debugLog('🌐 [STRIPE] POST', url);
   
   const response = await fetch(url, {
     method: 'POST',
@@ -128,7 +136,7 @@ export async function createCheckoutSession(
     body: JSON.stringify(body),
   });
   
-  console.log('📡 [STRIPE] Response status:', response.status);
+  debugLog('📡 [STRIPE] Response status:', response.status);
   
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
@@ -143,7 +151,7 @@ export async function createCheckoutSession(
     throw new Error('Invalid response from server: missing sessionId or url');
   }
   
-  console.log('✅ [STRIPE] Checkout session created:', data.sessionId);
+  debugLog('✅ [STRIPE] Checkout session created:', data.sessionId);
   
   return data;
 }
@@ -159,7 +167,7 @@ export async function openStripeCheckout(
   params: CreateCheckoutParams
 ): Promise<'success' | 'cancelled' | 'error'> {
   try {
-    console.log('🚀 [STRIPE] Opening checkout flow');
+    debugLog('🚀 [STRIPE] Opening checkout flow');
     
     // Create checkout session
     const { url } = await createCheckoutSession(params);
@@ -168,7 +176,7 @@ export async function openStripeCheckout(
       throw new Error('No checkout URL returned');
     }
     
-    console.log('🌐 [STRIPE] Opening browser:', url);
+    debugLog('🌐 [STRIPE] Opening browser:', url);
     
     // Open in-app browser
     const result = await WebBrowser.openBrowserAsync(url, {
@@ -186,17 +194,17 @@ export async function openStripeCheckout(
       enableDefaultShareMenuItem: false,
     });
     
-    console.log('📱 [STRIPE] Browser result:', result.type);
+    debugLog('📱 [STRIPE] Browser result:', result.type);
     
     // Browser was closed
     if (result.type === 'cancel') {
-      console.log('⚠️ [STRIPE] User cancelled checkout');
+      debugLog('⚠️ [STRIPE] User cancelled checkout');
       return 'cancelled';
     }
     
     // Browser was dismissed (user might have completed or cancelled)
     if (result.type === 'dismiss') {
-      console.log('✅ [STRIPE] Browser dismissed (likely completed)');
+      debugLog('✅ [STRIPE] Browser dismissed (likely completed)');
       return 'success';
     }
     
@@ -219,16 +227,21 @@ export async function getSubscriptionStatus(
   signMessage: (message: string) => Promise<string>
 ): Promise<SubscriptionStatus | null> {
   try {
-    console.log('📊 [STRIPE] Fetching subscription status for:', walletAddress);
+    if (!API_BASE_URL) {
+      throw new Error('EXPO_PUBLIC_TEE_ENCLAVE_URL is not configured');
+    }
+
+    debugLog('📊 [STRIPE] Fetching subscription status');
     
     const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
-    
-    const url = `${API_BASE_URL}/api/mobile/subscription-status?walletAddress=${encodeURIComponent(
-      walletAddress
-    )}`;
-    console.log('🌐 [STRIPE] GET', url);
-    
-    const response = await fetch(url, {
+
+    const requestUrl = new URL(`${API_BASE_URL}/api/mobile/subscription-status`);
+    if (ALLOW_LEGACY_AUTH_QUERY) {
+      requestUrl.searchParams.set('walletAddress', walletAddress);
+    }
+    debugLog('🌐 [STRIPE] GET /api/mobile/subscription-status');
+
+    const response = await fetch(requestUrl.toString(), {
       headers: {
         'x-wallet-address': walletAddress.toLowerCase(),
         'x-auth-sig': signature,
@@ -236,7 +249,7 @@ export async function getSubscriptionStatus(
       },
     });
     
-    console.log('📡 [STRIPE] Subscription status response:', response.status);
+    debugLog('📡 [STRIPE] Subscription status response:', response.status);
     
     if (!response.ok) {
       console.warn('⚠️ [STRIPE] Subscription status check failed:', response.status);
@@ -244,7 +257,7 @@ export async function getSubscriptionStatus(
     }
     
     const data = await response.json();
-    console.log('✅ [STRIPE] Subscription status:', data);
+    debugLog('✅ [STRIPE] Subscription status:', data);
     
     return data;
   } catch (error) {
@@ -302,12 +315,12 @@ export async function openCustomerPortal(
   userId: string
 ): Promise<void> {
   try {
-    console.log('🔧 [STRIPE] Opening customer portal for user:', userId);
+    debugLog('🔧 [STRIPE] Opening customer portal for user:', userId);
     
     const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
     
     const url = `${API_BASE_URL}/api/mobile/create-portal-session`;
-    console.log('🌐 [STRIPE] POST', url);
+    debugLog('🌐 [STRIPE] POST', url);
 
     const body: Record<string, unknown> = {
       walletAddress: walletAddress.toLowerCase(),
@@ -329,7 +342,7 @@ export async function openCustomerPortal(
       body: JSON.stringify(body),
     });
     
-    console.log('📡 [STRIPE] Portal response:', response.status);
+    debugLog('📡 [STRIPE] Portal response:', response.status);
 
     const payload = await response.json().catch(() => null);
     
@@ -346,7 +359,7 @@ export async function openCustomerPortal(
       throw new Error('No portal URL returned');
     }
     
-    console.log('🌐 [STRIPE] Opening portal:', portalUrl);
+    debugLog('🌐 [STRIPE] Opening portal:', portalUrl);
     
     await WebBrowser.openBrowserAsync(portalUrl, {
       controlsColor: '#000000',
@@ -354,7 +367,7 @@ export async function openCustomerPortal(
       toolbarColor: '#ffffff',
     });
     
-    console.log('✅ [STRIPE] Customer portal opened');
+    debugLog('✅ [STRIPE] Customer portal opened');
   } catch (error: any) {
     console.error('❌ [STRIPE] Error opening customer portal:', error);
     throw error;

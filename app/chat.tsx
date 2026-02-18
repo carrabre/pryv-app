@@ -52,7 +52,7 @@ import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { usePiiSettings } from '@/hooks/usePiiSettings';
 import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
 import { hapticLight } from '@/utils/haptics';
-import { diagLog } from '@/utils/diagnostics';
+import { DIAGNOSTICS_ENABLED, diagLog } from '@/utils/diagnostics';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -318,9 +318,6 @@ export default function ChatScreen() {
   // Log messages changes
   useEffect(() => {
     console.log('💬 [CHAT SCREEN] Messages updated, count:', messages.length);
-    if (messages.length > 0) {
-      console.log('Last message:', messages[messages.length - 1]);
-    }
   }, [messages]);
 
   // Log dataStream changes
@@ -357,8 +354,6 @@ export default function ChatScreen() {
     if (!isAuthenticated) {
       console.log('🔒 [CHAT SCREEN] Not authenticated, redirecting to login');
       router.replace('/login');
-    } else {
-      console.log('✅ [CHAT SCREEN] Authenticated, user:', account?.address);
     }
   }, [isAuthenticated]);
 
@@ -397,8 +392,7 @@ export default function ChatScreen() {
 
     // CRITICAL: Don't allow sending prompts until you have a valid userId
     if (!userHash || userHash.length < 10) {
-      console.error('❌ [CHAT SCREEN] Cannot send prompt: userId not ready', userHash);
-      console.error('❌ [CHAT SCREEN] userId length:', userHash?.length || 0);
+      console.error('❌ [CHAT SCREEN] Cannot send prompt: userId not ready');
       return;
     }
 
@@ -434,11 +428,9 @@ export default function ChatScreen() {
     setInput('');
 
     console.log('📤 [CHAT SCREEN] Submitting message:', {
-      prompt: prompt.substring(0, 100) + (prompt.length > 100 ? '...' : ''),
       model: selectedModel,
       attachments: attachments.length,
       webSearch,
-      userHash: userHash,
     });
     if (hasVideoAttachments && (!piiSettings.skipAll || piiSettings.requireApproval)) {
       console.log('🛡️ [CHAT SCREEN] PII redaction disabled for video upload');
@@ -459,18 +451,6 @@ export default function ChatScreen() {
     // Log attachment details
     if (attachments.length > 0) {
       console.log('📎 [CHAT SCREEN] Sending attachments:', attachments.length);
-      attachments.forEach((attachment, index) => {
-        const dataUrlPreview = attachment.dataUrl
-          ? `${attachment.dataUrl.substring(0, 100)}...`
-          : undefined;
-        console.log(`  📎 Attachment ${index + 1}:`, {
-          name: attachment.name,
-          type: attachment.type,
-          mimeType: attachment.mimeType,
-          dataUrlLength: attachment.dataUrl?.length || 0,
-          dataUrlPreview,
-        });
-      });
     }
 
     if (effectivePiiSettings.requireApproval) {
@@ -1378,6 +1358,9 @@ export default function ChatScreen() {
                   router.push('/manage');
                 }}
                 onLongPress={() => {
+                  if (!DIAGNOSTICS_ENABLED) {
+                    return;
+                  }
                   hapticLight();
                   router.push('/diagnostics');
                 }}

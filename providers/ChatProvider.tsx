@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAccount } from '@/providers/AccountProvider';
 import { useChat, type ChatMessage, type UseChatReturn } from '@/hooks/useChat';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
@@ -34,6 +34,19 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const pendingTitlesRef = useRef<Record<string, string>>({});
   const [inFlightRequestId, setInFlightRequestId] = useState<string | null>(null);
   const [inFlightJobId, setInFlightJobId] = useState<string | null>(null);
+  const identityKey = `${userHash || ''}:${account?.address?.toLowerCase() || ''}`;
+  const identityKeyRef = useRef(identityKey);
+
+  useEffect(() => {
+    if (identityKeyRef.current === identityKey) {
+      return;
+    }
+
+    identityKeyRef.current = identityKey;
+    pendingTitlesRef.current = {};
+    setInFlightRequestId(null);
+    setInFlightJobId(null);
+  }, [identityKey]);
 
   const registerPendingTitle = useCallback((chatId: string, title: string) => {
     if (!chatId) return;
@@ -120,5 +133,4 @@ export function useChatContext() {
   }
   return ctx;
 }
-
 
