@@ -32,6 +32,7 @@ android/
 # iOS - exclude build artifacts and dependencies, but keep project files
 ios/Pods/
 ios/build/
+ios/build-sim/
 ios/*.xcworkspace/xcuserdata/
 ios/*.xcodeproj/xcuserdata/
 eas/
