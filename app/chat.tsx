@@ -52,7 +52,8 @@ import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { usePiiSettings } from '@/hooks/usePiiSettings';
 import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
 import { hapticLight } from '@/utils/haptics';
-import { DIAGNOSTICS_ENABLED, diagLog } from '@/utils/diagnostics';
+import { diagLog } from '@/utils/diagnostics';
+import { shouldShowThinkingAnimation } from '@/app/chatLoadingState';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -180,10 +181,11 @@ export default function ChatScreen() {
   const backgroundAbortedRef = useRef(false);
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
-  const shouldShowThinking =
-    asyncPending ||
-    status === 'submitted' ||
-    (status === 'streaming' && (!dataStream || !dataStream.content));
+  const shouldShowThinking = shouldShowThinkingAnimation({
+    asyncPending,
+    status,
+    dataStream,
+  });
 
   const resetApprovalState = useCallback(() => {
     setApprovePreview(null);
@@ -558,13 +560,25 @@ export default function ChatScreen() {
         setAsyncPending(true);
         setPromptStatus({ type: 'info', message: 'Generating… you can background the app; we’ll sync when ready.' });
         // Start reconcile even while still active, since async mode won’t stream tokens.
-        reconcileChatAfterResume();
-      } else {
+        void reconcileChatAfterResume();
+      } else if (result?.mode === 'stream') {
         setAsyncPending(false);
         // setPromptStatus({
         //   type: 'success',
         //   message: `Chat ${submittedChatId} stored (status: ready)`,
         // });
+      } else {
+        const shouldKeepPending =
+          resumeReconcileInProgressRef.current ||
+          shouldRefreshOnActiveRef.current ||
+          backgroundAbortedRef.current ||
+          appStateRef.current !== 'active';
+        if (shouldKeepPending) {
+          setAsyncPending(true);
+          void reconcileChatAfterResume();
+        } else {
+          setAsyncPending(false);
+        }
       }
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
@@ -732,8 +746,23 @@ export default function ChatScreen() {
 
         resetApprovalState();
         if (result?.mode === 'async') {
+          setAsyncPending(true);
           setPromptStatus({ type: 'info', message: 'Generating… you can background the app; we’ll sync when ready.' });
-          reconcileChatAfterResume();
+          void reconcileChatAfterResume();
+        } else if (result?.mode === 'stream') {
+          setAsyncPending(false);
+        } else {
+          const shouldKeepPending =
+            resumeReconcileInProgressRef.current ||
+            shouldRefreshOnActiveRef.current ||
+            backgroundAbortedRef.current ||
+            appStateRef.current !== 'active';
+          if (shouldKeepPending) {
+            setAsyncPending(true);
+            void reconcileChatAfterResume();
+          } else {
+            setAsyncPending(false);
+          }
         }
       } catch (error) {
         setApproveError(formatPiiError(error));
@@ -965,6 +994,7 @@ export default function ChatScreen() {
     }
 
     resumeReconcileInProgressRef.current = true;
+    setAsyncPending(true);
     const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
     const hasAssistantAfterAnchor = (messages: any[] | undefined | null): boolean => {
@@ -1357,14 +1387,6 @@ export default function ChatScreen() {
                   hapticLight();
                   router.push('/manage');
                 }}
-                onLongPress={() => {
-                  if (!DIAGNOSTICS_ENABLED) {
-                    return;
-                  }
-                  hapticLight();
-                  router.push('/diagnostics');
-                }}
-                delayLongPress={250}
                 style={styles.iconButton}
               >
                 <SettingsIcon size={20} color={text} />

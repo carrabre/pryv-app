@@ -31,7 +31,6 @@ import { RewardsCard } from '@/components/RewardsCard';
 import { formatHumanDate } from '@/utils/time';
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import { hapticLight } from '@/utils/haptics';
-import { DIAGNOSTICS_ENABLED, diagClear, diagGetNdjson } from '@/utils/diagnostics';
 
 type SectionKey = 'subscription' | 'preferences' | 'rewards' | 'account';
 
@@ -76,14 +75,10 @@ export default function ManageScreen() {
       return;
     }
 
-    console.log('📊 [MANAGE] Component mounted, refreshing user data');
     (async () => {
       try {
         await refreshUser();
-        console.log('✅ [MANAGE] Initial user data load complete');
-      } catch (error) {
-        console.error('❌ [MANAGE] Error refreshing initial user data:', error);
-      }
+      } catch {}
     })();
   }, [account, userHash, refreshUser]);
 
@@ -149,59 +144,6 @@ export default function ManageScreen() {
   const showBillingRow =
     Boolean(periodEndLabel) && (!appleEntitlementDetected || cancellationScheduled);
 
-  // Debug logging for usage data
-  React.useEffect(() => {
-    const planChangedAt =
-      (subscriptionStatus as any).planChangedAt ??
-      (subscriptionStatus as any).plan_changed_at;
-    console.log('📊 [SETTINGS] Usage Data:', {
-      tier: usageData.tier,
-      usdLeftInPeriod: usageData.usdLeftInPeriod,
-      usdSpentInPeriod: usageData.usdSpentInPeriod,
-      maxUsdSpent: usageData.maxUsdSpent,
-      hasMaxLimit: typeof usageData.maxUsdSpent === 'number' && usageData.maxUsdSpent > 0,
-      userTier: user?.tier,
-      entitlementTier: subscriptionStatus.tier,
-      entitlementProvider: subscriptionStatus.provider,
-      entitlementStatus,
-      hasActiveEntitlement,
-      appleEntitlementDetected,
-      needsAppleRestoreNotice,
-      subscriptionUpdatedAt: subscriptionStatus.updatedAt,
-      planChangedAt,
-    });
-  }, [usageData, hasActiveEntitlement, entitlementStatus, subscriptionStatus.updatedAt, user?.tier, subscriptionStatus]);
-
-  // Warn when backend user tier and entitlement disagree, to aid backend sync
-  React.useEffect(() => {
-    const planChangedAt =
-      (subscriptionStatus as any).planChangedAt ??
-      (subscriptionStatus as any).plan_changed_at;
-    if (!hasActiveEntitlement || !entitlementTier) {
-      return;
-    }
-    if (user?.tier && user.tier !== entitlementTier) {
-      console.warn('[SETTINGS] Tier mismatch: entitlement vs user payload', {
-        userTier: user.tier,
-        entitlementTier,
-        entitlementProvider,
-        entitlementStatus,
-        subscriptionUpdatedAt: subscriptionStatus.updatedAt,
-        planChangedAt,
-        message:
-          'Backend should reconcile user.tier with entitlement to avoid UI divergence.',
-      });
-    }
-  }, [
-    hasActiveEntitlement,
-    entitlementTier,
-    entitlementProvider,
-    entitlementStatus,
-    subscriptionStatus.updatedAt,
-    user?.tier,
-    subscriptionStatus,
-  ]);
-
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const subtext = useThemeColor({}, 'subtext');
@@ -224,8 +166,7 @@ export default function ManageScreen() {
           return;
         }
         await Linking.openURL(url);
-      } catch (error) {
-        console.error('❌ [MANAGE] Error opening link:', error);
+      } catch {
         Alert.alert('Error', messages?.failure ?? 'Failed to open link.');
       }
     },
@@ -244,74 +185,18 @@ export default function ManageScreen() {
           position: 'bottom',
           visibilityTime: 2000,
         });
-      } catch (error) {
-        console.error('❌ [MANAGE] Failed to copy link:', error);
+      } catch {
         Alert.alert('Copy failed', 'Unable to copy link to clipboard right now.');
       }
     },
     []
   );
 
-  const handleCopyDiagnostics = useCallback(async () => {
-    if (!DIAGNOSTICS_ENABLED) {
-      Alert.alert('Unavailable', 'Diagnostics are disabled in this build.');
-      return;
-    }
-    try {
-      const ndjson = await diagGetNdjson();
-      const header = `Pryv Diagnostics (no prompt text / no PII)\nGenerated: ${new Date().toISOString()}\n\n`;
-      await Clipboard.setStringAsync(`${header}${ndjson}\n`);
-      Toast.show({
-        type: 'success',
-        text1: 'Diagnostics copied',
-        text2: 'Paste into Telegram/support chat.',
-        position: 'bottom',
-        visibilityTime: 2500,
-      });
-    } catch (error) {
-      console.error('❌ [MANAGE] Failed to copy diagnostics:', error);
-      Alert.alert('Copy failed', 'Unable to copy diagnostics right now.');
-    }
-  }, []);
-
-  const handleClearDiagnostics = useCallback(() => {
-    if (!DIAGNOSTICS_ENABLED) {
-      Alert.alert('Unavailable', 'Diagnostics are disabled in this build.');
-      return;
-    }
-    Alert.alert('Clear diagnostics?', 'This removes the on-device diagnostics timeline.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Clear',
-        style: 'destructive',
-        onPress: async () => {
-          await diagClear();
-          Toast.show({
-            type: 'success',
-            text1: 'Diagnostics cleared',
-            position: 'bottom',
-            visibilityTime: 1500,
-          });
-        },
-      },
-    ]);
-  }, []);
-
-  const handleViewDiagnostics = useCallback(() => {
-    if (!DIAGNOSTICS_ENABLED) {
-      Alert.alert('Unavailable', 'Diagnostics are disabled in this build.');
-      return;
-    }
-    hapticLight();
-    router.push('/diagnostics' as any);
-  }, [router]);
-
   const performLogout = useCallback(async () => {
     try {
       await logout();
       router.replace('/login');
-    } catch (error) {
-      console.error('❌ [MANAGE] Error during logout:', error);
+    } catch {
       Alert.alert('Logout failed', 'Please try again.');
     }
   }, [logout, router]);
@@ -367,15 +252,11 @@ export default function ManageScreen() {
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
-      console.log('🔄 [MANAGE] Refreshing subscription and user data');
       // Refresh both subscription status and user data
       await Promise.all([
         refresh(), // Refresh Stripe subscription status
         refreshUser(), // Refresh user data from /user endpoint
       ]);
-      console.log('✅ [MANAGE] Refresh complete');
-    } catch (error) {
-      console.error('❌ [MANAGE] Error refreshing:', error);
     } finally {
       setIsRefreshing(false);
     }
@@ -383,10 +264,8 @@ export default function ManageScreen() {
 
   const handleManageSubscription = async () => {
     try {
-      console.log('🔧 [MANAGE] Opening subscription management');
       await manageSubscription();
-    } catch (error) {
-      console.error('Error managing subscription:', error);
+    } catch {
       Alert.alert('Error', 'Failed to open subscription management');
     }
   };
@@ -397,12 +276,9 @@ export default function ManageScreen() {
     }
 
     try {
-      console.log('♻️ [MANAGE] Restoring Apple purchases');
       await restorePurchases();
       await refresh();
-      console.log('✅ [MANAGE] Restore complete, subscription refreshed');
     } catch (error: any) {
-      console.error('Error restoring purchases:', error);
       Alert.alert('Restore Failed', error?.message || 'Unable to restore purchases');
     }
   };
@@ -586,7 +462,6 @@ export default function ManageScreen() {
                   variant="default"
                   style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
                   onPress={() => {
-                    console.log('📱 [MANAGE] Navigating to subscription screen');
                     router.push('/subscription');
                   }}
                 />
@@ -768,54 +643,6 @@ export default function ManageScreen() {
                 </TouchableOpacity>
               </View>
 
-              {DIAGNOSTICS_ENABLED && (
-                <View style={{ gap: 10 }}>
-                  <Text style={[styles.cardLabel, { color: subtext }]}>
-                    Diagnostics (no prompt text / no PII)
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 10 }}>
-                    <TouchableOpacity
-                      style={[
-                        styles.explorerButton,
-                        { borderColor: brandBlue, backgroundColor: card, flex: 1 },
-                      ]}
-                      onPress={() => {
-                        hapticLight();
-                        void handleCopyDiagnostics();
-                      }}
-                    >
-                      <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
-                        Copy diagnostics
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[
-                        styles.explorerButton,
-                        { borderColor: brandBlue, backgroundColor: card, flex: 1 },
-                      ]}
-                      onPress={handleViewDiagnostics}
-                    >
-                      <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
-                        View
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[
-                        styles.explorerButton,
-                        { borderColor: border, backgroundColor: card, flex: 1 },
-                      ]}
-                      onPress={() => {
-                        hapticLight();
-                        handleClearDiagnostics();
-                      }}
-                    >
-                      <Text style={[styles.explorerButtonText, { color: subtext }]}>
-                        Clear
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
             </View>
 
             <View style={[styles.dangerCard, { borderColor: border, backgroundColor: card }]}>
