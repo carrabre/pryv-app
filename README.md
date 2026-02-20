@@ -158,8 +158,8 @@ From root `package.json`:
 - `npm run test`
 
 Support scripts:
-- `./setup-dev.sh`: convenience setup
-- `./check-backend-connection.sh`: URL and health checks
+- `./scripts/setup-dev.sh`: convenience setup
+- `./scripts/check-backend-connection.sh`: URL and health checks
 
 ## 5. Complete Environment Variable Reference
 
@@ -379,8 +379,8 @@ Shared UI primitives:
 | `metro.config.js` | Node polyfill mapping and resolver settings for RN |
 | `babel.config.js` | Babel preset and Reanimated plugin |
 | `eas.json` | EAS build profile configuration |
-| `setup-dev.sh` | helper for first-time setup (`.env`, dependency install) |
-| `check-backend-connection.sh` | backend URL diagnostics and endpoint reachability checks |
+| `scripts/setup-dev.sh` | helper for first-time setup (`.env`, dependency install) |
+| `scripts/check-backend-connection.sh` | backend URL diagnostics and endpoint reachability checks |
 | `scripts/reset-project.js` | Expo template reset utility (not part of app runtime) |
 | `scripts/fix-rn-iap-nitro-shim.js` | utility script that repairs missing Nitro IAP generated shim/header artifacts in some native install scenarios |
 
@@ -749,7 +749,7 @@ Check:
 
 Use:
 ```bash
-./check-backend-connection.sh
+./scripts/check-backend-connection.sh
 ```
 
 ### 12.3 Streaming breaks when backgrounding

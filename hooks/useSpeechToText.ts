@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { createSpeechToTextEngine } from '@/lib/speechToText';
+import { takePreloadedSpeechToTextEngine } from '@/lib/speechToText/preload';
 import type { SpeechToTextEngine } from '@/lib/speechToText/types';
 import { DEFAULT_WHISPER_LANGUAGE } from '@/constants/whisperLanguages';
 
@@ -108,7 +109,7 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
 
   const ensureEngineReady = useCallback(async () => {
     if (!engineRef.current) {
-      engineRef.current = createSpeechToTextEngine();
+      engineRef.current = takePreloadedSpeechToTextEngine() || createSpeechToTextEngine();
     }
     if (engineRef.current.isReady()) {
       return;

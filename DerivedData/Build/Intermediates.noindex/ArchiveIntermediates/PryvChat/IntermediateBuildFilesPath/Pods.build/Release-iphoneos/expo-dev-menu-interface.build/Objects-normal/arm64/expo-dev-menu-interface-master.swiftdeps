@@ -1,8 +1,0 @@
-version: "Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)"
-options: "8ab3c26689f30130d9c25d99bbd4e3d79f9bafd85222a3dc813adc31d07b203e"
-build_start_time: [1763569496, 745288000]
-build_end_time: [1763569536, 988918000]
-inputs:
-  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu-interface/ios/DevMenuBridgeProtocol.swift": [1762056562, 138000000]
-  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu-interface/ios/DevMenuManagerProtocol.swift": [1762056562, 138000000]
-  "/Users/ac-finc/Documents/GitHub/expo-starter/node_modules/expo-dev-menu-interface/ios/DevMenuUIResponderExtensionProtocol.swift": [1762056562, 138000000]
