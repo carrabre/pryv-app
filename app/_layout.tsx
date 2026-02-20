@@ -61,7 +61,7 @@ function RootLayoutNav() {
 	const { isAuthenticated, error, refreshUser } = useAccount();
 	const { colorScheme } = useTheme();
 
-	useSpeechToTextPreload(isAuthenticated);
+	useSpeechToTextPreload(true);
 
 	// Handle deep links for Stripe redirects and other navigation
 	useEffect(() => {

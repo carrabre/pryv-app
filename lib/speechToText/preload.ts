@@ -37,6 +37,17 @@ let preloadCompleted = false;
 
 export const isSpeechToTextModelPreloaded = (): boolean => preloadCompleted;
 
+export const takePreloadedSpeechToTextEngine = (): SpeechToTextEngine | null => {
+  if (!preloadEngine || !preloadCompleted || !preloadEngine.isReady()) {
+    return null;
+  }
+
+  const engine = preloadEngine;
+  preloadEngine = null;
+  preloadCompleted = false;
+  return engine;
+};
+
 export const preloadSpeechToTextModel = async (): Promise<void> => {
   if (preloadCompleted) {
     return;
@@ -51,14 +62,13 @@ export const preloadSpeechToTextModel = async (): Promise<void> => {
   const options = createInitOptions();
 
   preloadPromise = (async () => {
-    if (preloadEngine?.prefetchModel) {
-      await preloadEngine.prefetchModel(options);
-      preloadCompleted = true;
-      return;
-    }
     await preloadEngine?.init(options);
-    await preloadEngine?.release();
     preloadCompleted = true;
+  })().catch(async (error) => {
+    preloadCompleted = false;
+    await preloadEngine?.release();
+    preloadEngine = null;
+    throw error;
   })().finally(() => {
     preloadPromise = null;
   });

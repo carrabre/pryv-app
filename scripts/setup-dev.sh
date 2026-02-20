@@ -3,6 +3,10 @@
 # Development Setup Script
 # Run this once to set up your development environment
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+cd "$REPO_ROOT" || exit 1
+
 echo "🚀 Setting up Expo development environment..."
 
 # Check if .env exists
@@ -34,5 +38,5 @@ echo ""
 echo "3. After building, you can develop without rebuilding:"
 echo "   npm start"
 echo ""
-echo "📖 See DEVELOPMENT.md for more details"
+echo "📖 See docs/DEVELOPMENT.md for more details"
 

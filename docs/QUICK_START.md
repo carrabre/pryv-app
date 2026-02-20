@@ -53,7 +53,7 @@ Now you can:
 - `.env.example` - Template for environment variables
 - `DEVELOPMENT.md` - Detailed development guide
 - `FIXES.md` - Technical details about the fixes
-- `setup-dev.sh` - Optional automated setup script
+- `scripts/setup-dev.sh` - Optional automated setup script
 
 ## 🐛 Testing the Fix
 

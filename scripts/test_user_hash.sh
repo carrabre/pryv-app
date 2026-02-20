@@ -10,7 +10,7 @@ if [ -z "$WALLET" ] || [ -z "$MESSAGE" ] || [ -z "$SIGNATURE" ]; then
   echo ""
   echo "Usage: Get the values from your app console logs and run:"
   echo ""
-  echo '  WALLET="0x..." MESSAGE="Retrieve..." SIGNATURE="0x..." ./test_user_hash.sh'
+  echo '  WALLET="0x..." MESSAGE="Retrieve..." SIGNATURE="0x..." ./scripts/test_user_hash.sh'
   echo ""
   echo "Look for these logs:"
   echo "  📦 [AUTH] Complete payload for /user-hash:"

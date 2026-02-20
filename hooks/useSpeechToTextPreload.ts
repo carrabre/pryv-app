@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { AppState, Platform, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 import { isSpeechToTextModelPreloaded, preloadSpeechToTextModel } from '@/lib/speechToText/preload';
 
-const INITIAL_PRELOAD_DELAY_MS = 2000;
+const INITIAL_PRELOAD_DELAY_MS = 0;
 const RETRY_PRELOAD_DELAY_MS = 30000;
 
 const isPreloadEnabled = (): boolean =>
@@ -22,7 +22,7 @@ export function useSpeechToTextPreload(enabled: boolean): void {
 
   const maybePreload = useCallback(
     async (reason: string) => {
-      if (!enabled || !isPreloadEnabled() || Platform.OS === 'web') {
+      if (!enabled || !isPreloadEnabled()) {
         return;
       }
       if (preloadingRef.current || isSpeechToTextModelPreloaded()) {
@@ -49,7 +49,7 @@ export function useSpeechToTextPreload(enabled: boolean): void {
   );
 
   useEffect(() => {
-    if (!enabled || !isPreloadEnabled() || Platform.OS === 'web') {
+    if (!enabled || !isPreloadEnabled()) {
       return;
     }
 
