@@ -10,6 +10,41 @@ export interface NdjsonStreamMeta {
   requestId?: string;
 }
 
+export interface NdjsonHttpError extends Error {
+  name: 'NdjsonHttpError';
+  status: number;
+  statusText: string;
+  responseText: string;
+  code?: string;
+  subscriptionRequired?: boolean;
+  uiState?: string;
+}
+
+const buildHttpError = (status: number, statusText: string, responseText: string): NdjsonHttpError => {
+  const error = new Error(`HTTP ${status}: ${statusText}`) as NdjsonHttpError;
+  error.name = 'NdjsonHttpError';
+  error.status = status;
+  error.statusText = statusText;
+  error.responseText = responseText;
+
+  try {
+    const payload = JSON.parse(responseText || '{}') as any;
+    if (typeof payload?.code === 'string') {
+      error.code = payload.code;
+    }
+    if (typeof payload?.subscription_required === 'boolean') {
+      error.subscriptionRequired = payload.subscription_required;
+    }
+    if (typeof payload?.ui_state === 'string') {
+      error.uiState = payload.ui_state;
+    }
+  } catch {
+    // Keep raw HTTP error shape when body isn't JSON.
+  }
+
+  return error;
+};
+
 export async function* streamNdjson(
   url: string,
   init?: RequestInit,
@@ -213,7 +248,7 @@ export async function* streamNdjson(
     });
 
     if (xhr.status < 200 || xhr.status >= 300) {
-      const error = new Error(`HTTP ${xhr.status}: ${xhr.statusText}`);
+      const error = buildHttpError(xhr.status, xhr.statusText, xhr.responseText || '');
       queue.push(error);
       if (resolveNext) {
         resolveNext();

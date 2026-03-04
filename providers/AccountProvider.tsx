@@ -51,6 +51,7 @@ import {
 } from '@/utils/api';
 
 const USER_HASH_STORAGE_KEY_PREFIX = 'pryv_user_hash_';
+const ACTIVE_USER_HASH_STORAGE_KEY = 'pryv_active_user_hash';
 
 const normalizeWalletAddress = (address?: string) => address?.trim().toLowerCase() || '';
 
@@ -113,6 +114,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [userHash, setUserHash] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [hasHydratedSession, setHasHydratedSession] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const userHashCacheByWalletRef = useRef<Map<string, string>>(new Map());
   const userHashRequestByWalletRef = useRef<Map<string, Promise<string | null>>>(new Map());
@@ -120,6 +122,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const hasFetchedUserRef = useRef(false);
   const authConfigMissingRef = useRef(false);
   const lastAccountAddressRef = useRef<string | null>(null);
+  const lastAuthStateLogKeyRef = useRef<string>('');
 
   const sleep = useCallback((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)), []);
 
@@ -130,13 +133,41 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const clearWalletScopedHashCache = useCallback((address?: string) => {
-    const normalizedAddress = normalizeWalletAddress(address);
-    if (!normalizedAddress) {
-      return;
-    }
-    userHashCacheByWalletRef.current.delete(normalizedAddress);
-    userHashRequestByWalletRef.current.delete(normalizedAddress);
+  useEffect(() => {
+    let isCancelled = false;
+
+    const hydrateSession = async () => {
+      try {
+        const cachedActiveHash = await AsyncStorage.getItem(ACTIVE_USER_HASH_STORAGE_KEY);
+        if (!isCancelled && cachedActiveHash && isValidUserHash(cachedActiveHash)) {
+          console.log('⚡️ [AUTH] Restored active user session from storage');
+          setUserHash(cachedActiveHash);
+          return;
+        }
+
+        const walletAddress = await AsyncStorage.getItem('walletAddress');
+        const cachedWalletHash = walletAddress
+          ? await loadCachedUserHash(walletAddress)
+          : null;
+
+        if (!isCancelled && cachedWalletHash && isValidUserHash(cachedWalletHash)) {
+          console.log('⚡️ [AUTH] Restored wallet-scoped user hash from storage');
+          setUserHash(cachedWalletHash);
+        }
+      } catch (err) {
+        console.warn('⚠️ [AUTH] Failed to hydrate session from storage:', err);
+      } finally {
+        if (!isCancelled) {
+          setHasHydratedSession(true);
+        }
+      }
+    };
+
+    hydrateSession();
+
+    return () => {
+      isCancelled = true;
+    };
   }, []);
 
   const resetAuthState = useCallback((options?: { clearWalletHashCache?: boolean }) => {
@@ -158,6 +189,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       const keysToRemove = keys.filter(
         (key) =>
           key.startsWith(USER_HASH_STORAGE_KEY_PREFIX) ||
+          key === ACTIVE_USER_HASH_STORAGE_KEY ||
           key.startsWith('pryv_password_verified_') ||
           key === 'walletAddress' ||
           key === PII_SETTINGS_STORAGE_KEY ||
@@ -185,29 +217,25 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     resetAuthState();
   }, [clearAuthStorage, disconnect, resetAuthState, wallet]);
 
-  // Clear user data when account changes or disconnects
+  // Keep auth state stable across transient account disconnects/reconnects.
+  // We only clear auth state on explicit logout().
   useEffect(() => {
     const currentAddress = normalizeWalletAddress(account?.address);
-    const previousAddress = lastAccountAddressRef.current;
 
     if (!currentAddress) {
-      console.log('🔄 [AUTH] Account disconnected, clearing user data');
-      if (previousAddress) {
-        clearWalletScopedHashCache(previousAddress);
+      if (lastAccountAddressRef.current) {
+        console.log('⏳ [AUTH] Account temporarily unavailable, preserving session');
       }
+      // Do not clear userHash/session here; user requested reset only on sign-out.
       lastAccountAddressRef.current = null;
-      resetAuthState();
       return;
     }
 
-    if (previousAddress && previousAddress !== currentAddress) {
-      console.log('🔄 [AUTH] Account changed, clearing previous user data');
-      clearWalletScopedHashCache(previousAddress);
-      resetAuthState({ clearWalletHashCache: false });
+    if (!lastAccountAddressRef.current) {
+      console.log('✅ [AUTH] Account available');
     }
-
     lastAccountAddressRef.current = currentAddress;
-  }, [account?.address, clearWalletScopedHashCache, resetAuthState]);
+  }, [account?.address]);
 
   // Hydrate user hash from storage so returning users can skip the signature round-trip
   useEffect(() => {
@@ -295,13 +323,16 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
         const requestUrl = new URL(baseUrl);
         attachWalletQueryAuth(requestUrl, resolvedWalletAddress, userHashMessage, signature);
+        console.log('🌐 [AUTH] User-hash endpoint:', `${requestUrl.origin}${requestUrl.pathname}`);
 
-        for (const delay of retryDelaysMs) {
+        for (let i = 0; i < retryDelaysMs.length; i += 1) {
+          const delay = retryDelaysMs[i];
           if (delay) {
             await sleep(delay);
           }
 
           try {
+            console.log('🔄 [AUTH] Requesting user-hash attempt', i + 1, 'of', retryDelaysMs.length);
             const res = await fetch(requestUrl.toString(), {
               method: 'GET',
               headers: {
@@ -324,6 +355,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
               const transient = res.status === 429 || res.status >= 500;
               const errorMessage = `Backend returned status ${res.status}`;
               console.error('❌ [AUTH] Failed to get user hash:', { status: res.status });
+              console.error(
+                '❌ [AUTH] user-hash response (truncated):',
+                responseText.slice(0, 240)
+              );
 
               if (transient) {
                 lastError = new Error(errorMessage);
@@ -362,6 +397,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             console.log('✅ [AUTH] User hash retrieved successfully');
             return responseUserHash;
           } catch (err: any) {
+            console.error(
+              '❌ [AUTH] user-hash request attempt failed:',
+              err?.name || 'Error',
+              err?.message || String(err)
+            );
             lastError = err instanceof Error ? err : new Error('Failed to obtain user hash');
           }
         }
@@ -395,6 +435,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           userHashCacheByWalletRef.current.set(normalizedWalletAddress, hash);
           setUserHash(hash);
           cacheUserHash(normalizedWalletAddress, hash);
+          AsyncStorage.setItem(ACTIVE_USER_HASH_STORAGE_KEY, hash).catch((err) => {
+            console.warn('⚠️ [AUTH] Failed to cache active user hash:', err);
+          });
         }
         return hash;
       })
@@ -427,7 +470,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const fetchUser = useCallback(async (options?: { force?: boolean }) => {
     if (userHash == null) return;
     if (!account) {
-      setError('Wallet account not available');
+      // Account may be temporarily unavailable during provider hydration.
       return;
     }
 
@@ -482,13 +525,16 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
         const requestUrl = new URL(baseUrl);
         attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
+        console.log('🌐 [AUTH] User endpoint:', `${requestUrl.origin}${requestUrl.pathname}`);
 
-        for (const delay of retryDelaysMs) {
+        for (let i = 0; i < retryDelaysMs.length; i += 1) {
+          const delay = retryDelaysMs[i];
           if (delay) {
             await sleep(delay);
           }
 
           try {
+            console.log('🔄 [AUTH] Requesting user profile attempt', i + 1, 'of', retryDelaysMs.length);
             const res = await fetch(requestUrl.toString(), {
               method: 'GET',
               headers: {
@@ -510,6 +556,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
               const transient = res.status === 429 || res.status >= 500;
               const errorMessage = `Failed to fetch user (${res.status})`;
               console.error('❌ [AUTH] User endpoint error:', { status: res.status });
+              console.error(
+                '❌ [AUTH] user response (truncated):',
+                responseText.slice(0, 240)
+              );
 
               if (transient) {
                 lastError = new Error(errorMessage);
@@ -546,6 +596,11 @@ export function AccountProvider({ children }: { children: ReactNode }) {
             }
             return;
           } catch (err: any) {
+            console.error(
+              '❌ [AUTH] user request attempt failed:',
+              err?.name || 'Error',
+              err?.message || String(err)
+            );
             lastError = err instanceof Error ? err : new Error('Failed to fetch user');
           }
         }
@@ -594,18 +649,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (account?.address) {
       AsyncStorage.setItem('walletAddress', account.address);
-    } else {
-      // User logged out - clear wallet address and password verification
-      AsyncStorage.removeItem('walletAddress');
-
-      // Clear all password verifications (in case user had multiple wallets)
-      AsyncStorage.getAllKeys().then(keys => {
-        const passwordKeys = keys.filter(key => key.startsWith('pryv_password_verified_'));
-        if (passwordKeys.length > 0) {
-          console.log('🔒 [AUTH] Clearing password verifications on logout:', passwordKeys.length);
-          AsyncStorage.multiRemove(passwordKeys);
-        }
-      });
     }
   }, [account?.address]);
 
@@ -623,8 +666,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     wallet,
     user,
     userHash,
-    isAuthenticated: !!account && !!userHash,
-    isLoading,
+    isAuthenticated: !!userHash,
+    isLoading: isLoading || !hasHydratedSession,
     error: error,
     walletAddressDisplayString,
     refreshUser,
@@ -633,12 +676,18 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   // Log authentication state changes
   useEffect(() => {
-    console.log('🔐 [AUTH] Authentication state:', {
+    const snapshot = {
       hasAccount: !!account,
       hasUserHash: !!userHash,
       userHashLength: userHash?.length || 0,
-      isAuthenticated: !!account && !!userHash,
-    });
+      isAuthenticated: !!userHash,
+    };
+    const nextKey = JSON.stringify(snapshot);
+    if (lastAuthStateLogKeyRef.current === nextKey) {
+      return;
+    }
+    lastAuthStateLogKeyRef.current = nextKey;
+    console.log('🔐 [AUTH] Authentication state:', snapshot);
   }, [account, userHash]);
 
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;

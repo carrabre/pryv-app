@@ -18,7 +18,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Colors } from "../constants/Colors";
 import { AccountProvider, useAccount } from "@/providers/AccountProvider";
 import { ThemeProvider, useTheme } from "@/providers/ThemeProvider";
-import { SubscriptionProvider } from "@/providers/SubscriptionProvider";
+import { SubscriptionProvider, useSubscriptionContext } from "@/providers/SubscriptionProvider";
 import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { NotificationsProvider } from "@/providers/NotificationsProvider";
@@ -53,12 +53,19 @@ function disableConsoleOutput() {
 	console.trace = noop;
 }
 
-disableConsoleOutput();
+const shouldDisableConsole =
+	!__DEV__ &&
+	(process.env.EXPO_PUBLIC_DISABLE_CONSOLE || "").toLowerCase() === "true";
+
+if (shouldDisableConsole) {
+	disableConsoleOutput();
+}
 
 function RootLayoutNav() {
 	const router = useRouter();
 	const segments = useSegments();
-	const { isAuthenticated, error, refreshUser } = useAccount();
+	const { isAuthenticated, isLoading, error, refreshUser } = useAccount();
+	const { checking: checkingSubscription } = useSubscriptionContext();
 	const { colorScheme } = useTheme();
 
 	useSpeechToTextPreload(true);
@@ -147,12 +154,15 @@ function RootLayoutNav() {
 		const firstSegment = segments[0];
 		const inAuthGroup = firstSegment === 'login';
 
-		if (!isAuthenticated && !inAuthGroup) {
+		if (!isAuthenticated && !isLoading && !inAuthGroup) {
 			router.replace('/login');
-		} else if (isAuthenticated && inAuthGroup) {
+			return;
+		}
+
+		if (isAuthenticated && inAuthGroup) {
 			router.replace('/chat');
 		}
-	}, [isAuthenticated, router, segments]);
+	}, [checkingSubscription, isAuthenticated, isLoading, router, segments]);
 
 	if (error) {
 		return (
@@ -164,6 +174,10 @@ function RootLayoutNav() {
 				<ErrorScreen message={error} onRetry={refreshUser} />
 			</NavigationThemeProvider>
 		);
+	}
+
+	if (isAuthenticated && checkingSubscription) {
+		return <LoadingScreen />;
 	}
 
 	return (

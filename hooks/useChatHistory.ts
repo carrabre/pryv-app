@@ -51,6 +51,11 @@ export interface UseChatHistoryReturn {
   getCachedMessagePiiSegments: (chatId: string, messageId: string) => PiiSegment[] | undefined;
 }
 
+const RETRY_DELAYS_MS = [0, 600, 1800];
+const MIN_FETCH_INTERVAL_MS = 4000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const toMilliseconds = (value: number): number => {
   if (!Number.isFinite(value)) {
     return 0;
@@ -161,9 +166,6 @@ export function useChatHistory(
   const lastFetchedAtRef = useRef<number>(0);
   const activeUserRef = useRef<string | null>(userId || null);
   const lastResetUserRef = useRef<string | null>(userId || null);
-  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-  const retryDelaysMs = [0, 600, 1800];
-  const minFetchIntervalMs = 4000;
   activeUserRef.current = userId || null;
 
   useEffect(() => {
@@ -246,7 +248,7 @@ export function useChatHistory(
     if (
       !force &&
       lastFetchedUserRef.current === uid &&
-      now - lastFetchedAtRef.current < minFetchIntervalMs
+      now - lastFetchedAtRef.current < MIN_FETCH_INTERVAL_MS
     ) {
       console.log('ℹ️  [CHAT HISTORY] Recently fetched, skipping duplicate request');
       return;
@@ -264,29 +266,29 @@ export function useChatHistory(
     }
 
     const resolvedWalletAddress = walletAddress?.trim();
-    if (!resolvedWalletAddress) {
-      setError('Wallet address not available');
-      return;
-    }
-    if (!signMessage) {
-      setError('Wallet signature not available');
-      return;
-    }
+    const canUseWalletAuth = Boolean(resolvedWalletAddress && signMessage);
 
-    let authMessage: string;
-    let signature: string;
-    try {
-      authMessage = buildAuthMessage('chat_history_read');
-      signature = await signMessage(authMessage);
-    } catch (err: any) {
-      console.error('❌ [CHAT HISTORY] Failed to sign auth message:', err);
-      setError(err?.message || 'Failed to sign auth message');
-      return;
+    let authMessage: string | undefined;
+    let signature: string | undefined;
+    if (canUseWalletAuth) {
+      try {
+        authMessage = buildAuthMessage('chat_history_read');
+        signature = await signMessage!(authMessage);
+      } catch (err: any) {
+        console.warn(
+          '⚠️ [CHAT HISTORY] Failed to sign auth message, falling back to unsigned fetch:',
+          err
+        );
+      }
+    } else {
+      console.log('ℹ️  [CHAT HISTORY] Wallet auth not ready, using unsigned history fetch');
     }
 
     const requestUrl = new URL(url);
     requestUrl.searchParams.set('userId', uid);
-    attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
+    if (resolvedWalletAddress && authMessage && signature) {
+      attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
+    }
 
     const requestPromise = (async () => {
       const isActiveUser = () => activeUserRef.current === uid;
@@ -299,7 +301,7 @@ export function useChatHistory(
 
       let lastError: Error | null = null;
 
-      for (const delay of retryDelaysMs) {
+      for (const delay of RETRY_DELAYS_MS) {
         if (delay) {
           await sleep(delay);
         }
@@ -311,11 +313,13 @@ export function useChatHistory(
             method: 'GET',
             headers: {
               'Content-Type': 'application/json',
-              ...(buildWalletAuthHeaders(
-                resolvedWalletAddress,
-                authMessage,
-                signature
-              ) as Record<string, string>),
+              ...(resolvedWalletAddress && authMessage && signature
+                ? (buildWalletAuthHeaders(
+                    resolvedWalletAddress,
+                    authMessage,
+                    signature
+                  ) as Record<string, string>)
+                : {}),
             },
           });
 
@@ -400,7 +404,7 @@ export function useChatHistory(
 
     historyRequestRef.current = requestPromise;
     return requestPromise;
-  }, [minFetchIntervalMs, retryDelaysMs, signMessage, sleep, walletAddress]);
+  }, [signMessage, walletAddress]);
 
   const fetchChat = useCallback(
     async (uid: string, chatId: string): Promise<ChatPayload | null> => {
@@ -416,20 +420,29 @@ export function useChatHistory(
         }
 
         const resolvedWalletAddress = walletAddress?.trim();
-        if (!resolvedWalletAddress) {
-          throw new Error('Wallet address not available');
-        }
-        if (!signMessage) {
-          throw new Error('Wallet signature not available');
-        }
+        const canUseWalletAuth = Boolean(resolvedWalletAddress && signMessage);
 
-        const authMessage = buildAuthMessage('chat_read');
-        const signature = await signMessage(authMessage);
+        let authMessage: string | undefined;
+        let signature: string | undefined;
+        if (canUseWalletAuth) {
+          try {
+            authMessage = buildAuthMessage('chat_read');
+            signature = await signMessage!(authMessage);
+          } catch (err) {
+            console.warn(
+              '⚠️ [CHAT HISTORY] Failed to sign chat fetch auth, falling back to unsigned request'
+            );
+          }
+        } else {
+          console.log('ℹ️  [CHAT HISTORY] Wallet auth not ready, using unsigned chat fetch');
+        }
 
         const requestUrl = new URL(url);
         requestUrl.searchParams.set('userId', uid);
         requestUrl.searchParams.set('chatId', chatId);
-        attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
+        if (resolvedWalletAddress && authMessage && signature) {
+          attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
+        }
 
         console.log('💬 [CHAT HISTORY] Fetching individual chat');
         void diagLog('chat.fetch_chat.start', { chatId, hasUserId: Boolean(uid) });
@@ -438,11 +451,13 @@ export function useChatHistory(
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
-            ...(buildWalletAuthHeaders(
-              resolvedWalletAddress,
-              authMessage,
-              signature
-            ) as Record<string, string>),
+            ...(resolvedWalletAddress && authMessage && signature
+              ? (buildWalletAuthHeaders(
+                  resolvedWalletAddress,
+                  authMessage,
+                  signature
+                ) as Record<string, string>)
+              : {}),
           },
         });
 

@@ -22,6 +22,7 @@ export const API_ENDPOINTS = {
   subscriptionStatus: '/subscription-status',
   chatHistory: '/chat-history',
   chat: '/chat',
+  models: '/v1/models',
   waitlist: '/waitlist',
 } as const;
 

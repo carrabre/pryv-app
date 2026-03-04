@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { useEffect, useRef } from 'react';
 import { useAppleIapSubscription } from './useAppleIapSubscription';
 import {
   useStripeSubscription,
@@ -17,13 +18,27 @@ export function useSubscription(
     APPLE_IAP_ENABLED && Platform.OS === 'ios' && userId
   );
 
-  console.log('🚀 [SUBSCRIPTION] Hook init', {
-    enabled,
-    prefersApple,
-    hasUserId: Boolean(userId),
-    platform: Platform.OS,
-    appleIapEnabled: APPLE_IAP_ENABLED,
-  });
+  const lastInitLogKeyRef = useRef<string>('');
+  useEffect(() => {
+    const nextKey = [
+      String(enabled),
+      String(prefersApple),
+      String(Boolean(userId)),
+      Platform.OS,
+      String(APPLE_IAP_ENABLED),
+    ].join('|');
+    if (lastInitLogKeyRef.current === nextKey) {
+      return;
+    }
+    lastInitLogKeyRef.current = nextKey;
+    console.log('🚀 [SUBSCRIPTION] Hook state', {
+      enabled,
+      prefersApple,
+      hasUserId: Boolean(userId),
+      platform: Platform.OS,
+      appleIapEnabled: APPLE_IAP_ENABLED,
+    });
+  }, [enabled, prefersApple, userId]);
 
   const apple = useAppleIapSubscription({
     ...options,

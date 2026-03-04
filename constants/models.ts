@@ -4,13 +4,11 @@
  */
 
 export type ModelId =
-  | 'gpt-5.1'
   | 'gpt-5.2'
-  | 'gemini-3-pro-preview'
+  | 'grok-4-1-fast-reasoning'
   | 'claude-sonnet-4-5'
-  | 'claude-opus-4-5'
   | 'claude-opus-4-6'
-  | 'grok-4-1-fast-reasoning';
+  | 'gemini-3.1-pro-preview';
 
 export interface Model {
   id: ModelId;
@@ -24,15 +22,6 @@ export interface Model {
 }
 
 export const Models: Record<ModelId, Model> = {
-  'gpt-5.1': {
-    id: 'gpt-5.1',
-    name: 'GPT 5.1',
-    provider: 'openai',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Previous GPT generation with strong reasoning',
-  },
   'gpt-5.2': {
     id: 'gpt-5.2',
     name: 'GPT 5.2',
@@ -40,43 +29,7 @@ export const Models: Record<ModelId, Model> = {
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    description: 'Newest GPT model with enhanced reasoning and tools',
-  },
-  'gemini-3-pro-preview': {
-    id: 'gemini-3-pro-preview',
-    name: 'Gemini 3 Pro Preview',
-    provider: 'google',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Preview of the forthcoming Gemini 3 Pro model',
-  },
-  'claude-sonnet-4-5': {
-    id: 'claude-sonnet-4-5',
-    name: 'Claude Sonnet 4.5',
-    provider: 'anthropic',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: false,
-    description: 'Anthropic\'s latest model',
-  },
-  'claude-opus-4-5': {
-    id: 'claude-opus-4-5',
-    name: 'Claude Opus 4.5',
-    provider: 'anthropic',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: false,
-    description: 'Anthropic\'s frontier model',
-  },
-  'claude-opus-4-6': {
-    id: 'claude-opus-4-6',
-    name: 'Claude Opus 4.6',
-    provider: 'anthropic',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: false,
-    description: 'Anthropic\'s newest frontier model',
+    description: 'Latest GPT model',
   },
   'grok-4-1-fast-reasoning': {
     id: 'grok-4-1-fast-reasoning',
@@ -85,7 +38,34 @@ export const Models: Record<ModelId, Model> = {
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    description: 'Latest Grok 4.1 fast reasoning model',
+    description: 'xAI fast reasoning model',
+  },
+  'claude-sonnet-4-5': {
+    id: 'claude-sonnet-4-5',
+    name: 'Claude Sonnet 4.5',
+    provider: 'anthropic',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    description: 'Anthropic Sonnet model',
+  },
+  'claude-opus-4-6': {
+    id: 'claude-opus-4-6',
+    name: 'Claude Opus 4.6',
+    provider: 'anthropic',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    description: 'Anthropic Opus model',
+  },
+  'gemini-3.1-pro-preview': {
+    id: 'gemini-3.1-pro-preview',
+    name: 'Gemini 3.1 Pro Preview',
+    provider: 'google',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    description: 'Google Gemini preview model',
   },
 };
 
@@ -96,7 +76,7 @@ export function getModel(id: ModelId): Model {
 }
 
 export const DEFAULT_VISION_MODEL: ModelId = 'gpt-5.2';
-export const DEFAULT_PDF_MODEL: ModelId = 'claude-sonnet-4-5';
+export const DEFAULT_PDF_MODEL: ModelId = 'gpt-5.2';
 export const DEFAULT_WEB_SEARCH_MODEL: ModelId = 'gpt-5.2';
 export const DEFAULT_VIDEO_MODEL: ModelId = 'gpt-5.2';
 

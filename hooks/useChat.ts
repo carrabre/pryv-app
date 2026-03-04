@@ -5,7 +5,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { Platform } from 'react-native';
-import { streamNdjson } from '@/utils/ndjson';
+import { streamNdjson, type NdjsonHttpError } from '@/utils/ndjson';
 import { diagLog } from '@/utils/diagnostics';
 import { buildTeeEnclaveUrl, MAX_VIDEO_FILES, MAX_VISION_IMAGES } from '@/constants/api';
 import {
@@ -204,6 +204,13 @@ export interface UsageLimitInfo {
   usdSpentInPeriod?: number;
 }
 
+export interface PromptEntitlementState {
+  state: 'subscription_required' | 'subscription_check_failed';
+  code?: string;
+  uiState?: string;
+  message: string;
+}
+
 export interface UseChatOptions {
   id?: string;
   userId?: string;
@@ -250,6 +257,7 @@ export interface UseChatReturn {
   dataStream: StreamData | null;
   chatId: string;
   limitInfo: UsageLimitInfo | null;
+  entitlementState: PromptEntitlementState | null;
   askAi: (prompt: string, options?: AskAiOptions) => Promise<void>;
   buildPromptRequest: (prompt: string, options?: AskAiOptions) => BuildPromptResult;
   sendPromptRequest: (options: SendPromptOptions) => Promise<SendPromptResult | void>;
@@ -259,6 +267,7 @@ export interface UseChatReturn {
   loadChat: (newChatId: string, messages: ChatMessage[]) => void;
   startNewChat: () => void;
   clearLimitInfo: () => void;
+  clearEntitlementState: () => void;
 }
 
 export function useChat({
@@ -276,6 +285,7 @@ export function useChat({
   const [status, setStatus] = useState<ChatStatus>('ready');
   const [dataStream, setDataStream] = useState<StreamData | null>(null);
   const [limitInfo, setLimitInfo] = useState<UsageLimitInfo | null>(null);
+  const [entitlementState, setEntitlementState] = useState<PromptEntitlementState | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const lastPromptRef = useRef<string>('');
   const activeChatIdRef = useRef(chatId);
@@ -285,6 +295,10 @@ export function useChat({
 
   const clearLimitInfo = useCallback(() => {
     setLimitInfo(null);
+  }, []);
+
+  const clearEntitlementState = useCallback(() => {
+    setEntitlementState(null);
   }, []);
 
   useEffect(() => {
@@ -311,6 +325,7 @@ export function useChat({
     setStatus('ready');
     setDataStream(null);
     setLimitInfo(null);
+    setEntitlementState(null);
     lastPromptRef.current = '';
   }, [identityKey]);
 
@@ -517,6 +532,7 @@ export function useChat({
 
       // Request send haptic (after validation succeeds)
       hapticMedium();
+      setEntitlementState(null);
 
       updateMessagesIfActive((prev) => [...prev, userMessage]);
       setStatusIfActive('submitted');
@@ -1011,6 +1027,20 @@ export function useChat({
           }
 
           if (obj.error) {
+            if (
+              (obj.code === 'SUBSCRIPTION_REQUIRED' || obj.subscription_required === true) &&
+              isChatActive() &&
+              isRequestActive()
+            ) {
+              setEntitlementState({
+                state: 'subscription_required',
+                code: typeof obj.code === 'string' ? obj.code : undefined,
+                uiState: typeof obj.ui_state === 'string' ? obj.ui_state : undefined,
+                message: 'Subscription required. Please choose a paid plan to continue.',
+              });
+              markRequestDone();
+              return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
+            }
             console.error('❌ [CHAT] Stream error:', obj.error);
             hapticErrorOnce();
             stopStreamTicker();
@@ -1058,6 +1088,42 @@ export function useChat({
         setStatusIfActive('ready');
         return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
       } catch (error: any) {
+        const ndjsonError = error as Partial<NdjsonHttpError> | undefined;
+        const errorCode = typeof ndjsonError?.code === 'string' ? ndjsonError.code : undefined;
+        const hasSubscriptionRequiredFlag = ndjsonError?.subscriptionRequired === true;
+        const uiState = typeof ndjsonError?.uiState === 'string' ? ndjsonError.uiState : undefined;
+        const statusCode =
+          typeof ndjsonError?.status === 'number' ? ndjsonError.status : undefined;
+
+        if (
+          statusCode === 402 &&
+          (errorCode === 'SUBSCRIPTION_REQUIRED' || hasSubscriptionRequiredFlag)
+        ) {
+          if (isChatActive() && isRequestActive()) {
+            setEntitlementState({
+              state: 'subscription_required',
+              code: errorCode,
+              uiState,
+              message: 'Subscription required. Please choose a paid plan to continue.',
+            });
+            markRequestDone();
+          }
+          return;
+        }
+
+        if (statusCode === 503 && errorCode === 'SUBSCRIPTION_CHECK_FAILED') {
+          if (isChatActive() && isRequestActive()) {
+            setEntitlementState({
+              state: 'subscription_check_failed',
+              code: errorCode,
+              uiState,
+              message: 'Subscription check is temporarily unavailable. Please retry in a moment.',
+            });
+            markRequestDone();
+          }
+          return;
+        }
+
         if (error.name === 'AbortError') {
           console.log('Request aborted');
           stopStreamTicker();
@@ -1181,6 +1247,7 @@ export function useChat({
     dataStream,
     chatId,
     limitInfo,
+    entitlementState,
     askAi,
     buildPromptRequest,
     sendPromptRequest,
@@ -1190,5 +1257,6 @@ export function useChat({
     loadChat,
     startNewChat,
     clearLimitInfo,
+    clearEntitlementState,
   };
 }

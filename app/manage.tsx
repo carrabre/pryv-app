@@ -130,17 +130,17 @@ export default function ManageScreen() {
   const statusLabel = cancellationScheduled
     ? 'Cancelling at period end'
     : capitalize(subscriptionStatus.status) ||
-      (subscriptionStatus.hasSubscription ? 'Active' : 'Free plan');
+      (subscriptionStatus.hasSubscription ? 'Active' : 'Subscription required');
   const providerLabel = appleEntitlementDetected
     ? 'Apple In-App Purchase'
     : entitlementProvider === 'stripe'
     ? 'Stripe'
-    : 'Not subscribed';
+    : 'No active subscription';
   const manageCtaLabel = appleEntitlementDetected ? 'Manage on Apple' : 'Manage Subscription';
   // Temporarily hide Restore Purchases to avoid duplicate rewards issuances.
   const showRestorePurchases = false;
-  const needsAppleRestoreNotice = appleEntitlementDetected && usageData.tier === 'free';
-  const showManageButton = appleEntitlementDetected || usageData.tier !== 'free';
+  const needsAppleRestoreNotice = appleEntitlementDetected && !subscriptionStatus.hasSubscription;
+  const showManageButton = appleEntitlementDetected || subscriptionStatus.hasSubscription;
   const showBillingRow =
     Boolean(periodEndLabel) && (!appleEntitlementDetected || cancellationScheduled);
 
@@ -360,7 +360,7 @@ export default function ManageScreen() {
                 <Text style={[styles.cardLabel, { color: subtext }]}>Current Plan</Text>
                 <View style={styles.tierBadge}>
                   <Text style={[styles.tierText, { color: brandBlue }]}>
-                    {(usageData.tier ?? 'free').toUpperCase()}
+                    {(subscriptionStatus.hasSubscription ? usageData.tier : 'none')?.toUpperCase()}
                   </Text>
                 </View>
               </View>
@@ -458,7 +458,7 @@ export default function ManageScreen() {
                 />
               ) : (
                 <Button
-                  title="Upgrade to Pro"
+                  title="View Paid Plans"
                   variant="default"
                   style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
                   onPress={() => {

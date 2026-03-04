@@ -4,7 +4,7 @@
  * Fetches subscription data at app level so it's ready before user navigates to settings
  */
 
-import React, { createContext, useContext, ReactNode } from 'react';
+import React, { createContext, useContext, ReactNode, useCallback, useEffect, useRef } from 'react';
 import { useSubscription, UseSubscriptionReturn } from '@/hooks/useSubscription';
 import { useAccount } from '@/providers/AccountProvider';
 
@@ -16,21 +16,46 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const { account, userHash } = useAccount();
   
   // Fetch subscription data at app level - always enabled when authenticated
-  const isAuthenticated = Boolean(account && userHash);
+  const isAuthenticated = Boolean(userHash);
+  const canCheckSubscription = isAuthenticated && Boolean(account?.address);
 
-  React.useEffect(() => {
-    console.log('🚀 [SUBSCRIPTION PROVIDER] Mounted', {
+  useEffect(() => {
+    console.log('🚀 [SUBSCRIPTION PROVIDER] Mounted');
+  }, []);
+
+  const lastAuthKeyRef = useRef<string>('');
+  useEffect(() => {
+    const nextKey = [
+      String(Boolean(account)),
+      String(Boolean(userHash)),
+      String(isAuthenticated),
+    ].join('|');
+    if (lastAuthKeyRef.current === nextKey) {
+      return;
+    }
+    lastAuthKeyRef.current = nextKey;
+    console.log('🚀 [SUBSCRIPTION PROVIDER] Auth state', {
       hasAccount: Boolean(account),
       hasUserHash: Boolean(userHash),
       isAuthenticated,
     });
-  }, [account, userHash, isAuthenticated]);
+  }, [account, isAuthenticated, userHash]);
+
+  const signSubscriptionMessage = useCallback(
+    (message: string) => {
+      if (!account) {
+        throw new Error('Wallet not connected');
+      }
+      return account.signMessage({ message });
+    },
+    [account]
+  );
 
   const subscriptionData = useSubscription({
     walletAddress: account?.address,
-    signMessage: account ? (message: string) => account.signMessage({ message }) : undefined,
+    signMessage: account ? signSubscriptionMessage : undefined,
     userId: userHash || undefined,
-    enabled: isAuthenticated, // Avoid IAP noise until the user is fully authenticated
+    enabled: canCheckSubscription, // Skip checks until wallet signing prerequisites exist
   });
 
   return (
@@ -47,4 +72,3 @@ export function useSubscriptionContext() {
   }
   return context;
 }
-
