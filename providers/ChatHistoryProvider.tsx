@@ -14,14 +14,29 @@ const ChatHistoryContext = createContext<ChatHistoryContextValue | null>(null);
 
 export function ChatHistoryProvider({ children }: { children: ReactNode }) {
   const { userHash, isAuthenticated, account } = useAccount();
+  const walletAddress = account?.address?.trim();
 
   useEffect(() => {
-    console.log('🚀 [CHAT HISTORY PROVIDER] Mounted', {
+    console.log('🚀 [CHAT HISTORY PROVIDER] Mounted');
+  }, []);
+
+  const lastAuthKeyRef = React.useRef<string>('');
+  useEffect(() => {
+    const nextKey = [
+      String(Boolean(account)),
+      String(Boolean(userHash)),
+      String(isAuthenticated),
+    ].join('|');
+    if (lastAuthKeyRef.current === nextKey) {
+      return;
+    }
+    lastAuthKeyRef.current = nextKey;
+    console.log('🚀 [CHAT HISTORY PROVIDER] Auth state', {
       hasAccount: Boolean(account),
       hasUserHash: Boolean(userHash),
       isAuthenticated,
     });
-  }, [account, userHash, isAuthenticated]);
+  }, [account, isAuthenticated, userHash]);
 
   const signHistoryMessage = useCallback(
     (message: string) => {
@@ -35,17 +50,37 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
   
   // Fetch chat history at app level - always enabled when authenticated
   const chatHistoryData = useChatHistory(userHash || undefined, {
-    walletAddress: account?.address,
-    signMessage: signHistoryMessage,
+    walletAddress,
+    signMessage: walletAddress ? signHistoryMessage : undefined,
   });
+  const { fetchChatHistory } = chatHistoryData;
   
   // Auto-fetch chat history when user authenticates
+  const lastPrefetchKeyRef = React.useRef<string>('');
   useEffect(() => {
-    if (isAuthenticated && userHash) {
-      console.log('📜 [CHAT HISTORY PROVIDER] User authenticated, prefetching chat history');
-      chatHistoryData.fetchChatHistory(userHash);
+    if (!isAuthenticated || !userHash) {
+      lastPrefetchKeyRef.current = '';
+      return;
     }
-  }, [isAuthenticated, userHash]);
+
+    if (!walletAddress) {
+      return;
+    }
+
+    const prefetchKey = `${userHash}:${walletAddress.toLowerCase()}`;
+    if (lastPrefetchKeyRef.current === prefetchKey) {
+      return;
+    }
+
+    console.log('📜 [CHAT HISTORY PROVIDER] Prefetching chat history');
+    fetchChatHistory(userHash)
+      .then(() => {
+        lastPrefetchKeyRef.current = prefetchKey;
+      })
+      .catch((err) => {
+        console.warn('⚠️ [CHAT HISTORY PROVIDER] Prefetch failed:', err);
+      });
+  }, [fetchChatHistory, isAuthenticated, userHash, walletAddress]);
 
   return (
     <ChatHistoryContext.Provider value={chatHistoryData}>
@@ -61,4 +96,3 @@ export function useChatHistoryContext() {
   }
   return context;
 }
-

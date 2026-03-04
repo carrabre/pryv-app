@@ -19,7 +19,6 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import { inAppWallet } from 'thirdweb/wallets/in-app';
-import { createWallet } from 'thirdweb/wallets';
 import { PryvLogo } from '@/components/PryvLogo';
 import { LoadingScreen } from '@/components/LoadingScreen';
 import { hapticLight } from '@/utils/haptics';
@@ -36,8 +35,6 @@ const wallets = [
     //   sponsorGas: true,
     // },
   }),
-  createWallet('io.metamask'),
-  createWallet('com.coinbase.wallet'),
 ];
 
 export default function LoginScreen() {
@@ -88,7 +85,7 @@ export default function LoginScreen() {
           </Text>
         </View>
 
-        {/* Connect wallet */}
+        {/* Sign in */}
         <View style={styles.connectContainer}>
           {showAuthProgress ? (
             <View style={styles.inlineNotice}>

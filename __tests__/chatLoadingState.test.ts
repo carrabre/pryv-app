@@ -1,4 +1,4 @@
-import { shouldShowThinkingAnimation } from '@/app/chatLoadingState';
+import { shouldShowThinkingAnimation } from '@/utils/chatLoadingState';
 
 describe('shouldShowThinkingAnimation', () => {
   it('returns true while async reconciliation is pending even if status is ready', () => {

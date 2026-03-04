@@ -19,9 +19,11 @@ const configuredOrigins = String(process.env.CORS_ORIGINS || '')
 
 const allowedOrigins = new Set([...defaultAllowedOrigins, ...configuredOrigins]);
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
+const corsOptions = {
+  origin: (
+    origin: string | undefined,
+    callback: (err: Error | null, allow?: boolean) => void
+  ) => {
       // Allow non-browser/native clients that do not send Origin.
       if (!origin) {
         callback(null, true);
@@ -33,19 +35,20 @@ app.use(
       }
       callback(new Error('Not allowed by CORS'));
     },
-    methods: ['GET', 'POST', 'OPTIONS'],
-    allowedHeaders: [
-      'Content-Type',
-      'Accept',
-      'Prefer',
-      'X-Request-Id',
-      'X-Wallet-Address',
-      'X-Auth-Message',
-      'X-Auth-Sig',
-      'X-Auth-Ts',
-    ],
-  })
-);
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: [
+    'Content-Type',
+    'Accept',
+    'Prefer',
+    'X-Request-Id',
+    'X-Wallet-Address',
+    'X-Auth-Message',
+    'X-Auth-Sig',
+    'X-Auth-Ts',
+  ],
+};
+
+app.use(cors(corsOptions));
 app.use(express.json({ limit: '10mb' }));
 
 app.use((req: any, _res: any, next: any) => {
@@ -67,4 +70,3 @@ const host = String(process.env.HOST || '127.0.0.1');
 app.listen(port, host, () => {
   log('info', 'server.started', { extra: { host, port } });
 });
-

@@ -3,7 +3,7 @@
  * Complete UI for viewing pricing plans, subscribing, and managing subscriptions
  */
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -18,7 +18,6 @@ import { useRouter } from 'expo-router';
 import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useAccount } from '@/providers/AccountProvider';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { ConnectWallet } from 'thirdweb/react';
 import { LottieLoading } from '@/components/LottieLoading';
 import { formatHumanDate } from '@/utils/time';
 import {
@@ -167,6 +166,26 @@ export function SubscriptionScreen() {
     : isAppleProvider
     ? 'Manage on Apple'
     : 'Manage Subscription';
+  const isPendingActivation = Boolean(
+    checking &&
+      !isSubscribed &&
+      (subscription?.ui_state === 'pending_activation' ||
+        subscription?.has_pending_update ||
+        loading)
+  );
+  const pendingActivationStartedRef = useRef(false);
+
+  useEffect(() => {
+    if (isPendingActivation) {
+      pendingActivationStartedRef.current = true;
+      return;
+    }
+
+    if (pendingActivationStartedRef.current && isSubscribed && !checking && !loading) {
+      pendingActivationStartedRef.current = false;
+      router.replace('/chat');
+    }
+  }, [checking, isPendingActivation, isSubscribed, loading, router]);
 
   const handleOpenLink = async (url: string) => {
     try {
@@ -194,12 +213,17 @@ export function SubscriptionScreen() {
         </View>
         
         <View style={styles.connectContainer}>
-          <Text style={[styles.title, { color: text }]}>Connect Your Wallet</Text>
+          <Text style={[styles.title, { color: text }]}>Sign In to Continue</Text>
           <Text style={[styles.subtitle, { color: subtext }]}>
-            Please connect your wallet to view and manage subscriptions
+            Sign in to start a paid subscription and unlock chat.
           </Text>
           <View style={styles.connectButtonContainer}>
-            <ConnectWallet />
+            <TouchableOpacity
+              style={[styles.connectLoginButton, { backgroundColor: brandBlue }]}
+              onPress={() => router.replace('/login')}
+            >
+              <Text style={styles.connectLoginButtonText}>Go to Login</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </SafeAreaView>
@@ -219,11 +243,20 @@ export function SubscriptionScreen() {
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.headerSection}>
-          <Text style={[styles.title, { color: text }]}>Subscription Plans</Text>
+          <Text style={[styles.title, { color: text }]}>Choose a Paid Plan</Text>
           <Text style={[styles.subtitle, { color: subtext }]}>
-            Choose the plan that works best for you
+            Pryv is paid-only. Subscribe to access chat.
           </Text>
         </View>
+
+        {isPendingActivation && (
+          <View style={[styles.statusLoading, { paddingTop: 0 }]}>
+            <LottieLoading size={24} />
+            <Text style={[styles.statusText, { color: subtext }]}>
+              Activating subscription...
+            </Text>
+          </View>
+        )}
 
         <View style={[styles.privacyCard, { borderColor: brandBlue, backgroundColor: card }]}>
           <Text style={[styles.privacyTitle, { color: text }]}>Built for private work</Text>
@@ -360,7 +393,7 @@ export function SubscriptionScreen() {
         {/* Help Text */}
         <View style={styles.helpContainer}>
           <Text style={[styles.helpText, { color: subtext }]}>
-            Payments are processed securely through Apple In-App Purchases on iOS and Stripe elsewhere.
+            Chat access is available only with an active paid subscription.
           </Text>
         </View>
 
@@ -422,6 +455,18 @@ const styles = StyleSheet.create({
   },
   connectButtonContainer: {
     marginTop: 24,
+  },
+  connectLoginButton: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  connectLoginButtonText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '600',
   },
   title: {
     fontSize: 28,

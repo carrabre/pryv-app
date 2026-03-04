@@ -53,6 +53,8 @@ export interface SubscriptionStatus {
   cancel_at_period_end?: boolean;
   cancel_at?: number;
   canceled_at?: number;
+  ui_state?: string;
+  has_pending_update?: boolean;
 }
 
 /**

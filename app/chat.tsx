@@ -13,13 +13,10 @@ import {
   Platform,
   TouchableOpacity,
   Text,
-  Modal,
-  Pressable,
   AppState,
   AppStateStatus,
 } from 'react-native';
-import { useRouter } from 'expo-router';
-import { useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
@@ -35,7 +32,6 @@ import { ModelSelector } from '@/components/chat/ModelSelector';
 import { PiiSettingsModal } from '@/components/chat/PiiSettingsModal';
 import { PiiApprovalModal, type PiiPreviewKnobs } from '@/components/pii/PiiApprovalModal';
 import { PryvLogo } from '@/components/PryvLogo';
-import { ThemedButton } from '@/components/ThemedButton';
 import { ChatDrawer } from '@/components/ChatDrawer';
 import { SettingsIcon, SunIcon, MoonIcon, MenuIcon, PlusIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
@@ -53,7 +49,7 @@ import { usePiiSettings } from '@/hooks/usePiiSettings';
 import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
 import { hapticLight } from '@/utils/haptics';
 import { diagLog } from '@/utils/diagnostics';
-import { shouldShowThinkingAnimation } from '@/app/chatLoadingState';
+import { shouldShowThinkingAnimation } from '@/utils/chatLoadingState';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -68,7 +64,7 @@ export default function ChatScreen() {
   const streamStartAtRef = useRef<number | null>(null);
   const firstStreamTokenLoggedRef = useRef(false);
   const thinkingVisibilityRef = useRef<boolean | null>(null);
-  const { account, isAuthenticated, userHash } = useAccount();
+  const { account, isAuthenticated, isLoading: authLoading, userHash } = useAccount();
   const { colorScheme, setThemeMode } = useTheme();
   const chatIdRef = useRef<string | null>(null);
   const lastPromptTitleRef = useRef('New chat');
@@ -79,7 +75,6 @@ export default function ChatScreen() {
   const [input, setInput] = useState('');
   const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-5.2');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [showLimitModal, setShowLimitModal] = useState(false);
   const [showPiiModal, setShowPiiModal] = useState(false);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
@@ -154,7 +149,7 @@ export default function ChatScreen() {
     loadChat,
     startNewChat,
     limitInfo,
-    clearLimitInfo,
+    entitlementState,
     setMessages,
     streamingChatId,
     registerPendingTitle,
@@ -181,6 +176,8 @@ export default function ChatScreen() {
   const backgroundAbortedRef = useRef(false);
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+  const isSubscriptionBlocked =
+    Boolean(limitInfo?.limitReached) || entitlementState?.state === 'subscription_required';
   const shouldShowThinking = shouldShowThinkingAnimation({
     asyncPending,
     status,
@@ -340,10 +337,34 @@ export default function ChatScreen() {
 
   useEffect(() => {
     if (limitInfo?.limitReached) {
-      console.log('🚫 [CHAT SCREEN] Usage limit reached, showing upgrade modal');
-      setShowLimitModal(true);
+      console.log('🚫 [CHAT SCREEN] Usage blocked in read-only mode');
+      setPromptStatus({
+        type: 'error',
+        message: 'Subscription required to send messages. View plans to continue.',
+      });
     }
   }, [limitInfo]);
+
+  useEffect(() => {
+    if (!entitlementState) {
+      return;
+    }
+
+    if (entitlementState.state === 'subscription_required') {
+      setPromptStatus({
+        type: 'error',
+        message: 'Subscription required to send messages. View plans to continue.',
+      });
+      return;
+    }
+
+    if (entitlementState.state === 'subscription_check_failed') {
+      setPromptStatus({
+        type: 'error',
+        message: 'We could not verify your subscription. Please retry in a moment.',
+      });
+    }
+  }, [entitlementState]);
 
   useEffect(() => {
     if (!selectedModelSupportsWebSearch && webSearchEnabled) {
@@ -353,11 +374,11 @@ export default function ChatScreen() {
 
   // Redirect to login if not authenticated
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated && !authLoading) {
       console.log('🔒 [CHAT SCREEN] Not authenticated, redirecting to login');
       router.replace('/login');
     }
-  }, [isAuthenticated]);
+  }, [authLoading, isAuthenticated, router]);
 
   // Prefetch the settings/manage screen so it feels instant when opened
   useEffect(() => {
@@ -388,7 +409,10 @@ export default function ChatScreen() {
 
     if (limitInfo?.limitReached) {
       console.warn('🚫 [CHAT SCREEN] Usage limit reached - blocking submission');
-      setShowLimitModal(true);
+      setPromptStatus({
+        type: 'error',
+        message: 'Subscription required to send messages. View plans to continue.',
+      });
       return;
     }
 
@@ -1298,21 +1322,6 @@ export default function ChatScreen() {
     handleSelectChat(paramChatId);
   }, [chatId, handleSelectChat, inFlightJobId, inFlightRequestId, params?.chatId, userHash]);
 
-  const handleCloseLimitModal = () => {
-    setShowLimitModal(false);
-  };
-
-  const handleUpgrade = () => {
-    setShowLimitModal(false);
-    clearLimitInfo();
-    router.push('/manage');
-  };
-
-  const daysUntilReset =
-    typeof limitInfo?.daysUntilReset === 'number'
-      ? Math.ceil(limitInfo.daysUntilReset)
-      : null;
-
   // Edge swipe gesture to open drawer
   const edgeSwipeGesture = Gesture.Pan()
     .onUpdate((event) => {
@@ -1442,6 +1451,22 @@ export default function ChatScreen() {
               {promptStatus.message}
             </Text>
           )}
+          {isSubscriptionBlocked && (
+            <View style={[styles.subscriptionBanner, { backgroundColor: card, borderColor: border }]}>
+              <Text style={[styles.subscriptionBannerText, { color: subtleText }]}>
+                You can browse chats, but sending new messages requires an active subscription.
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  hapticLight();
+                  router.push('/subscription');
+                }}
+                style={[styles.subscriptionBannerButton, { backgroundColor: brandBlue }]}
+              >
+                <Text style={styles.subscriptionBannerButtonText}>View Plans</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {showScrollToBottom && (
             <TouchableOpacity
@@ -1494,7 +1519,13 @@ export default function ChatScreen() {
               onSubmit={handleSubmit}
               onStop={handleStopStreaming}
               status={status}
-              disabled={!isAuthenticated || !userHash || userHash.length < 10 || isAnotherChatStreaming}
+              disabled={
+                !isAuthenticated ||
+                !userHash ||
+                userHash.length < 10 ||
+                isAnotherChatStreaming ||
+                isSubscriptionBlocked
+              }
               onPressPiiSettings={() => setShowPiiModal(true)}
               piiEnabled={piiEnabled}
               piiCount={piiSettings.entities.length}
@@ -1517,46 +1548,6 @@ export default function ChatScreen() {
           currentChatId={chatId}
           streamingChatId={streamingChatId}
         />
-
-        {/* Usage Limit Modal */}
-        <Modal
-          visible={showLimitModal}
-          transparent
-          animationType="fade"
-          onRequestClose={handleCloseLimitModal}
-        >
-          <Pressable
-            style={styles.modalOverlay}
-            onPress={() => {
-              hapticLight();
-              handleCloseLimitModal();
-            }}
-          >
-            <Pressable
-              style={[
-                styles.limitModalContent,
-                { backgroundColor: card, borderColor: border },
-              ]}
-              onPress={(event) => event.stopPropagation()}
-            >
-              <Text style={[styles.limitModalTitle, { color: text }]}>
-                Usage Limit Reached
-              </Text>
-              <Text style={[styles.limitModalSubtitle, { color: subtleText }]}>
-                You’ve used all available requests on your current plan. Upgrade to continue the conversation.
-              </Text>
-              {daysUntilReset !== null && (
-                <Text style={[styles.limitModalInfo, { color: subtleText }]}>
-                  Resets in about {daysUntilReset} day{daysUntilReset === 1 ? '' : 's'}.
-                </Text>
-              )}
-              <View style={styles.limitModalActions}>
-                <ThemedButton title="Later" variant="secondary" onPress={handleCloseLimitModal} />
-                <ThemedButton title="Upgrade" onPress={handleUpgrade} />
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
 
         <PiiApprovalModal
           visible={approveOpen}
@@ -1683,39 +1674,32 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-  },
-  limitModalContent: {
-    width: '100%',
-    borderRadius: 16,
-    padding: 20,
-    borderWidth: 1,
-    gap: 16,
-  },
-  limitModalTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-  },
-  limitModalSubtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  limitModalInfo: {
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  limitModalActions: {
-    flexDirection: 'row',
-    gap: 12,
-  },
   promptStatusText: {
     marginTop: 8,
     fontSize: 12,
     textAlign: 'center',
+  },
+  subscriptionBanner: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    gap: 10,
+  },
+  subscriptionBannerText: {
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
+  },
+  subscriptionBannerButton: {
+    alignSelf: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  subscriptionBannerButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

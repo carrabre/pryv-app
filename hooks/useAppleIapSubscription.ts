@@ -109,13 +109,23 @@ export function useAppleIapSubscription({
     purchaseSub?: { remove: () => void };
     errorSub?: { remove: () => void };
   }>({ attached: false });
+  const lastLogKeyRef = useRef<Record<string, string>>({});
+
+  const logWhenChanged = useCallback((key: string, message: string, payload?: Record<string, unknown>) => {
+    const next = payload ? JSON.stringify(payload) : message;
+    if (lastLogKeyRef.current[key] === next) {
+      return;
+    }
+    lastLogKeyRef.current[key] = next;
+    debugLog(message, ...(payload ? [payload] : []));
+  }, []);
   const pendingPurchaseRef = useRef<{
     resolve: (result: PurchaseResult) => void;
     timeoutId?: ReturnType<typeof setTimeout>;
   } | null>(null);
 
   useEffect(() => {
-    debugLog('🚀 [IAP] Hook init', {
+    logWhenChanged('iap.init', '🚀 [IAP] Hook state', {
       enabled,
       shouldEnable,
       hasUserId: Boolean(userId),
@@ -123,7 +133,7 @@ export function useAppleIapSubscription({
       hasSignMessage: Boolean(signMessage),
       platform: Platform.OS,
     });
-  }, [enabled, shouldEnable, userId, walletAddress, signMessage]);
+  }, [enabled, logWhenChanged, shouldEnable, signMessage, userId, walletAddress]);
 
   useEffect(() => {
     shouldEnableRef.current = shouldEnable;
@@ -187,7 +197,8 @@ export function useAppleIapSubscription({
         return applyEntitlementResponse(entitlement);
       }
 
-      debugLog(
+      logWhenChanged(
+        'iap.poll_backend_confirmation',
         '[IAP] Subscription timestamp did not advance, polling for backend confirmation'
       );
 
@@ -278,7 +289,7 @@ export function useAppleIapSubscription({
     try {
       debugLog('[IAP] Refreshing subscription status', { userId, shouldEnable });
       const entitlement = await fetchSubscriptionStatus(userId, walletAddress!, signMessage!);
-      debugLog('[IAP] Subscription status response', entitlement);
+      logWhenChanged('iap.status_response', '[IAP] Subscription status response', entitlement as any);
       applyEntitlementResponse(entitlement);
       setError(null);
     } catch (err: any) {
@@ -309,18 +320,18 @@ export function useAppleIapSubscription({
     const connect = async () => {
       try {
         if (connectionStateRef.current === 'connected' || connectionStateRef.current === 'connecting') {
-          debugLog('[IAP] Skipping initConnection: already in progress/connected');
+          logWhenChanged('iap.skip_init', '[IAP] Skipping initConnection: already in progress/connected');
           return;
         }
         connectionStateRef.current = 'connecting';
-        debugLog('[IAP] Initializing StoreKit connection…');
+        logWhenChanged('iap.init_connection', '[IAP] Initializing StoreKit connection…');
         await initConnection();
         connectionStateRef.current = 'connected';
         const storeProducts = await fetchProducts({
           skus: Object.values(TIER_TO_PRODUCT_ID),
           type: 'subs',
         });
-        debugLog('[IAP] Fetched StoreKit products:', storeProducts);
+        logWhenChanged('iap.products', '[IAP] Fetched StoreKit products:', { count: storeProducts?.length || 0 });
         refresh();
       } catch (err) {
         connectionStateRef.current = 'idle';
@@ -338,7 +349,7 @@ export function useAppleIapSubscription({
           console.warn('[IAP] Failed to end StoreKit connection', err);
         });
       } else {
-        debugLog('[IAP] Skipping endConnection (not connected)');
+        logWhenChanged('iap.skip_end', '[IAP] Skipping endConnection (not connected)');
       }
     };
   }, [shouldEnable, refresh]);

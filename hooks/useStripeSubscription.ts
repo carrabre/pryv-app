@@ -63,25 +63,75 @@ export function useStripeSubscription({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [pendingActivation, setPendingActivation] = useState(false);
   
   // Track if a request is in flight to prevent duplicates
   const requestInFlightRef = useRef(false);
   const lastWalletRef = useRef<string>();
   const lastHandledUrlRef = useRef<string | null>(null);
+  const lastLogKeyRef = useRef<Record<string, string>>({});
+
+  const logWhenChanged = useCallback((key: string, message: string, payload?: Record<string, unknown>) => {
+    const next = payload ? JSON.stringify(payload) : message;
+    if (lastLogKeyRef.current[key] === next) {
+      return;
+    }
+    lastLogKeyRef.current[key] = next;
+    if (payload) {
+      console.log(message, payload);
+      return;
+    }
+    console.log(message);
+  }, []);
+
+  const pollForActivatedSubscription = useCallback(async () => {
+    if (!enabled || !walletAddress || !signMessage) {
+      return false;
+    }
+
+    const delaysMs = [2000, 4000, 8000, 16000, 32000];
+    setPendingActivation(true);
+    setChecking(true);
+    setError(null);
+
+    try {
+      for (let attempt = 0; attempt < delaysMs.length; attempt += 1) {
+        const status = await getSubscriptionStatus(walletAddress, signMessage);
+        setSubscription(status);
+
+        if (status?.hasSubscription) {
+          setPendingActivation(false);
+          return true;
+        }
+
+        if (attempt < delaysMs.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
+        }
+      }
+
+      return false;
+    } catch (err: any) {
+      console.error('❌ [SUBSCRIPTION] Activation polling failed:', err);
+      setError(err?.message || 'Failed to confirm subscription activation');
+      return false;
+    } finally {
+      setChecking(false);
+    }
+  }, [enabled, signMessage, walletAddress]);
 
   useEffect(() => {
-    console.log('🚀 [SUBSCRIPTION] Stripe hook init', {
+    logWhenChanged('stripe.init', '🚀 [SUBSCRIPTION] Stripe hook state', {
       enabled,
       hasWalletAddress: Boolean(walletAddress),
       hasSignMessage: Boolean(signMessage),
       hasUserId: Boolean(userId),
     });
-  }, [enabled, walletAddress, signMessage, userId]);
+  }, [enabled, logWhenChanged, signMessage, userId, walletAddress]);
 
   // Check subscription status with deduplication
   const checkSubscription = useCallback(async () => {
     if (!enabled || !walletAddress || !signMessage) {
-      console.log('⛔️ [SUBSCRIPTION] Skipping status check (missing auth)', {
+      logWhenChanged('stripe.skip_status', '⛔️ [SUBSCRIPTION] Skipping status check (missing auth)', {
         enabled,
         hasWalletAddress: Boolean(walletAddress),
         hasSignMessage: Boolean(signMessage),
@@ -92,7 +142,7 @@ export function useStripeSubscription({
 
     // Prevent duplicate concurrent requests
     if (requestInFlightRef.current) {
-      console.log('⏭️ [SUBSCRIPTION] Skipping duplicate request');
+      logWhenChanged('stripe.duplicate_request', '⏭️ [SUBSCRIPTION] Skipping duplicate request');
       return;
     }
 
@@ -101,11 +151,12 @@ export function useStripeSubscription({
     setError(null);
 
     try {
-      console.log('📊 [SUBSCRIPTION] Checking subscription status');
+      logWhenChanged('stripe.checking', '📊 [SUBSCRIPTION] Checking subscription status');
       const status = await getSubscriptionStatus(walletAddress, signMessage);
       
-      console.log('✅ [SUBSCRIPTION] Status retrieved:', status);
+      logWhenChanged('stripe.status', '✅ [SUBSCRIPTION] Status retrieved:', status as any);
       setSubscription(status);
+      setPendingActivation(false);
     } catch (err: any) {
       console.error('❌ [SUBSCRIPTION] Error checking subscription:', err);
       setError(err.message || 'Failed to check subscription');
@@ -126,15 +177,17 @@ export function useStripeSubscription({
     const walletChanged = walletAddress !== lastWalletRef.current;
     
     if (walletChanged) {
-      console.log('🔄 [SUBSCRIPTION] Wallet changed, checking status');
+      logWhenChanged('stripe.wallet_changed', '🔄 [SUBSCRIPTION] Wallet changed, checking status', {
+        walletAddress,
+      });
       lastWalletRef.current = walletAddress;
       checkSubscription();
     } else if (!subscription && !requestInFlightRef.current) {
       // Also fetch if we don't have subscription data yet (initial load)
-      console.log('🔄 [SUBSCRIPTION] Initial load, checking status');
+      logWhenChanged('stripe.initial_load', '🔄 [SUBSCRIPTION] Initial load, checking status');
       checkSubscription();
     }
-  }, [walletAddress, enabled, subscription]); // Check when these change
+  }, [checkSubscription, enabled, logWhenChanged, subscription, walletAddress]); // Check when these change
 
   // Handle deep links back into the app after checkout
   useEffect(() => {
@@ -151,10 +204,11 @@ export function useStripeSubscription({
 
       if (successPrefixes.some((prefix) => url.startsWith(prefix))) {
         lastHandledUrlRef.current = url;
-        checkSubscription();
         WebBrowser.dismissBrowser();
+        void pollForActivatedSubscription();
       } else if (url.includes('cancelled=true')) {
         lastHandledUrlRef.current = url;
+        setPendingActivation(false);
         WebBrowser.dismissBrowser();
         Alert.alert('Payment cancelled');
       }
@@ -169,7 +223,7 @@ export function useStripeSubscription({
     });
 
     return () => subscription.remove();
-  }, [enabled, walletAddress, checkSubscription]);
+  }, [enabled, walletAddress, pollForActivatedSubscription]);
 
   // Subscribe to a plan
   const subscribe = useCallback(async (
@@ -199,14 +253,9 @@ export function useStripeSubscription({
 
       console.log('✅ [SUBSCRIPTION] Checkout result:', result);
 
-      // Refresh subscription status after checkout
-      // Wait a bit for webhook to process
-      setTimeout(() => {
-        console.log('🔄 [SUBSCRIPTION] Refreshing status after checkout');
-        if (signMessage) {
-          checkSubscription();
-        }
-      }, 2000);
+      if (result === 'success') {
+        void pollForActivatedSubscription();
+      }
 
       return result;
     } catch (err: any) {
@@ -216,7 +265,7 @@ export function useStripeSubscription({
     } finally {
       setLoading(false);
     }
-  }, [walletAddress, checkSubscription]);
+  }, [walletAddress, pollForActivatedSubscription]);
 
   // Manage subscription (open customer portal)
   const manageSubscription = useCallback(async () => {
@@ -268,6 +317,8 @@ export function useStripeSubscription({
       false,
     cancelAt: subscription?.cancelAt ?? subscription?.cancel_at,
     canceledAt: subscription?.canceledAt ?? subscription?.canceled_at,
+    ui_state: pendingActivation ? 'pending_activation' : subscription?.ui_state,
+    has_pending_update: pendingActivation,
   };
 
   return {
