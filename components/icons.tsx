@@ -401,6 +401,23 @@ export const InfoIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   </Svg>
 );
 
+export const PinIcon = ({
+  size = 16,
+  color = 'currentColor',
+  filled = false,
+}: IconProps & { filled?: boolean }) => (
+  <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
+    <Path
+      d="M5 2.5H11V4.2L9.7 5.5V8L11.5 9.8V11H8.8V13.5L7.2 12V11H4.5V9.8L6.3 8V5.5L5 4.2V2.5Z"
+      stroke={color}
+      strokeWidth="1.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill={filled ? color : 'none'}
+    />
+  </Svg>
+);
+
 export const SearchIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
     <Circle cx="7" cy="7" r="4" stroke={color} strokeWidth="1.5" />
