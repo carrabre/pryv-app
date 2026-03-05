@@ -18,6 +18,8 @@ export interface ChatSummary {
   title: string;
   createdAt: number;
   updatedAt: number;
+  isPinned?: boolean;
+  pinnedAt?: number | null;
   isPlaceholder?: boolean;
 }
 
@@ -42,6 +44,7 @@ export interface UseChatHistoryReturn {
   error: string | null;
   fetchChatHistory: (userId: string, options?: { force?: boolean }) => Promise<void>;
   fetchChat: (userId: string, chatId: string) => Promise<ChatPayload | null>;
+  setChatPinned: (userId: string, chatId: string, pinned: boolean) => Promise<PinResult>;
   refreshHistory: () => Promise<void>;
   upsertLocalChat: (chat: Partial<ChatSummary> & { id: string }) => void;
   updateLocalChatTitle: (chatId: string, title: string) => void;
@@ -55,6 +58,14 @@ const RETRY_DELAYS_MS = [0, 600, 1800];
 const MIN_FETCH_INTERVAL_MS = 4000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export interface PinResult {
+  chatId: string;
+  isPinned: boolean;
+  pinnedAt: number | null;
+  pinnedCount: number;
+  maxPinnedChats: number;
+}
 
 const toMilliseconds = (value: number): number => {
   if (!Number.isFinite(value)) {
@@ -101,6 +112,20 @@ const normalizeTimestamp = (value: unknown): number => {
 
 const sortChatHistory = (history: ChatSummary[]): ChatSummary[] => {
   return [...history].sort((a, b) => {
+    const aPinned = Boolean(a.isPinned);
+    const bPinned = Boolean(b.isPinned);
+    if (aPinned !== bPinned) {
+      return aPinned ? -1 : 1;
+    }
+
+    if (aPinned && bPinned) {
+      const aPinnedAt = a.pinnedAt ?? 0;
+      const bPinnedAt = b.pinnedAt ?? 0;
+      if (aPinnedAt !== bPinnedAt) {
+        return bPinnedAt - aPinnedAt;
+      }
+    }
+
     const aTimestamp = a.updatedAt || a.createdAt || 0;
     const bTimestamp = b.updatedAt || b.createdAt || 0;
     return bTimestamp - aTimestamp;
@@ -139,11 +164,12 @@ const mergeServerHistoryWithOptimistic = (
     };
   });
 
-  placeholderMap.forEach((placeholder) => {
-    merged.push(placeholder);
+  const remainingPlaceholders = Array.from(placeholderMap.values()).sort((a, b) => {
+    const aTimestamp = a.updatedAt || a.createdAt || 0;
+    const bTimestamp = b.updatedAt || b.createdAt || 0;
+    return bTimestamp - aTimestamp;
   });
-
-  return sortChatHistory(merged);
+  return [...remainingPlaceholders, ...merged];
 };
 
 export function useChatHistory(
@@ -360,24 +386,26 @@ export function useChatHistory(
               'lastMessageAt',
               'last_message_at',
             ]);
+            const pinnedSource = pickTimestampValue(chat, ['pinnedAt', 'pinned_at']);
 
             const createdAt = normalizeTimestamp(createdSource);
             const updatedAt = normalizeTimestamp(updatedSource ?? createdSource);
+            const isPinned = Boolean(chat?.isPinned ?? chat?.is_pinned);
+            const normalizedPinnedAt = normalizeTimestamp(pinnedSource);
 
             return {
               id: String(chat.id),
               title: typeof chat.title === 'string' ? chat.title : '',
               createdAt,
               updatedAt,
+              isPinned,
+              pinnedAt: isPinned && normalizedPinnedAt > 0 ? normalizedPinnedAt : null,
             };
           });
 
-          // Ensure newest chats appear at the top
-          const sortedHistory = sortChatHistory(normalizedHistory);
-
           lastFetchedUserRef.current = uid;
           lastFetchedAtRef.current = Date.now();
-          setChatHistory((prev) => mergeServerHistoryWithOptimistic(sortedHistory, prev));
+          setChatHistory((prev) => mergeServerHistoryWithOptimistic(normalizedHistory, prev));
           setError(null);
           return;
         } catch (err: any) {
@@ -428,7 +456,7 @@ export function useChatHistory(
           try {
             authMessage = buildAuthMessage('chat_read');
             signature = await signMessage!(authMessage);
-          } catch (err) {
+          } catch {
             console.warn(
               '⚠️ [CHAT HISTORY] Failed to sign chat fetch auth, falling back to unsigned request'
             );
@@ -519,6 +547,123 @@ export function useChatHistory(
     [signMessage, walletAddress]
   );
 
+  const setChatPinned = useCallback(
+    async (uid: string, chatId: string, pinned: boolean): Promise<PinResult> => {
+      if (!uid) {
+        throw new Error('Missing user ID');
+      }
+      if (!chatId) {
+        throw new Error('Missing chat ID');
+      }
+
+      const path = pinned ? '/chat-history/pin' : '/chat-history/unpin';
+      const url = buildTeeEnclaveUrl(path);
+      if (!url) {
+        throw new Error('TEE enclave URL not configured');
+      }
+
+      const resolvedWalletAddress = walletAddress?.trim();
+      const canUseWalletAuth = Boolean(resolvedWalletAddress && signMessage);
+      let authMessage: string | undefined;
+      let signature: string | undefined;
+
+      if (canUseWalletAuth) {
+        try {
+          authMessage = buildAuthMessage('chat_history_write');
+          signature = await signMessage!(authMessage);
+        } catch {
+          console.warn(
+            '⚠️ [CHAT HISTORY] Failed to sign pin update auth, falling back to unsigned request'
+          );
+        }
+      } else {
+        console.log('ℹ️  [CHAT HISTORY] Wallet auth not ready, using unsigned pin update');
+      }
+
+      const requestBody: Record<string, string> = {
+        userId: uid,
+        chatId,
+      };
+      if (resolvedWalletAddress && authMessage && signature) {
+        requestBody.walletAddress = resolvedWalletAddress;
+        requestBody.authMessage = authMessage;
+        requestBody.signature = signature;
+      }
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(resolvedWalletAddress && authMessage && signature
+            ? (buildWalletAuthHeaders(
+                resolvedWalletAddress,
+                authMessage,
+                signature
+              ) as Record<string, string>)
+            : {}),
+        },
+        body: JSON.stringify(requestBody),
+      });
+
+      const responseText = await res.text();
+      let data: any = {};
+      if (responseText) {
+        try {
+          data = JSON.parse(responseText);
+        } catch {
+          data = {};
+        }
+      }
+
+      if (!res.ok) {
+        const error: Error & { code?: string; maxPinnedChats?: number } = new Error(
+          data?.error || `Failed to ${pinned ? 'pin' : 'unpin'} chat`
+        );
+        if (typeof data?.code === 'string') {
+          error.code = data.code;
+        }
+        if (typeof data?.maxPinnedChats === 'number') {
+          error.maxPinnedChats = data.maxPinnedChats;
+        }
+        throw error;
+      }
+
+      const normalizedPinnedAt = normalizeTimestamp(data?.pinnedAt);
+      const result: PinResult = {
+        chatId: String(data?.chatId ?? chatId),
+        isPinned: Boolean(data?.isPinned),
+        pinnedAt: normalizedPinnedAt > 0 ? normalizedPinnedAt : null,
+        pinnedCount: typeof data?.pinnedCount === 'number' ? data.pinnedCount : 0,
+        maxPinnedChats: typeof data?.maxPinnedChats === 'number' ? data.maxPinnedChats : 5,
+      };
+
+      setChatHistory((prev) =>
+        sortChatHistory(
+          prev.map((chat) => {
+            if (chat.id !== chatId) {
+              return chat;
+            }
+            return {
+              ...chat,
+              isPinned: result.isPinned,
+              pinnedAt: result.pinnedAt,
+            };
+          })
+        )
+      );
+
+      lastFetchedAtRef.current = 0;
+      if (activeUserRef.current === uid) {
+        void fetchChatHistory(uid, { force: true }).catch((err) => {
+          console.warn('⚠️ [CHAT HISTORY] Failed to refresh after pin update:', err);
+        });
+      }
+
+      return result;
+    },
+    [fetchChatHistory, signMessage, walletAddress]
+  );
+
   const refreshHistory = useCallback(async () => {
     if (userId) {
       await fetchChatHistory(userId, { force: true });
@@ -539,6 +684,13 @@ export function useChatHistory(
             chat.updatedAt ??
             chat.createdAt ??
             (existingIndex >= 0 ? prev[existingIndex].updatedAt : Date.now()),
+          isPinned: chat.isPinned ?? (existingIndex >= 0 ? prev[existingIndex].isPinned : false),
+          pinnedAt:
+            chat.pinnedAt === undefined
+              ? existingIndex >= 0
+                ? prev[existingIndex].pinnedAt ?? null
+                : null
+              : chat.pinnedAt,
           isPlaceholder: chat.isPlaceholder ?? (existingIndex >= 0 ? prev[existingIndex].isPlaceholder : false),
         };
 
@@ -550,6 +702,10 @@ export function useChatHistory(
             title: safeChat.title ?? existing.title,
             createdAt: safeChat.createdAt ?? existing.createdAt,
             updatedAt: safeChat.updatedAt ?? existing.updatedAt,
+            isPinned:
+              typeof safeChat.isPinned === 'boolean' ? safeChat.isPinned : existing.isPinned,
+            pinnedAt:
+              safeChat.pinnedAt === undefined ? existing.pinnedAt ?? null : safeChat.pinnedAt ?? null,
             isPlaceholder:
               typeof safeChat.isPlaceholder === 'boolean' ? safeChat.isPlaceholder : existing.isPlaceholder,
           };
@@ -558,6 +714,8 @@ export function useChatHistory(
             merged.title === existing.title &&
             merged.createdAt === existing.createdAt &&
             merged.updatedAt === existing.updatedAt &&
+            merged.isPinned === existing.isPinned &&
+            merged.pinnedAt === existing.pinnedAt &&
             merged.isPlaceholder === existing.isPlaceholder
           ) {
             return prev;
@@ -607,6 +765,7 @@ export function useChatHistory(
     error,
     fetchChatHistory,
     fetchChat,
+    setChatPinned,
     refreshHistory,
     upsertLocalChat,
     updateLocalChatTitle,

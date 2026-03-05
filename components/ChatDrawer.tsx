@@ -3,7 +3,7 @@
  * Sliding drawer menu with chat history, search, and new chat
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -30,6 +30,7 @@ import { ChatHistoryItem } from '@/components/chat/ChatHistoryItem';
 import { PlusIcon, SearchIcon, XIcon } from '@/components/icons';
 import type { ChatSummary } from '@/hooks/useChatHistory';
 import { hapticLight, hapticMedium } from '@/utils/haptics';
+import Toast from 'react-native-toast-message';
 
 const DRAWER_WIDTH = Dimensions.get('window').width * 0.8;
 const MAX_DRAWER_WIDTH = 320;
@@ -56,8 +57,9 @@ export function ChatDrawer({
 }: ChatDrawerProps) {
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
+  const [pinningChatIds, setPinningChatIds] = useState<Record<string, true>>({});
   // Use global chat history context - data is already prefetched at app level
-  const { chatHistory, isLoading, refreshHistory } = useChatHistoryContext();
+  const { chatHistory, isLoading, refreshHistory, setChatPinned } = useChatHistoryContext();
 
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -92,7 +94,7 @@ export function ChatDrawer({
       });
       backdropOpacity.value = withTiming(0, { duration: 200 });
     }
-  }, [isOpen]);
+  }, [backdropOpacity, isOpen, translateX]);
 
   // Pan gesture for swipe
   const panGesture = Gesture.Pan()
@@ -159,6 +161,43 @@ export function ChatDrawer({
     onNewChat();
     onClose();
   };
+
+  const handleTogglePin = useCallback(
+    async (chat: ChatSummary) => {
+      if (!userId || chat.isPlaceholder) {
+        return;
+      }
+
+      setPinningChatIds((prev) => ({ ...prev, [chat.id]: true }));
+      try {
+        await setChatPinned(userId, chat.id, !Boolean(chat.isPinned));
+        hapticLight();
+      } catch (err: any) {
+        if (err?.code === 'MAX_PINNED_CHATS_REACHED') {
+          const maxPinnedChats =
+            typeof err?.maxPinnedChats === 'number' ? err.maxPinnedChats : 5;
+          Toast.show({
+            type: 'error',
+            text1: 'Pin limit reached',
+            text2: `You can pin up to ${maxPinnedChats} chats`,
+          });
+        } else {
+          Toast.show({
+            type: 'error',
+            text1: 'Unable to update pin',
+            text2: err?.message || 'Please try again.',
+          });
+        }
+      } finally {
+        setPinningChatIds((prev) => {
+          const next = { ...prev };
+          delete next[chat.id];
+          return next;
+        });
+      }
+    },
+    [setChatPinned, userId]
+  );
 
   const handleClearSearch = () => {
     setSearchQuery('');
@@ -258,6 +297,8 @@ export function ChatDrawer({
                 <ChatHistoryItem
                   chat={item}
                   onPress={handleSelectChat}
+                  onTogglePin={handleTogglePin}
+                  isPinning={Boolean(pinningChatIds[item.id])}
                   isActive={item.id === currentChatId}
                   isStreaming={streamingChatId === item.id}
                 />

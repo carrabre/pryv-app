@@ -4,13 +4,16 @@
  */
 
 import React from 'react';
-import { TouchableOpacity, Text, View, StyleSheet } from 'react-native';
+import { TouchableOpacity, Text, View, StyleSheet, type GestureResponderEvent } from 'react-native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import type { ChatSummary } from '@/hooks/useChatHistory';
+import { PinIcon } from '@/components/icons';
 
 export interface ChatHistoryItemProps {
   chat: ChatSummary;
   onPress: (chatId: string) => void;
+  onTogglePin?: (chat: ChatSummary) => void;
+  isPinning?: boolean;
   isActive?: boolean;
   isStreaming?: boolean;
 }
@@ -18,6 +21,8 @@ export interface ChatHistoryItemProps {
 export function ChatHistoryItem({
   chat,
   onPress,
+  onTogglePin,
+  isPinning = false,
   isActive = false,
   isStreaming = false,
 }: ChatHistoryItemProps) {
@@ -26,6 +31,7 @@ export function ChatHistoryItem({
   const border = useThemeColor({}, 'border');
   const activeBackground = useThemeColor({}, 'hover');
   const brandBlue = useThemeColor({}, 'brandBlue');
+  const inputBackground = useThemeColor({}, 'inputBackground');
 
   const formatDate = (timestamp: number) => {
     if (chat.isPlaceholder) {
@@ -62,6 +68,14 @@ export function ChatHistoryItem({
     onPress(chat.id);
   };
 
+  const handlePinPress = (event: GestureResponderEvent) => {
+    event.stopPropagation();
+    if (!onTogglePin || chat.isPlaceholder || isPinning) {
+      return;
+    }
+    onTogglePin(chat);
+  };
+
   return (
     <TouchableOpacity
       style={[
@@ -84,9 +98,34 @@ export function ChatHistoryItem({
         <Text style={[styles.title, { color: text }]} numberOfLines={1}>
           {chat.isPlaceholder ? 'New Chat' : chat.title || 'Untitled Chat'}
         </Text>
-        <Text style={[styles.date, { color: textSecondary }]}>
-          {isStreaming ? 'Streaming…' : chat.isPlaceholder ? 'Just now' : formatDate(chat.updatedAt || chat.createdAt)}
-        </Text>
+        <View style={styles.meta}>
+          <Text style={[styles.date, { color: textSecondary }]}>
+            {isStreaming ? 'Streaming…' : chat.isPlaceholder ? 'Just now' : formatDate(chat.updatedAt || chat.createdAt)}
+          </Text>
+          {!chat.isPlaceholder && onTogglePin ? (
+            <TouchableOpacity
+              onPress={handlePinPress}
+              activeOpacity={0.7}
+              disabled={isPinning}
+              style={[
+                styles.pinButton,
+                { borderColor: border },
+                chat.isPinned && {
+                  backgroundColor: inputBackground,
+                  borderColor: brandBlue,
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={chat.isPinned ? 'Unpin chat' : 'Pin chat'}
+            >
+              <PinIcon
+                size={12}
+                color={chat.isPinned ? brandBlue : textSecondary}
+                filled={Boolean(chat.isPinned)}
+              />
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
     </TouchableOpacity>
   );
@@ -108,6 +147,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
+  meta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   title: {
     flex: 1,
     fontSize: 14,
@@ -115,6 +159,14 @@ const styles = StyleSheet.create({
   },
   date: {
     fontSize: 12,
+  },
+  pinButton: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   activeGlow: {
     borderWidth: 1,

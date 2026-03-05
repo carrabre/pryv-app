@@ -27,12 +27,11 @@ import { Button } from '@/components/ui/Button';
 import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon, RefreshIcon, CopyIcon } from '@/components/icons';
 import { calculateUsagePercentage } from '@/utils/api';
 import { LottieLoading } from '@/components/LottieLoading';
-import { RewardsCard } from '@/components/RewardsCard';
 import { formatHumanDate } from '@/utils/time';
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import { hapticLight } from '@/utils/haptics';
 
-type SectionKey = 'subscription' | 'preferences' | 'rewards' | 'account';
+type SectionKey = 'subscription' | 'preferences' | 'account';
 
 export default function ManageScreen() {
   const router = useRouter();
@@ -65,7 +64,6 @@ export default function ManageScreen() {
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
     subscription: true,
     preferences: false,
-    rewards: false,
     account: false,
   });
 
@@ -574,13 +572,6 @@ export default function ManageScreen() {
               />
             </View>
           </>
-        )}
-
-        {renderAccordionSection(
-          'rewards',
-          'Rewards',
-          'View points and membership NFTs',
-          <RewardsCard />
         )}
 
         {renderAccordionSection(
