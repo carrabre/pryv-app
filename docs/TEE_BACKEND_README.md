@@ -1,54 +1,108 @@
-# TEE Backend Contract (Mobile + Streaming Resilience)
+# TEE Backend Contract
 
-This document is the source of truth for the mobile app + TEE backend contract,
-covering background-safe streaming and stop-with-partial persistence.
+This document describes the backend contract the current mobile app expects. It is broader than the reference backend in `backend/` and reflects production-facing routes used by chat, billing, and PII flows.
 
-## Goals
+## Design goals
 
-- Keep chat generation running when the client backgrounds or disconnects.
-- Persist partial assistant text when the user explicitly stops a stream.
-- Allow the mobile app to reconcile via `GET /chat` with job-based continuity.
+- Signed mobile requests with wallet-backed auth
+- Streaming chat that survives disconnects and backgrounding
+- Stable chat retrieval for client-side reconcile
+- Subscription status as a backend-owned entitlement decision
+- Optional PII preview and approval before send
 
-## Required Endpoints
+## Preferred auth transport
 
-### POST /prompt
+Protected requests should use these headers:
 
-Accepts the existing prompt payload and immediately persists the user message.
-Creates a durable job record and starts generation asynchronously.
+- `x-wallet-address`
+- `x-auth-message`
+- `x-auth-sig`
 
-**Headers**
-- `X-Request-Id: <uuid>` (required for correlation)
-- `Prefer: respond-async` (optional, enables async acceptance)
+Important:
 
-**Body (JSON)**
-```
+- Some client code still includes compatibility auth in query params or request bodies.
+- Treat headers as the source of truth.
+- Validate wallet signatures server-side on every protected route.
+
+## Core route inventory
+
+### Auth and user
+
+- `GET /user-hash`
+- `GET /user`
+- `DELETE /account`
+
+### Chat
+
+- `POST /prompt`
+- `GET /chat-history`
+- `GET /chat`
+- `POST /chat-history/pin`
+- `POST /chat-history/unpin`
+- `DELETE /chat`
+
+### PII
+
+- `POST /pii/preview`
+- `POST /pii/approve`
+
+### Billing
+
+- `GET /subscription-status`
+- `POST /apple-iap/verify`
+- `POST /stripe/create-portal-session`
+- `POST /api/mobile/subscribe-simple` if you keep the older Stripe checkout path
+
+### Push
+
+- `POST /user/push-token`
+
+## Prompt route requirements
+
+### `POST /prompt`
+
+The mobile app may send:
+
+```json
 {
-  "userId": "<user-hash>",
-  "chatId": "<chat-id>",
+  "userId": "<userHash>",
+  "chatId": "<chatId>",
   "modelId": "gpt-5.4",
   "provider": "openai",
-  "context": "<optional condensed context>",
   "message": {
     "id": "<user-message-id>",
     "role": "user",
-    "content": "<prompt text>",
+    "content": "<prompt>",
     "createdAt": 1760000000000
   },
   "tools": ["web_search"],
-  "images": [{ "url": "data:image/jpeg;base64,...", "detail": "auto" }],
-  "pdfs": [{ "base64": "<base64>", "fileName": "doc.pdf" }],
-  "noSave": false,
-  "skipPiiRedaction": false,
+  "images": [],
+  "pdfs": [],
   "piiEntities": ["EMAIL_ADDRESS"],
-  "piiConfig": {},
-  "walletAddress": "<wallet>",
-  "authMessage": "<signed-message>",
-  "signature": "<signature>"
+  "skipPiiRedaction": false,
+  "piiConfig": {}
 }
 ```
 
-**Async Accepted Response (when `Prefer: respond-async`)**
-```
+The request may also include compatibility auth fields in the body:
+
+- `walletAddress`
+- `authMessage`
+- `signature`
+
+### Required prompt behavior
+
+- Persist the user message immediately.
+- Create a durable job record before generation.
+- Do not cancel the job when the client disconnects.
+- Persist assistant progress independently of the live stream.
+- Allow the client to recover final state from `GET /chat`.
+
+### Async acceptance
+
+If the app sends `Prefer: respond-async`, return:
+
+```json
 {
   "accepted": true,
   "requestId": "<request-id>",
@@ -58,94 +112,194 @@ Creates a durable job record and starts generation asynchronously.
 }
 ```
 
-**Streaming NDJSON**
-```
-{"accepted":true,"requestId":"...","jobId":"...","assistantMessageId":"..."}
-{"w":["Hello"],"assistantMessageId":"..."}
-{"w":[" world"],"assistantMessageId":"..."}
-{"complete":true,"assistantMessageId":"...","assistantMessage":{"id":"...","content":"Hello world","createdAt":1760000001000}}
+### Streaming NDJSON
+
+Typical event sequence:
+
+```json
+{"accepted":true,"jobId":"job_1","assistantMessageId":"msg_a"}
+{"w":["Hello"]}
+{"w":[" world"]}
+{"complete":true,"assistantMessage":{"id":"msg_a","content":"Hello world","createdAt":1760000001000}}
 ```
 
-### POST /prompt/cancel
+## Chat retrieval requirements
 
-Cancels generation while preserving partial output (default behavior for mobile).
-Cancel must be idempotent and safe to retry.
+### `GET /chat-history`
 
-**Body (JSON)**
-```
+Must accept:
+
+- `userId=<userHash>`
+
+Recommended fields per row:
+
+- `id`
+- `title`
+- `createdAt`
+- `updatedAt`
+- `isPinned`
+- `pinnedAt`
+
+### `GET /chat`
+
+Must accept:
+
+- `userId=<userHash>`
+- `chatId=<chatId>`
+
+Recommended response:
+
+```json
 {
-  "userId": "<user-hash>",
-  "walletAddress": "<wallet>",
-  "authMessage": "<signed-message>",
-  "signature": "<signature>",
-  "jobId": "<job-id>",
-  "requestId": "<request-id>",
-  "assistantMessageId": "<assistant-message-id>",
-  "preservePartial": true,
-  "reason": "user_stop"
-}
-```
-
-`jobId` is preferred. If unavailable, backend may resolve by `requestId` (and should be idempotent).
-
-**Expected Behavior**
-- Worker checks a cancellation flag between token chunks.
-- When `preservePartial=true`, persist the current assistant content and mark as stopped.
-- Respond idempotently:
-  - `already_completed`
-  - `already_stopped`
-  - `already_failed`
-  - `cancel_acknowledged`
-
-**Optional Terminal Stream Event**
-```
-{
-  "canceled": true,
-  "assistantMessageId": "<assistant-message-id>",
-  "assistantMessage": {
-    "id": "<assistant-message-id>",
-    "content": "<partial content>",
-    "createdAt": 1760000001000,
-    "stoppedEarly": true
+  "title": "Trip planning",
+  "createdAt": 1760000000000,
+  "updatedAt": 1760000009000,
+  "piiParameters": {
+    "<EMAIL_ADDRESS_1>": "alice@example.com"
   },
-  "complete": true
+  "messages": [
+    {
+      "id": "msg_1",
+      "role": "assistant",
+      "content": "Hello",
+      "createdAt": 1760000001000
+    }
+  ]
 }
 ```
 
-### GET /chat
+## Pinning contract
 
-Returns persisted messages and PII parameters for the chat.
+The chat drawer supports pinning and unpinning.
 
-**Response fields (assistant messages)**
-- `stoppedEarly`: boolean
-- `stopReason`: string (e.g., `user_stop`)
-- `requestId`, `jobId`
-- `status`: `running` | `completed` | `stopped` | `failed`
+### `POST /chat-history/pin`
+### `POST /chat-history/unpin`
 
-## Persistence Requirements
+Request body:
 
-- Persist the user message immediately on `POST /prompt`.
-- Create the assistant message record at job start with `status=running`.
-- Update assistant content incrementally during generation.
-- On completion: mark `status=completed`.
-- On stop: mark `status=stopped`, set `stoppedEarly=true`, and persist partial content.
-- A stream disconnect must never cancel the job.
+```json
+{
+  "userId": "<userHash>",
+  "chatId": "<chatId>"
+}
+```
 
-## Correlation Logging
+Expected success payload:
 
-Log with these identifiers at accept/start/first token/disconnect/stop/complete/fail:
+```json
+{
+  "chatId": "<chatId>",
+  "isPinned": true,
+  "pinnedAt": 1760000005000,
+  "pinnedCount": 2,
+  "maxPinnedChats": 5
+}
+```
 
-- `requestId`
-- `jobId`
-- `chatId`
-- `assistantMessageId`
+## PII route expectations
 
-## Auth Compatibility
+### `POST /pii/preview`
 
-Wallet auth fields remain required and unchanged for backward compatibility:
-`walletAddress`, `authMessage`, `signature`.
+Should:
 
-## Notes
+- accept the draft prompt payload
+- apply redaction settings
+- return a redacted preview
+- return stable `piiParameters`
+- preserve placeholder consistency across re-preview calls
 
-- The TEE backend is separate from this repo, but should mirror the contract above.
-- `GET /chat` is the client source of truth for reconcile and must reflect terminal states.
+### `POST /pii/approve`
+
+Should:
+
+- accept the preview draft identifier and digest
+- verify the approval attempt
+- return an approval token for final prompt submission
+
+## Subscription expectations
+
+The backend is the source of truth for entitlements.
+
+### `GET /subscription-status`
+
+The app expects a normalized payload shaped roughly like:
+
+```json
+{
+  "has_subscription": true,
+  "provider": "apple",
+  "tier": "pro",
+  "status": "active",
+  "current_period_end": 1760009999000,
+  "cancel_at_period_end": false,
+  "ui_state": "active"
+}
+```
+
+The frontend normalizes:
+
+- `provider`
+- `tier`
+- `status`
+- `ui_state`
+- `current_period_end` / `expires_at`
+- cancellation flags
+
+### `POST /apple-iap/verify`
+
+Receives:
+
+- `userId`
+- `walletAddress`
+- `signedTransaction`
+- `productId`
+- `appAccountToken`
+- optional `environment`
+
+### `POST /stripe/create-portal-session`
+
+Receives:
+
+- `userId`
+- `walletAddress`
+- `returnUrl`
+- signed auth values
+
+Returns:
+
+```json
+{
+  "url": "https://billing.stripe.com/..."
+}
+```
+
+## Push token route
+
+### `POST /user/push-token`
+
+Current mobile payload:
+
+```json
+{
+  "userId": "<userHash>",
+  "expoPushToken": "ExponentPushToken[...]"
+}
+```
+
+Recommendation:
+
+- Require signed auth even if older clients do not.
+
+## Reference backend note
+
+The reference backend in this repo currently implements only a subset of this contract, mainly:
+
+- `GET /health`
+- `GET /v1/models`
+- `POST /prompt`
+- `GET /prompt/jobs/:jobId/stream`
+- `GET /chat-history`
+- `GET /chat`
+- `POST /user/push-token`
+
+It does not implement the full auth, billing, or PII production contract.
