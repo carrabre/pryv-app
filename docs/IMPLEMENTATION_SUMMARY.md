@@ -82,7 +82,7 @@ Complete SVG icon library:
 ### ✅ Manage Screen (`app/manage.tsx`)
 - Account information display
 - Subscription status card (tier, balance, status)
-- Upgrade button for free tier users
+- Upgrade button for users without an active plan
 - Preferences section (PII redaction, theme)
 - Sign out with confirmation dialog
 
@@ -136,11 +136,12 @@ Complete SVG icon library:
 
 ### ✅ Model Configuration (`constants/models.ts`)
 Available models:
-- GPT-5 (OpenAI)
-- Gemini 3 Pro Preview (Google)
-- Claude Sonnet 4.5 (Anthropic)
-- GPT-5 Pro (OpenAI)
+- GPT 5.4 (OpenAI)
+- GPT 5.4 Pro (OpenAI)
 - Grok 4.1 Fast Reasoning (xAI)
+- Claude Sonnet 4.6 (Anthropic)
+- Claude Opus 4.6 (Anthropic)
+- Gemini 3.1 Pro Preview (Google)
 
 ### ✅ Polish & UX
 - **Haptic feedback** on all interactions

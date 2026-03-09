@@ -1,5 +1,10 @@
 import * as FileSystem from 'expo-file-system';
-import type { SpeechToTextEngine, SpeechToTextInitOptions, SpeechToTextTranscribeOptions } from './types';
+import type {
+  SpeechToTextDownloadProgress,
+  SpeechToTextEngine,
+  SpeechToTextInitOptions,
+  SpeechToTextTranscribeOptions,
+} from './types';
 
 type WhisperContext = {
   transcribe: (
@@ -16,7 +21,13 @@ type WhisperModule = {
   initWhisper: (options: { filePath: string }) => Promise<WhisperContext>;
 };
 
-const modelDownloadPromises = new Map<string, Promise<string>>();
+type ModelDownloadTask = {
+  promise: Promise<string>;
+  listeners: Set<(progress: SpeechToTextDownloadProgress) => void>;
+  latestProgress: SpeechToTextDownloadProgress | null;
+};
+
+const modelDownloadTasks = new Map<string, ModelDownloadTask>();
 
 export const createSpeechToTextEngine = (): SpeechToTextEngine => {
   let whisperContext: WhisperContext | null = null;
@@ -43,6 +54,21 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
     return `${normalizedBase}/${modelFileName}`;
   };
 
+  const createProgressPayload = (
+    totalBytesWritten: number,
+    totalBytesExpectedToWrite: number
+  ): SpeechToTextDownloadProgress => {
+    const progress =
+      totalBytesExpectedToWrite > 0
+        ? Math.min(1, totalBytesWritten / totalBytesExpectedToWrite)
+        : null;
+    return {
+      totalBytesWritten,
+      totalBytesExpectedToWrite,
+      progress,
+    };
+  };
+
   const ensureModelFile = async (options: SpeechToTextInitOptions): Promise<string> => {
     const baseUrl = (options.baseUrl || DEFAULT_MODEL_BASE_URL).trim();
     const modelFileName = options.modelFileName || DEFAULT_MODEL_FILE;
@@ -50,23 +76,72 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
     await FileSystem.makeDirectoryAsync(modelsDir, { intermediates: true });
 
     const modelPath = `${modelsDir}${modelFileName}`;
-    const existing = modelDownloadPromises.get(modelPath);
+    const onModelDownloadProgress = options.onModelDownloadProgress;
+    const subscribeToTask = (task: ModelDownloadTask) => {
+      if (!onModelDownloadProgress) {
+        return () => undefined;
+      }
+      task.listeners.add(onModelDownloadProgress);
+      if (task.latestProgress) {
+        onModelDownloadProgress(task.latestProgress);
+      }
+      return () => {
+        task.listeners.delete(onModelDownloadProgress);
+      };
+    };
+
+    const existing = modelDownloadTasks.get(modelPath);
     if (existing) {
-      return existing;
+      const unsubscribe = subscribeToTask(existing);
+      try {
+        return await existing.promise;
+      } finally {
+        unsubscribe();
+      }
     }
-    const downloadPromise = (async () => {
+
+    let task: ModelDownloadTask;
+    const emitProgress = (totalBytesWritten: number, totalBytesExpectedToWrite: number) => {
+      const payload = createProgressPayload(totalBytesWritten, totalBytesExpectedToWrite);
+      task.latestProgress = payload;
+      task.listeners.forEach((listener) => listener(payload));
+    };
+
+    const downloadPromise = (async (): Promise<string> => {
       const modelInfo = await FileSystem.getInfoAsync(modelPath);
       if (!modelInfo.exists) {
         const modelUrl = resolveModelUrl(baseUrl, modelFileName);
-        await FileSystem.downloadAsync(modelUrl, modelPath);
+        const downloadResumable = FileSystem.createDownloadResumable(
+          modelUrl,
+          modelPath,
+          {},
+          ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
+            emitProgress(totalBytesWritten, totalBytesExpectedToWrite);
+          }
+        );
+        await downloadResumable.downloadAsync();
+        const downloadedInfo = await FileSystem.getInfoAsync(modelPath);
+        if (downloadedInfo.exists) {
+          const size = downloadedInfo.size ?? 0;
+          emitProgress(size, size);
+        }
       }
       return modelPath;
     })();
-    modelDownloadPromises.set(modelPath, downloadPromise);
+
+    task = {
+      promise: downloadPromise,
+      listeners: new Set(),
+      latestProgress: null,
+    };
+    const unsubscribe = subscribeToTask(task);
+    modelDownloadTasks.set(modelPath, task);
+
     try {
       return await downloadPromise;
     } finally {
-      modelDownloadPromises.delete(modelPath);
+      unsubscribe();
+      modelDownloadTasks.delete(modelPath);
     }
   };
 

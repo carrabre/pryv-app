@@ -11,12 +11,16 @@ import { hapticLight } from '@/utils/haptics';
 
 interface DeleteAccountButtonProps {
   userId?: string | null;
+  walletAddress?: string | null;
+  signMessage?: (message: string) => Promise<string>;
   onAccountDeleted?: (result: DeleteAccountResponse) => void | Promise<void>;
   disabled?: boolean;
 }
 
 export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
   userId,
+  walletAddress,
+  signMessage,
   onAccountDeleted,
   disabled = false,
 }) => {
@@ -43,6 +47,13 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
       );
       return;
     }
+    if (!walletAddress || !signMessage) {
+      Alert.alert(
+        'Wallet Required',
+        'Connect your wallet to authorize account deletion.'
+      );
+      return;
+    }
 
     Alert.alert(
       '⚠️ Delete Account',
@@ -60,7 +71,8 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
   };
 
   const handleDelete = async () => {
-    if (!userId) {
+    const resolvedWalletAddress = walletAddress?.trim();
+    if (!userId || !resolvedWalletAddress || !signMessage) {
       return;
     }
 
@@ -68,7 +80,11 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
     setError(null);
 
     try {
-      const result = await deleteUserAccount(userId, { requireConfirmation: true });
+      const result = await deleteUserAccount(userId, {
+        walletAddress: resolvedWalletAddress,
+        signMessage,
+        requireConfirmation: true,
+      });
 
       if (!result.success) {
         const partialMessage =
@@ -115,7 +131,7 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
     }
   };
 
-  const isButtonDisabled = disabled || isDeleting || !userId;
+  const isButtonDisabled = disabled || isDeleting || !userId || !walletAddress || !signMessage;
 
   return (
     <View style={styles.container}>
@@ -180,4 +196,3 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
   },
 });
-

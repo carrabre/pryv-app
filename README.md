@@ -825,6 +825,222 @@ If recreating this app architecture elsewhere, implement in this order:
 - Reference backend is intentionally incomplete for auth/subscription/account deletion routes.
 - For full parity testing, point app to production-compatible backend implementing full contract in section 8.1.
 
-## 16. License
+## 16. Mobile Security Review (2026-03-05)
+
+This repository has a repo-specific mobile security review at [`docs/mobile-security-review-2026-03-05.md`](docs/mobile-security-review-2026-03-05.md).
+
+Review scope:
+- React Native app code
+- iOS native config and entrypoints
+- Android native config and entrypoints
+- Auth/session, storage, uploads, push, deep links, subscriptions, and speech-to-text flows
+
+Environment limits during the review:
+- No booted iOS simulator was available.
+- Android build/runtime validation was limited because the local environment did not have a Java runtime.
+- Supply-chain review was based on lockfiles plus targeted advisory spot-checking, not a full audit-tool run.
+
+### 16.1 Executive Summary
+
+The app has a reasonable privacy-oriented backend routing model for chat and PII handling, but the mobile client still exposes sensitive identity and session material in ways that conflict with Pryv's privacy goals. The highest-risk issues are plaintext persistence of identity artifacts in `AsyncStorage`, wallet-auth material in query strings and logs, intentional unsigned fallbacks for chat-history operations, and Android release settings that are not production-safe.
+
+Positive controls are present:
+- iOS App Transport Security disables arbitrary loads.
+- Android disables backup and device-transfer extraction.
+- Diagnostics are disabled by default and sanitize sensitive fields when enabled.
+- No app-code persistence of full chat transcripts in `AsyncStorage` or MMKV was found during this review.
+
+### 16.2 Findings Table
+
+| ID | Severity | Confidence | Title |
+| --- | --- | --- | --- |
+| F-01 | High | High | Sensitive identity and billing artifacts are stored in `AsyncStorage` instead of secure storage |
+| F-02 | High | High | Wallet auth material is exposed in query strings, request bodies, and logs |
+| F-03 | High | Medium | Chat-history read and pin flows intentionally fall back to unsigned requests |
+| F-04 | High | High | Android release builds are configured with a debug keystore and no default obfuscation/minification |
+| F-05 | Medium | Medium | Push-token registration is unauthenticated and notification routing trusts unvalidated `chatId` data |
+| F-06 | Medium | High | Deep-link handling is overly permissive and accepts spoofable navigation events |
+| F-07 | Medium | High | The app lacks screen-capture/app-switcher redaction and any biometric gate for persisted sessions |
+| F-08 | Medium | High | Speech-to-text downloads model files from Hugging Face and persists them locally without integrity controls |
+| F-09 | Medium | High | Android native build files are ignored from version control, weakening release integrity and auditability |
+
+### 16.3 Detailed Findings
+
+#### F-01. Sensitive identity and billing artifacts are stored in `AsyncStorage` instead of secure storage
+
+Evidence:
+- [`providers/AccountProvider.tsx`](providers/AccountProvider.tsx) stores `userHash` and wallet identity state and restores them on launch.
+- [`subscriptions/api.ts`](subscriptions/api.ts) stores Apple `appAccountToken` values.
+- [`hooks/usePiiSettings.ts`](hooks/usePiiSettings.ts) stores PII preferences in plaintext.
+- [`providers/AccountProvider.tsx`](providers/AccountProvider.tsx) clears some auth state on logout, but not `pryv_app_account_token_*` keys.
+
+Impact:
+- A stolen device, device malware, or filesystem acquisition can recover stable identity and billing artifacts.
+- Residual app-account tokens weaken account separation after logout.
+
+Required fix:
+- Move sensitive artifacts to Keychain/Keystore-backed storage or stop persisting them.
+- Clear all account-bound state on logout and account switch.
+
+#### F-02. Wallet auth material is exposed in query strings, request bodies, and logs
+
+Evidence:
+- [`utils/api.ts`](utils/api.ts) can attach `walletAddress`, `message`, and `signature` to query strings.
+- [`providers/AccountProvider.tsx`](providers/AccountProvider.tsx) uses query auth for `/user-hash` and `/user`.
+- [`hooks/useChatHistory.ts`](hooks/useChatHistory.ts) uses query auth for `/chat-history` and `/chat`, and logs request details.
+- [`hooks/useChat.ts`](hooks/useChat.ts) duplicates auth material into the request body even when headers already carry it.
+- [`services/stripeService.ts`](services/stripeService.ts) logs wallet-linked auth details in development paths.
+- [`app/_layout.tsx`](app/_layout.tsx) only suppresses console output when `EXPO_PUBLIC_DISABLE_CONSOLE=true`.
+
+Impact:
+- Signed auth material can leak through device logs, proxies, crash reports, and network tooling.
+- This broadens exposure of otherwise transient wallet-auth artifacts.
+
+Required fix:
+- Remove auth from query strings entirely.
+- Stop duplicating signatures into request bodies.
+- Strip sensitive logging at build time instead of relying on an opt-in environment flag.
+
+#### F-03. Chat-history read and pin flows intentionally fall back to unsigned requests
+
+Evidence:
+- [`hooks/useChatHistory.ts`](hooks/useChatHistory.ts) falls back to unsigned `/chat-history`, `/chat`, and pin/unpin requests when signing is unavailable.
+
+Impact:
+- If the backend does not fail closed, a recovered `userHash` may be enough to read or mutate chat state.
+- Even if the backend currently rejects these requests, the mobile client normalizes insecure fallback behavior.
+
+Required fix:
+- Remove unsigned fallbacks for chat-history reads and mutations.
+- Fail closed when signing is unavailable.
+
+#### F-04. Android release builds are configured with a debug keystore and no default obfuscation/minification
+
+Evidence:
+- [`android/app/build.gradle`](android/app/build.gradle) assigns the debug signing config to release.
+- [`android/app/build.gradle`](android/app/build.gradle) only enables shrinking/obfuscation behind a property that defaults to off.
+- [`android/app/proguard-rules.pro`](android/app/proguard-rules.pro) is minimal.
+- [`android/gradle.properties`](android/gradle.properties) enables the dev-client network inspector.
+
+Impact:
+- Debug-signed release artifacts are not suitable for production distribution.
+- Weak release hardening increases reverse-engineering and tampering risk.
+
+Required fix:
+- Use a real release signing key or managed app-signing flow.
+- Enable R8/Proguard by default for release artifacts.
+- Remove dev-only inspection tooling from production builds.
+
+#### F-05. Push-token registration is unauthenticated and notification routing trusts unvalidated `chatId` data
+
+Evidence:
+- [`providers/NotificationsProvider.tsx`](providers/NotificationsProvider.tsx) registers push tokens using `{ userId, expoPushToken }` without wallet-auth proof.
+- [`providers/NotificationsProvider.tsx`](providers/NotificationsProvider.tsx) routes notification taps directly from `chatId`.
+- [`utils/notifications.ts`](utils/notifications.ts) always shows alerts when notifications are received.
+
+Impact:
+- If the backend trusts `userId` alone, push registration can be poisoned or mis-bound.
+- Unvalidated `chatId` values can force navigation to attacker-chosen destinations.
+
+Required fix:
+- Require signed auth for `/user/push-token`.
+- Validate `chatId` format and reject malformed payloads.
+- Use privacy-safe notification presentation defaults.
+
+#### F-06. Deep-link handling is overly permissive and accepts spoofable navigation events
+
+Evidence:
+- [`app/_layout.tsx`](app/_layout.tsx) accepts `payment`, `chat`, `manage`, and legacy Stripe paths without source or state validation.
+- [`app/+native-intent.tsx`](app/+native-intent.tsx) passes through any path containing `wallet-callback` or `walletId` and logs the inbound path.
+- [`ios/pryv/Info.plist`](ios/pryv/Info.plist) and [`android/app/src/main/AndroidManifest.xml`](android/app/src/main/AndroidManifest.xml) register broad custom URL schemes.
+
+Impact:
+- Attackers can spoof payment-success UX, force navigation, or interfere with wallet callback handling.
+
+Required fix:
+- Add a strict host/path allowlist and parameter validation.
+- Require nonce/state checks on wallet and payment callbacks.
+
+#### F-07. The app lacks screen-capture/app-switcher redaction and any biometric gate for persisted sessions
+
+Evidence:
+- No repo-tracked mobile code uses `FLAG_SECURE`, `expo-screen-capture`, `LocalAuthentication`, or secure-storage wrappers.
+- [`android/app/src/main/java/com/pryv/xyz/MainActivity.kt`](android/app/src/main/java/com/pryv/xyz/MainActivity.kt) has no secure-window configuration.
+- [`ios/pryv/AppDelegate.swift`](ios/pryv/AppDelegate.swift) has no background redaction overlay or reopen gate.
+- Sessions persist across launches in `AsyncStorage`.
+
+Impact:
+- Chat content and wallet-linked state can be exposed in screenshots, screen recording, or app-switcher previews.
+- Persisted sessions increase the blast radius on a lost or briefly accessed unlocked device.
+
+Required fix:
+- Add Android screen-capture protection and iOS app-switcher redaction.
+- Add an optional biometric or lock-screen gate before reopening sensitive screens.
+
+#### F-08. Speech-to-text downloads model files from Hugging Face and persists them locally without integrity controls
+
+Evidence:
+- [`lib/speechToText/index.native.ts`](lib/speechToText/index.native.ts) uses Hugging Face as the default model source.
+- The same file stores models in `FileSystem.documentDirectory/whisper/` and downloads them directly.
+
+Impact:
+- This creates a direct third-party network dependency outside Pryv-controlled infrastructure.
+- Downloaded artifacts are not verified against a pinned hash or signature.
+
+Required fix:
+- Route model delivery through Pryv infrastructure or verify a pinned artifact hash.
+- Move the model to a managed cache location and provide cleanup behavior if persistence is optional.
+
+#### F-09. Android native build files are ignored from version control, weakening release integrity and auditability
+
+Evidence:
+- [`.gitignore`](.gitignore) ignores `android/`.
+- Android native files existed locally during review, but they are not tracked in normal source control.
+
+Impact:
+- Android-specific security and release controls are not subject to normal code review and can drift locally.
+
+Required fix:
+- Commit the Android native tree or generate it deterministically in CI with enforced diff checks.
+
+### 16.4 Remediation Roadmap
+
+0-7 days:
+- Remove unsigned fallbacks from chat-history read and pin flows.
+- Stop sending auth material in query strings.
+- Remove logs that emit auth payloads, wallet addresses, user IDs, or full request URLs.
+- Move `userHash`, wallet address, and app-account token storage to secure storage or stop persisting them.
+- Fix Android release signing and enable release hardening by default.
+- Require signed auth on `/user/push-token`.
+
+1-4 weeks:
+- Add strict deep-link validation with state/nonce checks.
+- Validate push payload routing and adopt privacy-safe notification presentation.
+- Add screenshot protection, app-switcher redaction, and an optional biometric gate.
+- Decide whether speech-to-text model delivery must route through Pryv infrastructure.
+- Commit or deterministically generate Android native files in CI.
+
+1-3 months:
+- Replace repeated signed-message transport with short-lived mobile session tokens after wallet auth.
+- Add CI checks for auth-in-query regressions, sensitive logging, debug keystore usage, missing obfuscation, and untracked native files.
+- Add a recurring SBOM/advisory review step for mobile dependencies.
+
+### 16.5 Scorecard (0-5)
+
+| Category | Score | Notes |
+| --- | --- | --- |
+| AuthN | 2 | Good nonce construction, but unsigned fallback paths and spoofable callback handling materially weaken the model. |
+| Token storage | 1 | Sensitive identity and billing artifacts are stored in `AsyncStorage`, and logout does not fully clear account-bound state. |
+| Data-at-rest | 2 | No local chat DB was found, but sensitive session artifacts persist unprotected and there is no screenshot/app-switcher redaction. |
+| Network security | 2 | ATS and Android release cleartext defaults are reasonable, but query-string auth, unauthenticated push registration, and no pinning keep this low. |
+| Deep links | 2 | Custom schemes are broad and callback/navigation validation is weak. |
+| Upload safety | 3 | Size limits and type gating exist, but MIME trust and inline base64 conversion still rely heavily on backend-side revalidation. |
+| Privacy / Telemetry | 2 | Diagnostics are off and sanitized by default, but console logging is extensive and production suppression is optional. |
+| Supply chain | 2 | Manual spot-checking found no confirmed currently affected direct dependency in the sampled set, but Android source-control posture and release hygiene are weak. |
+
+Supply-chain note:
+- The review spot-checked OSV advisory GHSA-fh52-7272-96j8 for `react-native-mmkv`; the resolved versions in `package-lock.json` were above the affected ranges. This was not a full dependency audit.
+
+## 17. License
 
 No explicit `LICENSE` file is currently present in this repository. Add one before public redistribution.

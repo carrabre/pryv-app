@@ -54,6 +54,7 @@ export interface PiiPreviewKnobs {
 interface PiiApprovalModalProps {
   visible: boolean;
   onClose: () => void;
+  onDontShowAgain: () => void;
   preview: PiiPreviewResponse | null;
   draftReq: PromptRequestBase | null;
   piiSettings: PiiSettings;
@@ -681,6 +682,7 @@ const isPdfContentPart = (part: ContentPart | null) => {
 export function PiiApprovalModal({
   visible,
   onClose,
+  onDontShowAgain,
   preview,
   draftReq,
   piiSettings,
@@ -1633,6 +1635,16 @@ export function PiiApprovalModal({
               variant="secondary"
               onPress={onClose}
               disabled={isApproving || isSending}
+              style={styles.footerButton}
+            />
+            <Button
+              title="Don't show again"
+              variant="ghost"
+              onPress={() => {
+                hapticLight();
+                onDontShowAgain();
+              }}
+              disabled={isPreviewing || isApproving || isSending}
               style={styles.footerButton}
             />
             <Button

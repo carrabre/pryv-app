@@ -23,11 +23,20 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useTheme, ThemeMode } from '@/providers/ThemeProvider';
+import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { Button } from '@/components/ui/Button';
 import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon, RefreshIcon, CopyIcon } from '@/components/icons';
 import { calculateUsagePercentage } from '@/utils/api';
 import { LottieLoading } from '@/components/LottieLoading';
 import { formatHumanDate } from '@/utils/time';
+import {
+  getEntitlementPeriodEnd,
+  getEntitlementProvider,
+  getEntitlementStatusLabel,
+  getEntitlementTier,
+  hasPaidEntitlement,
+  isEntitlementEndingSoon,
+} from '@/subscriptions/entitlement';
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import { hapticLight } from '@/utils/haptics';
 
@@ -39,10 +48,12 @@ export default function ManageScreen() {
     account,
     user,
     userHash,
+    canSignAuthenticatedRequests,
     walletAddressDisplayString,
     refreshUser,
     logout,
   } = useAccount();
+  const { deleteAllChats } = useChatHistoryContext();
   const explorerBaseUrl = 'https://explorer.appchain.xyz';
   const pryvSiteUrl = 'https://pryv.ai';
   const pryvDisplayHost = pryvSiteUrl.replace(/^https?:\/\//, '');
@@ -61,6 +72,7 @@ export default function ManageScreen() {
   const { themeMode, setThemeMode } = useTheme();
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isDeletingAllChats, setIsDeletingAllChats] = useState(false);
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
     subscription: true,
     preferences: false,
@@ -80,30 +92,17 @@ export default function ManageScreen() {
     })();
   }, [account, userHash, refreshUser]);
 
-  const capitalize = (value?: string) =>
-    value ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : '';
-
-  // Normalize entitlement/provider
-  const normalizedProvider = subscriptionStatus.provider?.toLowerCase();
-  const entitlementProvider =
-    normalizedProvider === 'apple' || normalizedProvider === 'stripe'
-      ? normalizedProvider
-      : undefined;
-  const appleEntitlementDetected = entitlementProvider === 'apple';
-
-  const entitlementTier = subscriptionStatus.tier;
-  const entitlementStatus = subscriptionStatus.status;
-  const hasActiveEntitlement =
-    subscriptionStatus.hasSubscription &&
-    entitlementProvider &&
-    (entitlementStatus === 'active' ||
-      entitlementStatus === 'trialing' ||
-      !entitlementStatus);
-
+  const hasActiveEntitlement = hasPaidEntitlement(subscriptionStatus);
+  const entitlementProvider = getEntitlementProvider(subscriptionStatus);
+  const appleEntitlementDetected =
+    hasActiveEntitlement && entitlementProvider === 'apple';
+  const stripeEntitlementDetected =
+    hasActiveEntitlement && entitlementProvider === 'stripe';
+  const entitlementTier = getEntitlementTier(subscriptionStatus);
   const effectiveTier =
     (hasActiveEntitlement && entitlementTier) ||
-    user?.tier ||
     'free';
+  const currentPlanLabel = hasActiveEntitlement ? effectiveTier.toUpperCase() : 'NO PLAN';
 
   // Merge subscription status with user data for usage numbers; tier is from effectiveTier
   const usageData = React.useMemo(
@@ -118,29 +117,38 @@ export default function ManageScreen() {
   );
 
   const cancellationScheduled = Boolean(
-    subscriptionStatus.cancelAtPeriodEnd ?? subscriptionStatus.cancel_at_period_end ?? false
+    isEntitlementEndingSoon(subscriptionStatus)
   );
   const cancellationDateLabel = formatHumanDate(
-    subscriptionStatus.cancelAt ?? subscriptionStatus.cancel_at
+    subscriptionStatus.cancelAt ??
+      subscriptionStatus.cancel_at ??
+      getEntitlementPeriodEnd(subscriptionStatus)
   );
-  const periodEndLabel = formatHumanDate(subscriptionStatus.periodEnd);
+  const periodEndLabel = formatHumanDate(getEntitlementPeriodEnd(subscriptionStatus));
   const billingLabel = cancellationScheduled ? 'Access until' : 'Renews';
-  const statusLabel = cancellationScheduled
-    ? 'Cancelling at period end'
-    : capitalize(subscriptionStatus.status) ||
-      (subscriptionStatus.hasSubscription ? 'Active' : 'Subscription required');
+  const statusLabel = getEntitlementStatusLabel(subscriptionStatus);
   const providerLabel = appleEntitlementDetected
     ? 'Apple In-App Purchase'
-    : entitlementProvider === 'stripe'
+    : stripeEntitlementDetected
     ? 'Stripe'
+    : hasActiveEntitlement
+    ? 'Subscription active'
     : 'No active subscription';
-  const manageCtaLabel = appleEntitlementDetected ? 'Manage on Apple' : 'Manage Subscription';
-  // Temporarily hide Restore Purchases to avoid duplicate rewards issuances.
-  const showRestorePurchases = false;
-  const needsAppleRestoreNotice = appleEntitlementDetected && !subscriptionStatus.hasSubscription;
-  const showManageButton = appleEntitlementDetected || subscriptionStatus.hasSubscription;
-  const showBillingRow =
-    Boolean(periodEndLabel) && (!appleEntitlementDetected || cancellationScheduled);
+  const manageCtaLabel = appleEntitlementDetected
+    ? 'Manage on Apple'
+    : stripeEntitlementDetected
+    ? 'Manage on Stripe'
+    : 'Manage Subscription';
+  const billingManagementCopy = appleEntitlementDetected
+    ? 'Manage renewals and cancellations in Apple subscription settings.'
+    : stripeEntitlementDetected
+    ? 'Billing for this account is managed in the Stripe customer portal.'
+    : 'Choose a paid plan to unlock chat access.';
+  const showRestorePurchases =
+    appleEntitlementDetected && typeof restorePurchases === 'function';
+  const needsAppleRestoreNotice = false;
+  const showManageButton = appleEntitlementDetected || stripeEntitlementDetected;
+  const showBillingRow = Boolean(periodEndLabel) && hasActiveEntitlement;
 
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -202,6 +210,66 @@ export default function ManageScreen() {
   const handleAccountDeleted = useCallback(async () => {
     await performLogout();
   }, [performLogout]);
+
+  const signAccountActionMessage = useCallback(
+    async (message: string) => {
+      if (!account?.signMessage) {
+        throw new Error('Wallet signing not available');
+      }
+      return account.signMessage({ message });
+    },
+    [account]
+  );
+
+  const performDeleteAllChats = useCallback(async () => {
+    if (!userHash) {
+      throw new Error('Missing user ID');
+    }
+
+    setIsDeletingAllChats(true);
+    try {
+      await deleteAllChats(userHash);
+      Toast.show({
+        type: 'success',
+        text1: 'All chats deleted',
+        text2: 'Your chat history has been permanently removed.',
+      });
+    } finally {
+      setIsDeletingAllChats(false);
+    }
+  }, [deleteAllChats, userHash]);
+
+  const handleDeleteAllChats = useCallback(() => {
+    if (!userHash) {
+      Alert.alert('Missing account', 'Connect your wallet to manage chat history.');
+      return;
+    }
+    if (!canSignAuthenticatedRequests) {
+      Alert.alert('Wallet required', 'Reconnect your wallet to authorize chat deletion.');
+      return;
+    }
+
+    Alert.alert(
+      'Delete all chats',
+      'This will permanently delete your full chat history. This action cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete all',
+          style: 'destructive',
+          onPress: () => {
+            void performDeleteAllChats().catch((error: any) => {
+              Alert.alert(
+                'Delete failed',
+                error?.message || 'Unable to delete all chats right now.'
+              );
+            });
+          },
+        },
+      ],
+      { cancelable: true }
+    );
+  }, [canSignAuthenticatedRequests, performDeleteAllChats, userHash]);
 
   const handleSignOut = async () => {
     Alert.alert(
@@ -358,7 +426,7 @@ export default function ManageScreen() {
                 <Text style={[styles.cardLabel, { color: subtext }]}>Current Plan</Text>
                 <View style={styles.tierBadge}>
                   <Text style={[styles.tierText, { color: brandBlue }]}>
-                    {(subscriptionStatus.hasSubscription ? usageData.tier : 'none')?.toUpperCase()}
+                    {currentPlanLabel}
                   </Text>
                 </View>
               </View>
@@ -434,6 +502,18 @@ export default function ManageScreen() {
               </View>
             </View>
 
+            {stripeEntitlementDetected && (
+              <View style={[styles.providerNotice, { borderColor: brandBlue, backgroundColor: card }]}>
+                <Text style={[styles.providerNoticeTitle, { color: text }]}>
+                  Manage this subscription in Stripe
+                </Text>
+                <Text style={[styles.providerNoticeText, { color: subtext }]}>
+                  This account already has a Stripe subscription. Use the Stripe billing portal to
+                  switch plans, update payment methods, or cancel.
+                </Text>
+              </View>
+            )}
+
             {needsAppleRestoreNotice && (
               <View style={[styles.appleNotice, { borderColor: brandBlue, backgroundColor: card }]}>
                 <Text style={[styles.appleNoticeTitle, { color: brandBlue }]}>
@@ -490,6 +570,9 @@ export default function ManageScreen() {
                 )}
               </TouchableOpacity>
             </View>
+            <Text style={[styles.subscriptionHelperText, { color: subtext }]}>
+              {billingManagementCopy}
+            </Text>
             {showRestorePurchases && (
               <TouchableOpacity
                 style={[styles.restorePurchaseButton, { borderColor: brandBlue }]}
@@ -577,9 +660,9 @@ export default function ManageScreen() {
         {renderAccordionSection(
           'account',
           'Account',
-          'Wallet, email, and explorer link',
+          'Chat history and account controls',
           <>
-            <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
+            {/* <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
               <View style={styles.cardRow}>
                 <Text style={[styles.cardLabel, { color: subtext }]}>Wallet Address</Text>
                 <Text style={[styles.cardValue, { color: text }]}>
@@ -634,20 +717,43 @@ export default function ManageScreen() {
                 </TouchableOpacity>
               </View>
 
-            </View>
+            </View> */}
 
             <View style={[styles.dangerCard, { borderColor: border, backgroundColor: card }]}>
+              <Text style={[styles.dangerTitle, { color: text }]}>Delete all chats</Text>
+              <Text style={[styles.dangerDescription, { color: subtext }]}>
+                Remove every conversation while keeping your account and subscription active.
+              </Text>
+
+              <Button
+                title="Delete All Chats"
+                variant="destructive"
+                loading={isDeletingAllChats}
+                disabled={!userHash || !canSignAuthenticatedRequests || isDeletingAllChats}
+                onPress={handleDeleteAllChats}
+                style={styles.deleteAllChatsButton}
+              />
+              <Text style={[styles.helperText, { color: subtext }]}>
+                This only deletes chats. Your account remains active.
+              </Text>
+
               <Text style={[styles.dangerTitle, { color: text }]}>Delete account</Text>
               <Text style={[styles.dangerDescription, { color: subtext }]}>
                 Permanently delete your chats, subscription, and profile data. This action cannot be
                 undone.
               </Text>
 
-              <DeleteAccountButton userId={userHash} onAccountDeleted={handleAccountDeleted} />
+              <DeleteAccountButton
+                userId={userHash}
+                walletAddress={account?.address}
+                signMessage={account?.signMessage ? signAccountActionMessage : undefined}
+                onAccountDeleted={handleAccountDeleted}
+                disabled={!canSignAuthenticatedRequests}
+              />
 
-              {!userHash && (
+              {(!userHash || !canSignAuthenticatedRequests) && (
                 <Text style={[styles.helperText, { color: subtext }]}>
-                  Connect your wallet to enable account deletion.
+                  Connect your wallet to enable deletion actions.
                 </Text>
               )}
             </View>
@@ -788,6 +894,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: 4,
   },
+  providerNotice: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 4,
+  },
+  providerNoticeTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  providerNoticeText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
   appleNoticeTitle: {
     fontSize: 14,
     fontWeight: '600',
@@ -795,6 +916,11 @@ const styles = StyleSheet.create({
   appleNoticeText: {
     fontSize: 13,
     lineHeight: 18,
+  },
+  subscriptionHelperText: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
   },
   restorePurchaseButton: {
     marginTop: 12,
@@ -976,6 +1102,9 @@ const styles = StyleSheet.create({
   dangerDescription: {
     fontSize: 13,
     lineHeight: 18,
+  },
+  deleteAllChatsButton: {
+    marginTop: 4,
   },
   helperText: {
     fontSize: 12,

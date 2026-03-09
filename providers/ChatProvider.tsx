@@ -85,7 +85,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
   const signPromptMessage = useCallback(
     (message: string) => {
-      if (!account) {
+      if (!account?.signMessage) {
         throw new Error('Wallet not connected');
       }
       return account.signMessage({ message });
@@ -96,7 +96,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const chat = useChat({
     userId: userHash || undefined,
     walletAddress: account?.address,
-    signMessage: signPromptMessage,
+    signMessage: account?.signMessage ? signPromptMessage : undefined,
     onFinish: handleAssistantFinish,
     onRequestMeta: ({ requestId }) => {
       setInFlightRequestId(requestId);

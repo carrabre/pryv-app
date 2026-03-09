@@ -181,7 +181,7 @@ now_ms=int(time.time()*1000)
 print(json.dumps({
   "userId":"u-1234567890",
   "chatId":f"chat-{now_ms}",
-  "modelId":"gpt-5.2",
+  "modelId":"gpt-5.4",
   "message":{"id":f"m-{now_ms}","content":"hello","role":"user","createdAt":now_ms}
 }))
 PY
@@ -203,7 +203,7 @@ now_ms=int(time.time()*1000)
 print(json.dumps({
   "userId":"u-1234567890",
   "chatId":f"chat-disc-{now_ms}",
-  "modelId":"gpt-5.2",
+  "modelId":"gpt-5.4",
   "message":{"id":f"m-{now_ms}","content":"disconnect test","role":"user","createdAt":now_ms}
 }))
 PY
@@ -225,4 +225,3 @@ Expected: assistant message appears even though the streaming client disconnecte
   - job will die if the gunicorn worker restarts
   - scaling across multiple workers becomes difficult
   - consider at least Redis queue for production reliability
-

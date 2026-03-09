@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { createSpeechToTextEngine } from '@/lib/speechToText';
 import { takePreloadedSpeechToTextEngine } from '@/lib/speechToText/preload';
-import type { SpeechToTextEngine } from '@/lib/speechToText/types';
+import type { SpeechToTextDownloadProgress, SpeechToTextEngine } from '@/lib/speechToText/types';
 import { DEFAULT_WHISPER_LANGUAGE } from '@/constants/whisperLanguages';
 
 export type SpeechToTextStatus = 'idle' | 'loading' | 'recording' | 'transcribing' | 'error';
@@ -76,6 +76,7 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
   const [status, setStatus] = useState<SpeechToTextStatus>('idle');
   const [error, setError] = useState<string | null>(null);
   const [language, setLanguage] = useState(DEFAULT_WHISPER_LANGUAGE);
+  const [modelDownloadProgress, setModelDownloadProgress] = useState<SpeechToTextDownloadProgress | null>(null);
 
   const webModelId = useMemo(() => {
     return process.env.EXPO_PUBLIC_ASR_WEB_MODEL_ID?.trim() || DEFAULT_WEB_MODEL_ID;
@@ -122,6 +123,7 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       wasmPath: isWeb && webModelBaseUrl ? `${webModelBaseUrl}/wasm/` : undefined,
       modelFileName: isWeb ? undefined : DEFAULT_NATIVE_MODEL_FILE,
       allowRemoteModels: isWeb ? !webModelBaseUrl : undefined,
+      onModelDownloadProgress: (progress) => setModelDownloadProgress(progress),
     });
   }, [nativeModelBaseUrl, webModelBaseUrl, webModelId]);
 
@@ -203,8 +205,10 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
         mediaStreamRef.current = null;
         mediaRecorderRef.current = null;
 
+        setModelDownloadProgress(null);
         setStatus('loading');
         await ensureEngineReady();
+        setModelDownloadProgress(null);
         setStatus('transcribing');
         const result = await engineRef.current!.transcribe(
           { blob },
@@ -225,8 +229,10 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       const uri = recording.getURI();
       recordingRef.current = null;
 
+      setModelDownloadProgress(null);
       setStatus('loading');
       await ensureEngineReady();
+      setModelDownloadProgress(null);
       setStatus('transcribing');
       const result = await engineRef.current!.transcribe(
         { uri: uri || undefined },
@@ -237,6 +243,7 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       }
       setStatus('idle');
     } catch (err) {
+      setModelDownloadProgress(null);
       setStatus('error');
       setError(err instanceof Error ? err.message : 'Failed to transcribe audio.');
     }
@@ -278,6 +285,7 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
     status,
     error,
     language,
+    modelDownloadProgress,
     setLanguage,
     startRecording,
     stopRecording,

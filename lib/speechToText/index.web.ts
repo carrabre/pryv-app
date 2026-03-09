@@ -1,6 +1,11 @@
 import type { SpeechToTextEngine, SpeechToTextInitOptions, SpeechToTextTranscribeOptions } from './types';
 
 type WhisperPipeline = (audio: { array: Float32Array; sampling_rate: number }, options?: { language?: string }) => Promise<{ text: string }>;
+type PipelineProgressEvent = {
+  loaded?: number;
+  total?: number;
+  progress?: number;
+};
 type TransformersModule = {
   env: {
     allowRemoteModels: boolean;
@@ -17,7 +22,7 @@ type TransformersModule = {
   pipeline: (
     task: 'automatic-speech-recognition',
     modelId: string,
-    options?: { dtype?: string }
+    options?: { dtype?: string; progress_callback?: (event: PipelineProgressEvent) => void }
   ) => Promise<WhisperPipeline>;
 };
 
@@ -83,6 +88,24 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
 
     const pipe = (await pipeline('automatic-speech-recognition', options.modelId, {
       dtype: 'q8',
+      progress_callback: (event) => {
+        if (!options.onModelDownloadProgress) {
+          return;
+        }
+        const totalBytesWritten = event.loaded ?? 0;
+        const totalBytesExpectedToWrite = event.total ?? 0;
+        let progress: number | null = null;
+        if (typeof event.progress === 'number') {
+          progress = event.progress > 1 ? Math.min(1, event.progress / 100) : Math.max(0, event.progress);
+        } else if (totalBytesExpectedToWrite > 0) {
+          progress = Math.min(1, totalBytesWritten / totalBytesExpectedToWrite);
+        }
+        options.onModelDownloadProgress({
+          totalBytesWritten,
+          totalBytesExpectedToWrite,
+          progress,
+        });
+      },
     })) as WhisperPipeline;
     transcriber = pipe;
   };

@@ -18,7 +18,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Colors } from "../constants/Colors";
 import { AccountProvider, useAccount } from "@/providers/AccountProvider";
 import { ThemeProvider, useTheme } from "@/providers/ThemeProvider";
-import { SubscriptionProvider, useSubscriptionContext } from "@/providers/SubscriptionProvider";
+import { SubscriptionProvider } from "@/providers/SubscriptionProvider";
 import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { NotificationsProvider } from "@/providers/NotificationsProvider";
@@ -64,8 +64,7 @@ if (shouldDisableConsole) {
 function RootLayoutNav() {
 	const router = useRouter();
 	const segments = useSegments();
-	const { isAuthenticated, isLoading, error, refreshUser } = useAccount();
-	const { checking: checkingSubscription } = useSubscriptionContext();
+	const { hasResolvedAuth, isAuthenticated, isLoading, error, refreshUser } = useAccount();
 	const { colorScheme } = useTheme();
 
 	useSpeechToTextPreload(true);
@@ -151,10 +150,14 @@ function RootLayoutNav() {
 	}, [router]);
 
 	useEffect(() => {
+		if (!hasResolvedAuth || isLoading) {
+			return;
+		}
+
 		const firstSegment = segments[0];
 		const inAuthGroup = firstSegment === 'login';
 
-		if (!isAuthenticated && !isLoading && !inAuthGroup) {
+		if (!isAuthenticated && !inAuthGroup) {
 			router.replace('/login');
 			return;
 		}
@@ -162,7 +165,7 @@ function RootLayoutNav() {
 		if (isAuthenticated && inAuthGroup) {
 			router.replace('/chat');
 		}
-	}, [checkingSubscription, isAuthenticated, isLoading, router, segments]);
+	}, [hasResolvedAuth, isAuthenticated, isLoading, router, segments]);
 
 	if (error) {
 		return (
@@ -174,10 +177,6 @@ function RootLayoutNav() {
 				<ErrorScreen message={error} onRetry={refreshUser} />
 			</NavigationThemeProvider>
 		);
-	}
-
-	if (isAuthenticated && checkingSubscription) {
-		return <LoadingScreen />;
 	}
 
 	return (

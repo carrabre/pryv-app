@@ -12,6 +12,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   TouchableOpacity,
+  Modal,
+  Pressable,
   Text,
   AppState,
   AppStateStatus,
@@ -35,7 +37,7 @@ import { PryvLogo } from '@/components/PryvLogo';
 import { ChatDrawer } from '@/components/ChatDrawer';
 import { SettingsIcon, SunIcon, MoonIcon, MenuIcon, PlusIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
-import { supportsWebSearch, chatModels } from '@/constants/models';
+import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
 import { MAX_PDF_PAGES } from '@/constants/api';
 import type { PiiSettings } from '@/constants/pii';
 import type { Attachment } from '@/utils/attachments';
@@ -64,7 +66,7 @@ export default function ChatScreen() {
   const streamStartAtRef = useRef<number | null>(null);
   const firstStreamTokenLoggedRef = useRef(false);
   const thinkingVisibilityRef = useRef<boolean | null>(null);
-  const { account, isAuthenticated, isLoading: authLoading, userHash } = useAccount();
+  const { account, isAuthenticated, userHash, canSignAuthenticatedRequests } = useAccount();
   const { colorScheme, setThemeMode } = useTheme();
   const chatIdRef = useRef<string | null>(null);
   const lastPromptTitleRef = useRef('New chat');
@@ -73,7 +75,7 @@ export default function ChatScreen() {
   const inFlightStartedAtRef = useRef<number | null>(null);
   const resumeReconcileInProgressRef = useRef(false);
   const [input, setInput] = useState('');
-  const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-5.2');
+  const [selectedModel, setSelectedModel] = useState<ModelId>(DEFAULT_MODEL);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showPiiModal, setShowPiiModal] = useState(false);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
@@ -90,6 +92,7 @@ export default function ChatScreen() {
   const [isApproving, setIsApproving] = useState(false);
   const [isSendingApproved, setIsSendingApproved] = useState(false);
   const [asyncPending, setAsyncPending] = useState(false);
+  const isWalletReadyForChat = canSignAuthenticatedRequests;
 
   const buildPiiAuthPayload = useCallback(
     async (action: 'pii_preview' | 'pii_approve') => {
@@ -176,6 +179,7 @@ export default function ChatScreen() {
   const backgroundAbortedRef = useRef(false);
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const isSubscriptionBlocked =
     Boolean(limitInfo?.limitReached) || entitlementState?.state === 'subscription_required';
   const shouldShowThinking = shouldShowThinkingAnimation({
@@ -199,6 +203,14 @@ export default function ChatScreen() {
     setApproveOpen(false);
     resetApprovalState();
   }, [resetApprovalState]);
+
+  const handleDisableApprovalPreview = useCallback(() => {
+    setPiiSettings({
+      ...piiSettings,
+      requireApproval: false,
+    });
+    closeApprovalModal();
+  }, [closeApprovalModal, piiSettings, setPiiSettings]);
 
   const formatPiiError = useCallback((error: unknown) => {
     if (error instanceof ChatSDKError) {
@@ -372,14 +384,6 @@ export default function ChatScreen() {
     }
   }, [selectedModelSupportsWebSearch, webSearchEnabled]);
 
-  // Redirect to login if not authenticated
-  useEffect(() => {
-    if (!isAuthenticated && !authLoading) {
-      console.log('🔒 [CHAT SCREEN] Not authenticated, redirecting to login');
-      router.replace('/login');
-    }
-  }, [authLoading, isAuthenticated, router]);
-
   // Prefetch the settings/manage screen so it feels instant when opened
   useEffect(() => {
     if (isAuthenticated) {
@@ -407,18 +411,22 @@ export default function ChatScreen() {
       return;
     }
 
-    if (limitInfo?.limitReached) {
+    if (isSubscriptionBlocked) {
       console.warn('🚫 [CHAT SCREEN] Usage limit reached - blocking submission');
       setPromptStatus({
         type: 'error',
         message: 'Subscription required to send messages. View plans to continue.',
       });
+      setShowUpgradeModal(true);
       return;
     }
 
-    // CRITICAL: Don't allow sending prompts until you have a valid userId
-    if (!userHash || userHash.length < 10) {
-      console.error('❌ [CHAT SCREEN] Cannot send prompt: userId not ready');
+    if (!isWalletReadyForChat) {
+      console.error('❌ [CHAT SCREEN] Cannot send prompt: wallet/auth not ready');
+      setPromptStatus({
+        type: 'error',
+        message: 'Wallet is still connecting. Please wait a moment and try again.',
+      });
       return;
     }
 
@@ -699,6 +707,12 @@ export default function ChatScreen() {
       hydratedPrompt: string;
       piiParameters?: Record<string, string>;
     }) => {
+      if (!isWalletReadyForChat) {
+        setApproveError('Wallet is still connecting. Please wait a moment and try again.');
+        setApproveOpen(true);
+        return;
+      }
+
       if (!approvePreview || !approveDraftReq) {
         return;
       }
@@ -797,6 +811,7 @@ export default function ChatScreen() {
       }
     },
     [
+      isWalletReadyForChat,
       approveAttachments,
       approveDraftReq,
       approvePreview,
@@ -1520,11 +1535,7 @@ export default function ChatScreen() {
               onStop={handleStopStreaming}
               status={status}
               disabled={
-                !isAuthenticated ||
-                !userHash ||
-                userHash.length < 10 ||
-                isAnotherChatStreaming ||
-                isSubscriptionBlocked
+                !isAuthenticated || isAnotherChatStreaming
               }
               onPressPiiSettings={() => setShowPiiModal(true)}
               piiEnabled={piiEnabled}
@@ -1552,6 +1563,7 @@ export default function ChatScreen() {
         <PiiApprovalModal
           visible={approveOpen}
           onClose={closeApprovalModal}
+          onDontShowAgain={handleDisableApprovalPreview}
           preview={approvePreview}
           draftReq={approveDraftReq}
           piiSettings={piiSettings}
@@ -1571,6 +1583,44 @@ export default function ChatScreen() {
           toggleEntity={toggleEntity}
           toggleRequireApproval={toggleRequireApproval}
         />
+
+        <Modal
+          visible={showUpgradeModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowUpgradeModal(false)}
+        >
+          <Pressable style={styles.upgradeModalOverlay} onPress={() => setShowUpgradeModal(false)}>
+            <Pressable
+              onPress={(event) => event.stopPropagation()}
+              style={[styles.upgradeModalContent, { backgroundColor: card, borderColor: border }]}
+            >
+              <Text style={[styles.upgradeModalTitle, { color: text }]}>Subscription required</Text>
+              <Text style={[styles.upgradeModalDescription, { color: subtleText }]}>
+                You can type and review your prompt, but sending messages requires an active subscription.
+              </Text>
+              <View style={styles.upgradeModalActions}>
+                <TouchableOpacity
+                  style={[styles.upgradeModalButtonSecondary, { borderColor: border }]}
+                  onPress={() => setShowUpgradeModal(false)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.upgradeModalButtonSecondaryText, { color: text }]}>Not now</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.upgradeModalButtonPrimary, { backgroundColor: brandBlue }]}
+                  onPress={() => {
+                    setShowUpgradeModal(false);
+                    router.push('/subscription');
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.upgradeModalButtonPrimaryText}>View Plans</Text>
+                </TouchableOpacity>
+              </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
       </SafeAreaView>
     </GestureDetector>
   );
@@ -1701,5 +1751,52 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '600',
+  },
+  upgradeModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  upgradeModalContent: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 16,
+    gap: 10,
+  },
+  upgradeModalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  upgradeModalDescription: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  upgradeModalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 6,
+  },
+  upgradeModalButtonSecondary: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  upgradeModalButtonSecondaryText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  upgradeModalButtonPrimary: {
+    flex: 1,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  upgradeModalButtonPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

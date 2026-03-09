@@ -4,7 +4,7 @@
  */
 
 import { buildTeeEnclaveUrl } from '@/constants/api';
-import { isValidUserHash } from '@/utils/api';
+import { buildAuthMessage, buildWalletAuthHeaders, isValidUserHash } from '@/utils/api';
 
 const ACCOUNT_ENDPOINT = '/account';
 
@@ -12,6 +12,9 @@ const ACCOUNT_ENDPOINT = '/account';
  * Request payload for account deletion.
  */
 export interface DeleteAccountRequest {
+  walletAddress: string;
+  authMessage: string;
+  signature: string;
   userId: string;
   confirm?: string;
 }
@@ -41,6 +44,8 @@ export interface DeleteAccountError {
 }
 
 interface DeleteUserAccountOptions {
+  walletAddress?: string;
+  signMessage?: (message: string) => Promise<string>;
   requireConfirmation?: boolean;
   confirmationToken?: string;
   signal?: AbortSignal;
@@ -69,8 +74,28 @@ export async function deleteUserAccount(
     throw new Error('TEE enclave URL is not configured (EXPO_PUBLIC_TEE_ENCLAVE_URL).');
   }
 
-  const { requireConfirmation = true, confirmationToken = 'DELETE', signal } = options;
+  const {
+    walletAddress,
+    signMessage,
+    requireConfirmation = true,
+    confirmationToken = 'DELETE',
+    signal,
+  } = options;
+  const resolvedWalletAddress = walletAddress?.trim();
+  if (!resolvedWalletAddress) {
+    throw new Error('Wallet address is required for account deletion.');
+  }
+  if (!signMessage) {
+    throw new Error('Wallet signing is required for account deletion.');
+  }
+
+  const authMessage = buildAuthMessage('account_delete');
+  const signature = await signMessage(authMessage);
+
   const body: DeleteAccountRequest = {
+    walletAddress: resolvedWalletAddress,
+    authMessage,
+    signature,
     userId,
   };
 
@@ -82,6 +107,11 @@ export async function deleteUserAccount(
     method: 'DELETE',
     headers: {
       'Content-Type': 'application/json',
+      ...(buildWalletAuthHeaders(
+        resolvedWalletAddress,
+        authMessage,
+        signature
+      ) as Record<string, string>),
     },
     body: JSON.stringify(body),
     signal,
@@ -146,4 +176,3 @@ export function handleDeleteAccountError(error: unknown): string {
 
   return 'An unexpected error occurred. Please try again.';
 }
-

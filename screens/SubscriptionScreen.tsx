@@ -19,11 +19,20 @@ import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useAccount } from '@/providers/AccountProvider';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { LottieLoading } from '@/components/LottieLoading';
+import { LoadingScreen } from '@/components/LoadingScreen';
 import { formatHumanDate } from '@/utils/time';
 import {
   SUBSCRIPTION_PRODUCTS,
   type Tier,
 } from '@/subscriptions/constants';
+import {
+  getEntitlementPeriodEnd,
+  getEntitlementProvider,
+  getEntitlementStatusLabel,
+  getEntitlementTier,
+  hasPaidEntitlement,
+  isEntitlementEndingSoon,
+} from '@/subscriptions/entitlement';
 
 const STRIPE_PRICE_IDS: Partial<Record<Tier, string | undefined>> = {
   basic: process.env.EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID,
@@ -41,7 +50,14 @@ const TERMS_OF_USE_URL = 'https://www.pryv.ai/terms-of-use';
 
 export function SubscriptionScreen() {
   const router = useRouter();
-  const { account, userHash } = useAccount();
+  const {
+    account,
+    userHash,
+    hasResolvedAuth,
+    isAuthenticated,
+    canSignAuthenticatedRequests,
+    isLoading: authLoading,
+  } = useAccount();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const subtext = useThemeColor({}, 'subtext');
@@ -52,7 +68,6 @@ export function SubscriptionScreen() {
   // Use global subscription context - data is already prefetched at app level
   const {
     subscription,
-    isSubscribed,
     loading,
     checking,
     error,
@@ -63,47 +78,97 @@ export function SubscriptionScreen() {
     restorePurchases,
   } = useSubscriptionContext();
 
-  const cancellationScheduled = Boolean(
-    subscription &&
-      (subscription.cancelAtPeriodEnd ?? subscription.cancel_at_period_end ?? false)
-  );
-  const cancellationTimestamp = subscription
-    ? subscription.cancelAt ?? subscription.cancel_at
-    : undefined;
+  const hasPaidSubscription = hasPaidEntitlement(subscription);
+  const subscriptionProvider =
+    getEntitlementProvider(subscription) ??
+    (provider === 'apple' || provider === 'stripe' ? provider : undefined);
+  const isAppleSubscription =
+    hasPaidSubscription && subscriptionProvider === 'apple';
+  const hasStripeSubscription =
+    hasPaidSubscription && subscriptionProvider === 'stripe';
+  const cancellationScheduled = isEntitlementEndingSoon(subscription);
+  const cancellationTimestamp =
+    subscription?.cancelAt ??
+    subscription?.cancel_at ??
+    getEntitlementPeriodEnd(subscription);
   const cancellationDateLabel = formatHumanDate(cancellationTimestamp);
-  const periodEndLabel = formatHumanDate(subscription?.periodEnd);
-  const statusLabel = cancellationScheduled
-    ? 'Cancelling at period end'
-    : subscription?.status || 'active';
-  const subscriptionProvider = (subscription?.provider ?? provider)?.toLowerCase();
-  const isAppleSubscription = subscriptionProvider === 'apple';
-  const hasStripeSubscription = subscriptionProvider === 'stripe';
-  const hasAccountContext = Boolean(account && userHash);
-  const shouldUseStripePortal = hasStripeSubscription && hasAccountContext;
-  const showPeriodEndLabel =
-    Boolean(periodEndLabel) && (!isAppleSubscription || cancellationScheduled);
+  const periodEndLabel = formatHumanDate(getEntitlementPeriodEnd(subscription));
+  const statusLabel = getEntitlementStatusLabel(subscription);
+  const hasSessionContext = Boolean(userHash);
+  const isWalletReadyForSubscription = Boolean(account?.address) && canSignAuthenticatedRequests;
+  const shouldUseStripePortal = hasStripeSubscription && hasSessionContext;
+  const stripeManagedAccount = hasStripeSubscription && shouldUseStripePortal;
+  const showReconnectNotice = isAuthenticated && !isWalletReadyForSubscription;
+  const showPeriodEndLabel = Boolean(periodEndLabel) && hasPaidSubscription;
+  const activePaidTier = getEntitlementTier(subscription);
+  const canRestore =
+    typeof restorePurchases === 'function' && !hasStripeSubscription;
+  const screenTitle = stripeManagedAccount
+    ? 'Manage Your Subscription'
+    : hasPaidSubscription
+    ? 'Your Subscription'
+    : canRestore
+    ? 'Choose an Apple Plan'
+    : 'Choose a Paid Plan';
+  const screenSubtitle = stripeManagedAccount
+    ? 'This account is billed through Stripe. Use the billing portal to change plans, update payment details, or cancel.'
+    : isAppleSubscription && hasPaidSubscription
+    ? 'This account is billed through Apple. Open Apple subscription settings to manage renewals or cancellation.'
+    : canRestore
+    ? 'New iPhone subscriptions use Apple In-App Purchase. If this account already has a web Stripe subscription, the app will unlock automatically instead of offering Apple checkout.'
+    : 'Pryv is paid-only. Subscribe to unlock chat access.';
 
   // Helper function to determine button text based on current tier
   const getButtonText = (planId: Tier): string => {
-    const currentTier = subscription?.tier || 'free';
-    
-    if (currentTier === planId) {
-      return 'Current Plan';
+    const formattedPlan = `${planId.charAt(0).toUpperCase()}${planId.slice(1)}`;
+
+    if (stripeManagedAccount) {
+      return activePaidTier === planId ? 'Current Plan on Stripe' : 'Manage on Stripe';
     }
-    
-    // Define tier hierarchy
-    const tierRank: Record<string, number> = { free: 0, basic: 1, pro: 2 };
-    const currentRank = tierRank[currentTier] || 0;
-    const planRank = tierRank[planId] || 0;
-    
-    if (planRank > currentRank) {
-      return `Upgrade to ${planId.charAt(0).toUpperCase() + planId.slice(1)}`;
-    } else {
-      return `Downgrade to ${planId.charAt(0).toUpperCase() + planId.slice(1)}`;
+
+    if (hasPaidSubscription && activePaidTier === planId) {
+      return isAppleSubscription ? 'Current Apple Plan' : 'Current Plan';
     }
+
+    if (isAppleSubscription && hasPaidSubscription) {
+      return 'Manage on Apple';
+    }
+
+    if (canRestore) {
+      return 'Subscribe with Apple';
+    }
+
+    if (!activePaidTier) {
+      return `Subscribe to ${formattedPlan}`;
+    }
+
+    return planId === 'pro' ? 'Upgrade to Pro' : 'Switch to Basic';
   };
 
   const handleSubscribe = async (tier: Tier, priceId?: string) => {
+    if (!isAuthenticated) {
+      router.replace('/login');
+      return;
+    }
+
+    if (!isWalletReadyForSubscription) {
+      Alert.alert(
+        'Wallet reconnecting',
+        'Your session is restored, but the wallet is still reconnecting. Please wait a moment and try again.'
+      );
+      return;
+    }
+
+    if (stripeManagedAccount) {
+      await handleManage();
+      return;
+    }
+
+    if (isAppleSubscription && hasPaidSubscription) {
+      await handleManage();
+      return;
+    }
+
     try {
       console.log('🎯 [SUBSCRIPTION_SCREEN] Subscribe clicked:', { tier, priceId });
       const result = await subscribe({ tier, priceId });
@@ -125,10 +190,15 @@ export function SubscriptionScreen() {
   };
 
   const handleManage = async () => {
-    if (hasStripeSubscription && !shouldUseStripePortal) {
+    if (!isAuthenticated) {
+      router.replace('/login');
+      return;
+    }
+
+    if (!isWalletReadyForSubscription) {
       Alert.alert(
-        'Sign in required',
-        'Connect your Pryv account before managing your Stripe subscription.'
+        'Wallet reconnecting',
+        'Reconnect your wallet before managing billing.'
       );
       return;
     }
@@ -147,6 +217,14 @@ export function SubscriptionScreen() {
       return;
     }
 
+    if (!isWalletReadyForSubscription) {
+      Alert.alert(
+        'Wallet reconnecting',
+        'Reconnect your wallet before restoring purchases.'
+      );
+      return;
+    }
+
     try {
       console.log('♻️ [SUBSCRIPTION_SCREEN] Restore purchases clicked');
       await restorePurchases();
@@ -158,17 +236,14 @@ export function SubscriptionScreen() {
     }
   };
 
-  const isAppleProvider = provider === 'apple';
-  const canRestore =
-    isAppleProvider && !hasStripeSubscription && typeof restorePurchases === 'function';
   const manageLabel = shouldUseStripePortal
     ? 'Manage on Stripe'
-    : isAppleProvider
+    : isAppleSubscription
     ? 'Manage on Apple'
     : 'Manage Subscription';
   const isPendingActivation = Boolean(
     checking &&
-      !isSubscribed &&
+      !hasPaidSubscription &&
       (subscription?.ui_state === 'pending_activation' ||
         subscription?.has_pending_update ||
         loading)
@@ -181,11 +256,11 @@ export function SubscriptionScreen() {
       return;
     }
 
-    if (pendingActivationStartedRef.current && isSubscribed && !checking && !loading) {
+    if (pendingActivationStartedRef.current && hasPaidSubscription && !checking && !loading) {
       pendingActivationStartedRef.current = false;
       router.replace('/chat');
     }
-  }, [checking, isPendingActivation, isSubscribed, loading, router]);
+  }, [checking, hasPaidSubscription, isPendingActivation, loading, router]);
 
   const handleOpenLink = async (url: string) => {
     try {
@@ -201,7 +276,11 @@ export function SubscriptionScreen() {
     }
   };
 
-  if (!account) {
+  if (!hasResolvedAuth || (authLoading && !isAuthenticated)) {
+    return <LoadingScreen />;
+  }
+
+  if (!isAuthenticated) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
         <View style={[styles.header, { borderBottomColor: border }]}>
@@ -243,17 +322,43 @@ export function SubscriptionScreen() {
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.headerSection}>
-          <Text style={[styles.title, { color: text }]}>Choose a Paid Plan</Text>
+          <Text style={[styles.title, { color: text }]}>
+            {screenTitle}
+          </Text>
           <Text style={[styles.subtitle, { color: subtext }]}>
-            Pryv is paid-only. Subscribe to access chat.
+            {screenSubtitle}
           </Text>
         </View>
+
+        {showReconnectNotice && (
+          <View style={[styles.providerNoticeCard, { borderColor: brandBlue, backgroundColor: card }]}>
+            <Text style={[styles.providerNoticeTitle, { color: text }]}>
+              Reconnecting wallet
+            </Text>
+            <Text style={[styles.providerNoticeText, { color: subtext }]}>
+              Your Pryv session is active. Billing details are available below while wallet-based
+              actions finish reconnecting.
+            </Text>
+          </View>
+        )}
 
         {isPendingActivation && (
           <View style={[styles.statusLoading, { paddingTop: 0 }]}>
             <LottieLoading size={24} />
             <Text style={[styles.statusText, { color: subtext }]}>
               Activating subscription...
+            </Text>
+          </View>
+        )}
+
+        {stripeManagedAccount && (
+          <View style={[styles.providerNoticeCard, { borderColor: brandBlue, backgroundColor: card }]}>
+            <Text style={[styles.providerNoticeTitle, { color: text }]}>
+              Stripe subscription detected
+            </Text>
+            <Text style={[styles.providerNoticeText, { color: subtext }]}>
+              Apple remains the default purchase flow on iPhone, but this account already has a Stripe
+              subscription. Use Stripe to manage billing or change plans.
             </Text>
           </View>
         )}
@@ -271,20 +376,25 @@ export function SubscriptionScreen() {
             <LottieLoading size={24} />
             <Text style={[styles.statusText, { color: subtext }]}>Checking subscription...</Text>
           </View>
-        ) : isSubscribed && subscription ? (
+        ) : hasPaidSubscription && subscription ? (
           <View style={[styles.statusCard, { backgroundColor: card, borderColor: '#10b981' }]}>
             <View style={styles.statusHeader}>
               <Text style={[styles.statusTitle, { color: text }]}>Active Subscription</Text>
               <View style={styles.badge}>
-                <Text style={styles.badgeText}>{(subscription.tier || 'PRO').toUpperCase()}</Text>
+                <Text style={styles.badgeText}>{activePaidTier?.toUpperCase() ?? 'SUBSCRIBED'}</Text>
               </View>
             </View>
             <Text style={[styles.statusDetail, { color: subtext }]}>
               Status: {statusLabel}
             </Text>
-            {provider && (
+            {subscriptionProvider && (
               <Text style={[styles.statusDetail, { color: subtext }]}>
-                Provider: {provider === 'apple' ? 'Apple In-App Purchase' : 'Stripe'}
+                Provider: {isAppleSubscription ? 'Apple In-App Purchase' : 'Stripe'}
+              </Text>
+            )}
+            {stripeManagedAccount && (
+              <Text style={[styles.statusDetail, { color: subtext }]}>
+                Billing updates, payment methods, and plan changes are managed in Stripe.
               </Text>
             )}
             {showPeriodEndLabel && (
@@ -299,9 +409,13 @@ export function SubscriptionScreen() {
             )}
             {(!hasStripeSubscription || shouldUseStripePortal) && (
               <TouchableOpacity
-                style={[styles.manageButton, { backgroundColor: brandBlue }]}
+                style={[
+                  styles.manageButton,
+                  { backgroundColor: brandBlue },
+                  (!isWalletReadyForSubscription || loading) && styles.actionButtonDisabled,
+                ]}
                 onPress={handleManage}
-                disabled={loading}
+                disabled={loading || !isWalletReadyForSubscription}
               >
                 {loading ? (
                   <LottieLoading size={24} />
@@ -312,9 +426,13 @@ export function SubscriptionScreen() {
             )}
             {canRestore && (
               <TouchableOpacity
-                style={[styles.restoreButton, { borderColor: brandBlue }]}
+                style={[
+                  styles.restoreButton,
+                  { borderColor: brandBlue },
+                  (!isWalletReadyForSubscription || loading) && styles.actionButtonDisabled,
+                ]}
                 onPress={handleRestorePurchases}
-                disabled={loading}
+                disabled={loading || !isWalletReadyForSubscription}
               >
                 {loading ? (
                   <LottieLoading size={20} />
@@ -373,10 +491,16 @@ export function SubscriptionScreen() {
                   styles.subscribeButton,
                   { backgroundColor: brandBlue },
                   plan.popular && styles.subscribeButtonPopular,
-                  (loading || (isSubscribed && subscription?.tier === plan.tier)) && styles.subscribeButtonDisabled,
+                  ((loading || !isWalletReadyForSubscription) ||
+                    (!stripeManagedAccount && hasPaidSubscription && activePaidTier === plan.tier)) &&
+                    styles.subscribeButtonDisabled,
                 ]}
                 onPress={() => handleSubscribe(plan.tier, plan.stripePriceId)}
-                disabled={loading || (isSubscribed && subscription?.tier === plan.tier)}
+                disabled={
+                  loading ||
+                  !isWalletReadyForSubscription ||
+                  (!stripeManagedAccount && hasPaidSubscription && activePaidTier === plan.tier)
+                }
               >
                 {loading ? (
                   <LottieLoading size={28} />
@@ -390,10 +514,36 @@ export function SubscriptionScreen() {
           ))}
         </View>
 
+        {canRestore && !hasPaidSubscription && (
+          <TouchableOpacity
+            style={[
+              styles.restoreButton,
+              { borderColor: brandBlue, marginHorizontal: 16, marginTop: 8 },
+              (!isWalletReadyForSubscription || loading) && styles.actionButtonDisabled,
+            ]}
+            onPress={handleRestorePurchases}
+            disabled={loading || !isWalletReadyForSubscription}
+          >
+            {loading ? (
+              <LottieLoading size={20} />
+            ) : (
+              <Text style={[styles.restoreButtonText, { color: brandBlue }]}>
+                Restore Purchases
+              </Text>
+            )}
+          </TouchableOpacity>
+        )}
+
         {/* Help Text */}
         <View style={styles.helpContainer}>
           <Text style={[styles.helpText, { color: subtext }]}>
-            Chat access is available only with an active paid subscription.
+            {stripeManagedAccount
+              ? 'Use the Stripe portal to manage billing for this account. Apple In-App Purchase remains the default flow for new iPhone subscriptions.'
+              : isAppleSubscription && hasPaidSubscription
+              ? 'This subscription is managed through Apple subscription settings.'
+              : canRestore
+              ? 'Already subscribed with this Apple ID? Restore purchases above. Existing web Stripe subscribers should see Stripe management instead of Apple checkout.'
+              : 'Chat access is available only with an active paid subscription.'}
           </Text>
         </View>
 
@@ -636,6 +786,9 @@ const styles = StyleSheet.create({
   subscribeButtonDisabled: {
     backgroundColor: '#9ca3af',
   },
+  actionButtonDisabled: {
+    opacity: 0.6,
+  },
   subscribeButtonText: {
     color: '#ffffff',
     fontSize: 18,
@@ -652,6 +805,22 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 12,
     borderWidth: 2,
+  },
+  providerNoticeCard: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+    padding: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 6,
+  },
+  providerNoticeTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  providerNoticeText: {
+    fontSize: 14,
+    lineHeight: 20,
   },
   privacyTitle: {
     fontSize: 18,

@@ -128,7 +128,7 @@ print(json.dumps({
   "chatId":f"diag-curl-chat-{now_ms}",
   "message":{"id":f"m-{now_ms}","content":"ping","role":"user","createdAt":now_ms},
   "provider":"openai",
-  "modelId":"gpt-5.2"
+  "modelId":"gpt-5.4"
 }))
 PY
 )"
@@ -160,4 +160,3 @@ Expected:
 
 ## Why this must be fixed server-side
 iOS backgrounding can terminate the client stream before any bytes arrive. The client cannot reliably prevent this. The only robust solution is an async/job-based backend that persists results independently of the streaming connection.
-

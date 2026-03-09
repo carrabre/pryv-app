@@ -45,6 +45,8 @@ export interface UseChatHistoryReturn {
   fetchChatHistory: (userId: string, options?: { force?: boolean }) => Promise<void>;
   fetchChat: (userId: string, chatId: string) => Promise<ChatPayload | null>;
   setChatPinned: (userId: string, chatId: string, pinned: boolean) => Promise<PinResult>;
+  deleteChat: (userId: string, chatId: string) => Promise<void>;
+  deleteAllChats: (userId: string) => Promise<void>;
   refreshHistory: () => Promise<void>;
   upsertLocalChat: (chat: Partial<ChatSummary> & { id: string }) => void;
   updateLocalChatTitle: (chatId: string, title: string) => void;
@@ -170,6 +172,22 @@ const mergeServerHistoryWithOptimistic = (
     return bTimestamp - aTimestamp;
   });
   return [...remainingPlaceholders, ...merged];
+};
+
+const resolveApiErrorMessage = (responseText: string, fallback: string): string => {
+  if (!responseText) {
+    return fallback;
+  }
+
+  try {
+    const payload = JSON.parse(responseText) as
+      | { error?: string; details?: string; message?: string }
+      | null;
+    return payload?.error || payload?.details || payload?.message || fallback;
+  } catch {
+    const trimmed = responseText.trim();
+    return trimmed || fallback;
+  }
 };
 
 export function useChatHistory(
@@ -315,6 +333,30 @@ export function useChatHistory(
     if (resolvedWalletAddress && authMessage && signature) {
       attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
     }
+    const requestHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(resolvedWalletAddress && authMessage && signature
+        ? (buildWalletAuthHeaders(
+            resolvedWalletAddress,
+            authMessage,
+            signature
+          ) as Record<string, string>)
+        : {}),
+    };
+
+    console.log('🛰️ [CHAT HISTORY] Outgoing history request', {
+      method: 'GET',
+      requestUrl: requestUrl.toString(),
+      headers: requestHeaders,
+      auth:
+        resolvedWalletAddress && authMessage && signature
+          ? {
+              walletAddress: resolvedWalletAddress,
+              authMessage,
+              signature,
+            }
+          : null,
+    });
 
     const requestPromise = (async () => {
       const isActiveUser = () => activeUserRef.current === uid;
@@ -337,16 +379,7 @@ export function useChatHistory(
 
           const res = await fetch(requestUrl.toString(), {
             method: 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(resolvedWalletAddress && authMessage && signature
-                ? (buildWalletAuthHeaders(
-                    resolvedWalletAddress,
-                    authMessage,
-                    signature
-                  ) as Record<string, string>)
-                : {}),
-            },
+            headers: requestHeaders,
           });
 
           const responseText = await res.text();
@@ -664,6 +697,136 @@ export function useChatHistory(
     [fetchChatHistory, signMessage, walletAddress]
   );
 
+  const deleteChat = useCallback(
+    async (uid: string, chatId: string): Promise<void> => {
+      if (!uid) {
+        throw new Error('Missing user ID');
+      }
+      if (!chatId) {
+        throw new Error('Missing chat ID');
+      }
+
+      const url = buildTeeEnclaveUrl('/chat');
+      if (!url) {
+        throw new Error('TEE enclave URL not configured');
+      }
+
+      const resolvedWalletAddress = walletAddress?.trim();
+      if (!resolvedWalletAddress) {
+        throw new Error('Wallet address not available');
+      }
+      if (!signMessage) {
+        throw new Error('Wallet signing not available');
+      }
+
+      const authMessage = buildAuthMessage('chat_delete');
+      const signature = await signMessage(authMessage);
+
+      const res = await fetch(url, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(buildWalletAuthHeaders(
+            resolvedWalletAddress,
+            authMessage,
+            signature
+          ) as Record<string, string>),
+        },
+        body: JSON.stringify({
+          userId: uid,
+          chatId,
+          walletAddress: resolvedWalletAddress,
+          authMessage,
+          signature,
+        }),
+      });
+
+      const responseText = await res.text();
+      if (!res.ok) {
+        throw new Error(
+          resolveApiErrorMessage(responseText, `Failed to delete chat (${res.status})`)
+        );
+      }
+
+      setChatHistory((prev) => sortChatHistory(prev.filter((chat) => chat.id !== chatId)));
+      setPiiParametersByChatId((prev) => {
+        if (!(chatId in prev)) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[chatId];
+        return next;
+      });
+      setPiiSegmentsByChatId((prev) => {
+        if (!(chatId in prev)) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[chatId];
+        return next;
+      });
+      lastFetchedAtRef.current = 0;
+      setError(null);
+    },
+    [signMessage, walletAddress]
+  );
+
+  const deleteAllChats = useCallback(
+    async (uid: string): Promise<void> => {
+      if (!uid) {
+        throw new Error('Missing user ID');
+      }
+
+      const url = buildTeeEnclaveUrl('/chats');
+      if (!url) {
+        throw new Error('TEE enclave URL not configured');
+      }
+
+      const resolvedWalletAddress = walletAddress?.trim();
+      if (!resolvedWalletAddress) {
+        throw new Error('Wallet address not available');
+      }
+      if (!signMessage) {
+        throw new Error('Wallet signing not available');
+      }
+
+      const authMessage = buildAuthMessage('chat_history_delete');
+      const signature = await signMessage(authMessage);
+
+      const res = await fetch(url, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(buildWalletAuthHeaders(
+            resolvedWalletAddress,
+            authMessage,
+            signature
+          ) as Record<string, string>),
+        },
+        body: JSON.stringify({
+          userId: uid,
+          walletAddress: resolvedWalletAddress,
+          authMessage,
+          signature,
+        }),
+      });
+
+      const responseText = await res.text();
+      if (!res.ok) {
+        throw new Error(
+          resolveApiErrorMessage(responseText, `Failed to delete all chats (${res.status})`)
+        );
+      }
+
+      setChatHistory([]);
+      setPiiParametersByChatId({});
+      setPiiSegmentsByChatId({});
+      lastFetchedAtRef.current = 0;
+      setError(null);
+    },
+    [signMessage, walletAddress]
+  );
+
   const refreshHistory = useCallback(async () => {
     if (userId) {
       await fetchChatHistory(userId, { force: true });
@@ -766,6 +929,8 @@ export function useChatHistory(
     fetchChatHistory,
     fetchChat,
     setChatPinned,
+    deleteChat,
+    deleteAllChats,
     refreshHistory,
     upsertLocalChat,
     updateLocalChatTitle,

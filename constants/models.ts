@@ -3,82 +3,51 @@
  * Defines available models and their metadata
  */
 
-export type ModelId =
-  | 'gpt-5.2'
-  | 'grok-4-1-fast-reasoning'
-  | 'claude-sonnet-4-5'
-  | 'claude-opus-4-6'
-  | 'gemini-3.1-pro-preview';
+import {
+  DEFAULT_SUPPORTED_MODEL_ID,
+  SUPPORTED_MODELS,
+} from '../backend/src/models';
 
-export interface Model {
-  id: ModelId;
-  name: string;
-  provider: 'openai' | 'google' | 'anthropic' | 'xai';
-  supportsVision: boolean;
-  supportsPdf: boolean;
-  supportsWebSearch: boolean;
+export type ModelId = (typeof SUPPORTED_MODELS)[number]['id'];
+
+type SupportedFrontendModel = (typeof SUPPORTED_MODELS)[number];
+
+export type Model = SupportedFrontendModel & {
   devOnly?: boolean;
   description?: string;
-}
-
-export const Models: Record<ModelId, Model> = {
-  'gpt-5.2': {
-    id: 'gpt-5.2',
-    name: 'GPT 5.2',
-    provider: 'openai',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Latest GPT model',
-  },
-  'grok-4-1-fast-reasoning': {
-    id: 'grok-4-1-fast-reasoning',
-    name: 'Grok 4.1 Fast Reasoning',
-    provider: 'xai',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'xAI fast reasoning model',
-  },
-  'claude-sonnet-4-5': {
-    id: 'claude-sonnet-4-5',
-    name: 'Claude Sonnet 4.5',
-    provider: 'anthropic',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Anthropic Sonnet model',
-  },
-  'claude-opus-4-6': {
-    id: 'claude-opus-4-6',
-    name: 'Claude Opus 4.6',
-    provider: 'anthropic',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Anthropic Opus model',
-  },
-  'gemini-3.1-pro-preview': {
-    id: 'gemini-3.1-pro-preview',
-    name: 'Gemini 3.1 Pro Preview',
-    provider: 'google',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-    description: 'Google Gemini preview model',
-  },
 };
 
-export const chatModels: Model[] = Object.values(Models);
+const MODEL_DESCRIPTIONS: Record<ModelId, string> = {
+  'gpt-5.4': 'Default OpenAI model',
+  'gpt-5.4-pro': 'OpenAI higher-reasoning model',
+  'grok-4-1-fast-reasoning': 'xAI fast reasoning model',
+  'claude-sonnet-4-6': 'Anthropic Sonnet model',
+  'claude-opus-4-6': 'Anthropic Opus model',
+  'gemini-3.1-pro-preview': 'Google Gemini preview model',
+};
+
+export const Models = Object.fromEntries(
+  SUPPORTED_MODELS.map((model) => [
+    model.id,
+    {
+      ...model,
+      description: MODEL_DESCRIPTIONS[model.id],
+    },
+  ])
+) as Record<ModelId, Model>;
+
+export const chatModels: Model[] = SUPPORTED_MODELS.map((model) => Models[model.id]);
+
+export const DEFAULT_MODEL: ModelId = DEFAULT_SUPPORTED_MODEL_ID;
 
 export function getModel(id: ModelId): Model {
-  return Models[id] || Models['gpt-5.2'];
+  return Models[id] || Models[DEFAULT_MODEL];
 }
 
-export const DEFAULT_VISION_MODEL: ModelId = 'gpt-5.2';
-export const DEFAULT_PDF_MODEL: ModelId = 'gpt-5.2';
-export const DEFAULT_WEB_SEARCH_MODEL: ModelId = 'gpt-5.2';
-export const DEFAULT_VIDEO_MODEL: ModelId = 'gpt-5.2';
+export const DEFAULT_VISION_MODEL: ModelId = DEFAULT_MODEL;
+export const DEFAULT_PDF_MODEL: ModelId = DEFAULT_MODEL;
+export const DEFAULT_WEB_SEARCH_MODEL: ModelId = DEFAULT_MODEL;
+export const DEFAULT_VIDEO_MODEL: ModelId = DEFAULT_MODEL;
 
 /**
  * Check if a model supports vision (image input)
