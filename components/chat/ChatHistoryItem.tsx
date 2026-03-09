@@ -13,7 +13,9 @@ export interface ChatHistoryItemProps {
   chat: ChatSummary;
   onPress: (chatId: string) => void;
   onTogglePin?: (chat: ChatSummary) => void;
+  onDelete?: (chat: ChatSummary) => void;
   isPinning?: boolean;
+  isDeleting?: boolean;
   isActive?: boolean;
   isStreaming?: boolean;
 }
@@ -22,7 +24,9 @@ export function ChatHistoryItem({
   chat,
   onPress,
   onTogglePin,
+  onDelete,
   isPinning = false,
+  isDeleting = false,
   isActive = false,
   isStreaming = false,
 }: ChatHistoryItemProps) {
@@ -32,6 +36,7 @@ export function ChatHistoryItem({
   const activeBackground = useThemeColor({}, 'hover');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const inputBackground = useThemeColor({}, 'inputBackground');
+  const destructive = useThemeColor({}, 'destructive');
 
   const formatDate = (timestamp: number) => {
     if (chat.isPlaceholder) {
@@ -76,6 +81,14 @@ export function ChatHistoryItem({
     onTogglePin(chat);
   };
 
+  const handleDeletePress = (event: GestureResponderEvent) => {
+    event.stopPropagation();
+    if (!onDelete || chat.isPlaceholder || isDeleting || isStreaming) {
+      return;
+    }
+    onDelete(chat);
+  };
+
   return (
     <TouchableOpacity
       style={[
@@ -102,29 +115,47 @@ export function ChatHistoryItem({
           <Text style={[styles.date, { color: textSecondary }]}>
             {isStreaming ? 'Streaming…' : chat.isPlaceholder ? 'Just now' : formatDate(chat.updatedAt || chat.createdAt)}
           </Text>
-          {!chat.isPlaceholder && onTogglePin ? (
-            <TouchableOpacity
-              onPress={handlePinPress}
-              activeOpacity={0.7}
-              disabled={isPinning}
-              style={[
-                styles.pinButton,
-                { borderColor: border },
-                chat.isPinned && {
-                  backgroundColor: inputBackground,
-                  borderColor: brandBlue,
-                },
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={chat.isPinned ? 'Unpin chat' : 'Pin chat'}
-            >
-              <PinIcon
-                size={12}
-                color={chat.isPinned ? brandBlue : textSecondary}
-                filled={Boolean(chat.isPinned)}
-              />
-            </TouchableOpacity>
-          ) : null}
+          <View style={styles.actions}>
+            {!chat.isPlaceholder && onTogglePin ? (
+              <TouchableOpacity
+                onPress={handlePinPress}
+                activeOpacity={0.7}
+                disabled={isPinning}
+                style={[
+                  styles.pinButton,
+                  { borderColor: border },
+                  chat.isPinned && {
+                    backgroundColor: inputBackground,
+                    borderColor: brandBlue,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={chat.isPinned ? 'Unpin chat' : 'Pin chat'}
+              >
+                <PinIcon
+                  size={12}
+                  color={chat.isPinned ? brandBlue : textSecondary}
+                  filled={Boolean(chat.isPinned)}
+                />
+              </TouchableOpacity>
+            ) : null}
+            {!chat.isPlaceholder && onDelete ? (
+              <TouchableOpacity
+                onPress={handleDeletePress}
+                activeOpacity={0.7}
+                disabled={isDeleting || isStreaming}
+                style={[
+                  styles.deleteButton,
+                  { borderColor: destructive },
+                  (isDeleting || isStreaming) && styles.actionDisabled,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Delete chat"
+              >
+                <Text style={[styles.deleteButtonText, { color: destructive }]}>Delete</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
         </View>
       </View>
     </TouchableOpacity>
@@ -152,6 +183,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   title: {
     flex: 1,
     fontSize: 14,
@@ -167,6 +203,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  deleteButton: {
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  deleteButtonText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  actionDisabled: {
+    opacity: 0.55,
   },
   activeGlow: {
     borderWidth: 1,

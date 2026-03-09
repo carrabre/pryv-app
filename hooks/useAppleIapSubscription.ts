@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Platform } from 'react-native';
+import { Alert, AppState, Linking, Platform } from 'react-native';
+import * as ExpoLinking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import {
   deepLinkToSubscriptions,
   endConnection,
@@ -8,20 +10,27 @@ import {
   getAvailablePurchases,
   getTransactionJwsIOS,
   initConnection,
+  isUserCancelledError,
   purchaseErrorListener,
   purchaseUpdatedListener,
   requestPurchase,
+  type Purchase,
   type PurchaseError,
-  type SubscriptionPurchase,
 } from 'react-native-iap';
-import { openCustomerPortal, type SubscriptionStatus } from '@/services/stripeService';
+import { type SubscriptionStatus } from '@/services/stripeService';
 import { TIER_TO_PRODUCT_ID, isIos } from '@/subscriptions/constants';
 import {
+  BillingApiError,
+  createStripePortalSession,
   fetchSubscriptionStatus,
   getOrCreateAppAccountToken,
   type SubscriptionStatusResponse,
   verifyApplePurchase,
 } from '@/subscriptions/api';
+import {
+  getEntitlementProvider,
+  hasPaidEntitlement,
+} from '@/subscriptions/entitlement';
 import type {
   UseSubscriptionOptions,
   UseSubscriptionReturn,
@@ -49,36 +58,122 @@ const debugLog = (...args: unknown[]) => {
   console.log(...args);
 };
 
+type ServerEntitlementPayload = SubscriptionStatusResponse | null;
+type EntitlementFields = SubscriptionStatusResponse;
+
+const getEntitlementHasSubscription = (
+  entitlement?: ServerEntitlementPayload
+): boolean => {
+  if (!entitlement) {
+    return false;
+  }
+  const normalized = entitlement as EntitlementFields;
+  return Boolean(normalized.has_subscription ?? normalized.hasSubscription);
+};
+
+const getEntitlementUpdatedAt = (
+  entitlement?: ServerEntitlementPayload
+): number | null => {
+  if (!entitlement) {
+    return null;
+  }
+  const normalized = entitlement as EntitlementFields;
+  const candidate = normalized.updated_at ?? normalized.updatedAt;
+  return typeof candidate === 'number' && Number.isFinite(candidate)
+    ? candidate
+    : null;
+};
+
+const getOptionalNumber = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+
+const getOptionalString = (value: unknown): string | undefined =>
+  typeof value === 'string' && value ? value : undefined;
+
+const resolveEntitlementBranch = (entitlement?: ServerEntitlementPayload) => {
+  if (!hasPaidEntitlement(entitlement)) {
+    return 'free';
+  }
+
+  const provider = getEntitlementProvider(entitlement);
+  if (provider === 'stripe') {
+    return 'stripe';
+  }
+
+  if (provider === 'apple') {
+    return 'apple';
+  }
+
+  return 'free';
+};
+
 const mapEntitlementToSubscriptionStatus = (
-  entitlement?: SubscriptionStatusResponse | null
+  entitlement?: ServerEntitlementPayload
 ): SubscriptionStatus => {
   if (!entitlement) {
     return defaultStatus;
   }
 
-  const periodEnd =
-    entitlement.current_period_end ??
-    entitlement.expires_at ??
-    entitlement.current_period_start;
+  const normalized = entitlement as EntitlementFields;
+  const hasSubscription = getEntitlementHasSubscription(entitlement);
+
+  const periodEnd = getOptionalNumber(
+    normalized.current_period_end ??
+      normalized.currentPeriodEnd ??
+      normalized.periodEnd ??
+      normalized.expires_at ??
+      normalized.expiresAt ??
+      normalized.current_period_start ??
+      normalized.currentPeriodStart
+  );
+
+  const status =
+    (normalized.status as SubscriptionStatus['status']) ?? undefined;
 
   return {
-    hasSubscription: entitlement.has_subscription ?? false,
-    provider: entitlement.provider as SubscriptionStatus['provider'],
-    status: (entitlement.status as SubscriptionStatus['status']) ?? undefined,
+    hasSubscription,
+    provider: normalized.provider as SubscriptionStatus['provider'],
+    status,
     periodEnd,
-    tier: (entitlement.tier as SubscriptionStatus['tier']) ?? 'free',
-    priceId: entitlement.plan_id,
-    updatedAt: entitlement.updated_at ?? undefined,
+    currentPeriodEnd: getOptionalNumber(
+      normalized.current_period_end ?? normalized.currentPeriodEnd ?? periodEnd
+    ),
+    currentPeriodStart: getOptionalNumber(
+      normalized.current_period_start ?? normalized.currentPeriodStart
+    ),
+    expiresAt: getOptionalNumber(
+      normalized.expires_at ?? normalized.expiresAt ?? periodEnd
+    ),
+    tier: (normalized.tier as SubscriptionStatus['tier']) ?? 'free',
+    priceId: getOptionalString(
+      normalized.plan_id ?? normalized.planId ?? normalized.priceId
+    ),
+    planId: getOptionalString(
+      normalized.plan_id ?? normalized.planId ?? normalized.priceId
+    ),
+    subscriptionId: getOptionalString(
+      normalized.subscription_id ?? normalized.subscriptionId
+    ),
+    updatedAt: getEntitlementUpdatedAt(entitlement) ?? undefined,
     isActive:
-      entitlement.status === 'active' ||
-      entitlement.status === 'trialing' ||
-      Boolean(entitlement.has_subscription),
-    usdLeftInPeriod: 0,
-    usdSpentInPeriod: 0,
-    maxUsdSpent: 0,
-    cancelAtPeriodEnd: entitlement.cancel_at_period_end ?? undefined,
-    cancelAt: entitlement.cancel_at ?? undefined,
-    canceledAt: undefined,
+      status === 'active' ||
+      status === 'trialing' ||
+      hasSubscription,
+    usdLeftInPeriod: getOptionalNumber(normalized.usdLeftInPeriod) ?? 0,
+    usdSpentInPeriod: getOptionalNumber(normalized.usdSpentInPeriod) ?? 0,
+    maxUsdSpent: getOptionalNumber(normalized.maxUsdSpent) ?? 0,
+    cancelAtPeriodEnd:
+      normalized.cancel_at_period_end ?? normalized.cancelAtPeriodEnd ?? undefined,
+    cancelAt: getOptionalNumber(normalized.cancel_at ?? normalized.cancelAt),
+    canceledAt: getOptionalNumber(normalized.canceled_at ?? normalized.canceledAt),
+    cancel_at_period_end:
+      normalized.cancel_at_period_end ?? normalized.cancelAtPeriodEnd ?? undefined,
+    cancel_at: getOptionalNumber(normalized.cancel_at ?? normalized.cancelAt),
+    canceled_at: getOptionalNumber(normalized.canceled_at ?? normalized.canceledAt),
+    ui_state: getOptionalString(normalized.ui_state ?? normalized.uiState),
+    uiState: getOptionalString(normalized.ui_state ?? normalized.uiState),
+    has_pending_update:
+      normalized.has_pending_update ?? normalized.hasPendingUpdate ?? undefined,
   };
 };
 
@@ -100,8 +195,9 @@ export function useAppleIapSubscription({
   const lastServerUpdateRef = useRef<number | null>(null);
   const connectionStateRef = useRef<'idle' | 'connecting' | 'connected' | 'ended'>('idle');
   const shouldEnableRef = useRef(shouldEnable);
+  const hasStripeEntitlementRef = useRef(false);
   const handlePurchaseVerificationRef = useRef<
-    (purchase: SubscriptionPurchase) => Promise<void>
+    (purchase: Purchase) => Promise<void>
   >(async () => {});
   const settlePendingPurchaseRef = useRef<(result: PurchaseResult) => void>(() => {});
   const listenerStateRef = useRef<{
@@ -139,22 +235,41 @@ export function useAppleIapSubscription({
     shouldEnableRef.current = shouldEnable;
   }, [shouldEnable]);
 
-  useEffect(() => {
-    handlePurchaseVerificationRef.current = handlePurchaseVerification;
-  }, [handlePurchaseVerification]);
-
-  useEffect(() => {
-    settlePendingPurchaseRef.current = settlePendingPurchase;
-  }, [settlePendingPurchase]);
-
   const applyEntitlementResponse = useCallback(
-    (entitlement?: SubscriptionStatusResponse | null) => {
+    (entitlement?: ServerEntitlementPayload) => {
       setSubscription(mapEntitlementToSubscriptionStatus(entitlement));
-      lastServerUpdateRef.current = entitlement?.updated_at ?? null;
+      lastServerUpdateRef.current = getEntitlementUpdatedAt(entitlement);
       return entitlement;
     },
     []
   );
+
+  const fetchBestServerEntitlement = useCallback(async (): Promise<ServerEntitlementPayload> => {
+    if (!shouldEnable || !userId || !walletAddress || !signMessage) {
+      throw new Error('Apple subscriptions not available');
+    }
+
+    const entitlement = await fetchSubscriptionStatus(
+      userId,
+      walletAddress,
+      signMessage
+    );
+
+    logWhenChanged(
+      'iap.raw_status',
+      '[IAP] Direct /subscription-status payload',
+      (entitlement ?? {}) as Record<string, unknown>
+    );
+    logWhenChanged('iap.entitlement_branch', '[IAP] Resolved entitlement branch', {
+      branch: resolveEntitlementBranch(entitlement),
+      hasSubscription: getEntitlementHasSubscription(entitlement),
+      provider: entitlement?.provider ?? null,
+      status: entitlement?.status ?? null,
+      uiState: entitlement?.ui_state ?? entitlement?.uiState ?? null,
+    });
+
+    return entitlement;
+  }, [logWhenChanged, shouldEnable, signMessage, userId, walletAddress]);
 
   const pollForUpdatedStatus = useCallback(
     async (previousUpdatedAt: number | null) => {
@@ -166,11 +281,11 @@ export function useAppleIapSubscription({
       let delayMs = 2000;
 
       for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      const status = await fetchSubscriptionStatus(userId, walletAddress!, signMessage!);
-        const updatedAt = status?.updated_at ?? null;
+        const entitlement = await fetchBestServerEntitlement();
+        const updatedAt = getEntitlementUpdatedAt(entitlement);
 
         if (previousUpdatedAt === null || (updatedAt && updatedAt > previousUpdatedAt)) {
-          return applyEntitlementResponse(status);
+          return applyEntitlementResponse(entitlement);
         }
 
         if (attempt < maxAttempts - 1) {
@@ -181,13 +296,13 @@ export function useAppleIapSubscription({
 
       throw new Error('Subscription update not detected');
     },
-    [applyEntitlementResponse, shouldEnable, userId, walletAddress, signMessage]
+    [applyEntitlementResponse, fetchBestServerEntitlement, shouldEnable, userId]
   );
 
   const ensureServerUpdated = useCallback(
-    async (entitlement?: SubscriptionStatusResponse | null) => {
+    async (entitlement?: ServerEntitlementPayload) => {
       const previousUpdatedAt = lastServerUpdateRef.current;
-      const updatedAt = entitlement?.updated_at ?? null;
+      const updatedAt = getEntitlementUpdatedAt(entitlement);
 
       if (updatedAt && (!previousUpdatedAt || updatedAt > previousUpdatedAt)) {
         return applyEntitlementResponse(entitlement);
@@ -212,7 +327,7 @@ export function useAppleIapSubscription({
         return applyEntitlementResponse(entitlement);
       }
     },
-    [applyEntitlementResponse, pollForUpdatedStatus, shouldEnable, userId]
+    [applyEntitlementResponse, logWhenChanged, pollForUpdatedStatus, shouldEnable, userId]
   );
 
   const settlePendingPurchase = useCallback(
@@ -228,6 +343,10 @@ export function useAppleIapSubscription({
     },
     []
   );
+
+  useEffect(() => {
+    settlePendingPurchaseRef.current = settlePendingPurchase;
+  }, [settlePendingPurchase]);
 
   const waitForPurchaseResult = useCallback(() => {
     if (pendingPurchaseRef.current) {
@@ -288,8 +407,12 @@ export function useAppleIapSubscription({
     setChecking(true);
     try {
       debugLog('[IAP] Refreshing subscription status', { userId, shouldEnable });
-      const entitlement = await fetchSubscriptionStatus(userId, walletAddress!, signMessage!);
-      logWhenChanged('iap.status_response', '[IAP] Subscription status response', entitlement as any);
+      const entitlement = await fetchBestServerEntitlement();
+      logWhenChanged(
+        'iap.status_response',
+        '[IAP] Subscription status response',
+        (entitlement ?? {}) as Record<string, unknown>
+      );
       applyEntitlementResponse(entitlement);
       setError(null);
     } catch (err: any) {
@@ -298,11 +421,62 @@ export function useAppleIapSubscription({
     } finally {
       setChecking(false);
     }
-  }, [shouldEnable, userId, walletAddress, signMessage, applyEntitlementResponse]);
+  }, [shouldEnable, userId, fetchBestServerEntitlement, applyEntitlementResponse, logWhenChanged]);
+
+  const openStripePortal = useCallback(async () => {
+    if (!userId || !walletAddress || !signMessage) {
+      throw new Error('Stripe subscription management requires wallet connection');
+    }
+
+    const returnUrl = ExpoLinking.createURL('/manage');
+    const portalUrl = await createStripePortalSession({
+      userId,
+      walletAddress,
+      signMessage,
+      returnUrl,
+    });
+
+    debugLog('[IAP] Opening direct Stripe portal', { returnUrl });
+    const result = await WebBrowser.openAuthSessionAsync(portalUrl, returnUrl);
+    logWhenChanged('iap.portal_result', '[IAP] Stripe portal auth session result', {
+      type: result.type,
+    });
+    await refresh();
+  }, [logWhenChanged, refresh, signMessage, userId, walletAddress]);
 
   const normalizedProvider = (subscription?.provider ?? '').toLowerCase();
   const hasStripeEntitlement = normalizedProvider === 'stripe';
 
+  useEffect(() => {
+    hasStripeEntitlementRef.current = hasStripeEntitlement;
+  }, [hasStripeEntitlement]);
+
+  useEffect(() => {
+    if (!shouldEnable) {
+      return;
+    }
+
+    // Resolve the backend entitlement immediately on auth/bootstrap so
+    // existing Stripe subscribers don't depend on StoreKit startup.
+    refresh();
+  }, [refresh, shouldEnable]);
+
+  useEffect(() => {
+    if (!shouldEnable) {
+      return;
+    }
+
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        debugLog('[IAP] App foregrounded, refreshing direct subscription status');
+        void refresh();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [refresh, shouldEnable]);
 
   useEffect(() => {
     if (!shouldEnable) {
@@ -332,11 +506,12 @@ export function useAppleIapSubscription({
           type: 'subs',
         });
         logWhenChanged('iap.products', '[IAP] Fetched StoreKit products:', { count: storeProducts?.length || 0 });
-        refresh();
       } catch (err) {
         connectionStateRef.current = 'idle';
         console.error('[IAP] Failed to initialize StoreKit', err);
-        setError('Failed to connect to App Store');
+        if (!hasStripeEntitlementRef.current) {
+          setError('Failed to connect to App Store');
+        }
       }
     };
 
@@ -352,10 +527,10 @@ export function useAppleIapSubscription({
         logWhenChanged('iap.skip_end', '[IAP] Skipping endConnection (not connected)');
       }
     };
-  }, [shouldEnable, refresh]);
+  }, [logWhenChanged, shouldEnable]);
 
   const handlePurchaseVerification = useCallback(
-    async (purchase: SubscriptionPurchase) => {
+    async (purchase: Purchase) => {
       if (
         !shouldEnable ||
         !userId ||
@@ -396,7 +571,7 @@ export function useAppleIapSubscription({
         // the legacy Base64 receipt, so we always fetch the signed transaction by ID.
         const transactionIdentifier =
           purchase.transactionId ||
-          (purchase as Partial<SubscriptionPurchase> & {
+          (purchase as Partial<Purchase> & {
             originalTransactionIdentifierIOS?: string | null;
           }).originalTransactionIdentifierIOS;
         // `getTransactionJwsIOS` expects the StoreKit SKU (product identifier), not the
@@ -448,6 +623,22 @@ export function useAppleIapSubscription({
         debugLog('[IAP] Finished transaction for', purchase.transactionId);
         settlePendingPurchase('success');
       } catch (err: any) {
+        if (err instanceof BillingApiError && err.status === 409) {
+          logWhenChanged('iap.verify_409', '[IAP] Apple verify returned 409', {
+            productId: purchase.productId,
+          });
+          try {
+            await finishTransaction({ purchase, isConsumable: false });
+          } catch (finishErr) {
+            console.warn('[IAP] Failed to finish conflicted Apple purchase transaction', finishErr);
+          }
+          await refresh();
+          setError(
+            'This account already has an active Stripe subscription. Use Stripe to manage billing.'
+          );
+          settlePendingPurchase('error');
+          return;
+        }
         console.error('[IAP] Failed to verify purchase', err);
         setError(err?.message || 'Purchase verification failed');
         settlePendingPurchase('error');
@@ -464,8 +655,14 @@ export function useAppleIapSubscription({
       settlePendingPurchase,
       hasStripeEntitlement,
       ensureServerUpdated,
+      logWhenChanged,
+      refresh,
     ]
   );
+
+  useEffect(() => {
+    handlePurchaseVerificationRef.current = handlePurchaseVerification;
+  }, [handlePurchaseVerification]);
 
   useEffect(() => {
     if (!shouldEnable || listenerStateRef.current.attached) {
@@ -486,7 +683,7 @@ export function useAppleIapSubscription({
         return;
       }
       console.error('[IAP] Purchase error', err);
-      if (err.code === 'E_USER_CANCELLED') {
+      if (isUserCancelledError(err)) {
         settlePendingPurchaseRef.current('cancelled');
         return;
       }
@@ -510,23 +707,11 @@ export function useAppleIapSubscription({
       }
 
       if (hasStripeEntitlement) {
-        if (!walletAddress || !signMessage) {
-          throw new Error(
-            'Stripe subscription management requires wallet connection'
-          );
-        }
-
         try {
           debugLog(
             '[IAP] Stripe subscription detected – opening customer portal instead of Apple purchase'
           );
-          await openCustomerPortal(walletAddress, signMessage, userId);
-          setTimeout(() => {
-            debugLog(
-              '[IAP] Refreshing subscription after Stripe portal from subscribe() guard'
-            );
-            refresh();
-          }, 2000);
+          await openStripePortal();
           return 'success';
         } catch (err: any) {
           console.error(
@@ -596,9 +781,7 @@ export function useAppleIapSubscription({
       waitForPurchaseResult,
       settlePendingPurchase,
       hasStripeEntitlement,
-      walletAddress,
-      signMessage,
-      refresh,
+      openStripePortal,
     ]
   );
 
@@ -610,17 +793,9 @@ export function useAppleIapSubscription({
     // If the backend reports a Stripe subscription (e.g. existing web subscriber),
     // route management through the Stripe customer portal instead of Apple's UI.
     if (hasStripeEntitlement) {
-      if (!walletAddress || !signMessage || !userId) {
-        throw new Error('Stripe subscription management requires wallet connection');
-      }
-
       try {
         debugLog('[IAP] Stripe subscription detected, opening customer portal');
-        await openCustomerPortal(walletAddress, signMessage, userId);
-        setTimeout(() => {
-          debugLog('[IAP] Refreshing subscription after Stripe portal');
-          refresh();
-        }, 2000);
+        await openStripePortal();
         return;
       } catch (err) {
         console.error('[IAP] Failed to open Stripe customer portal', err);
@@ -630,11 +805,11 @@ export function useAppleIapSubscription({
 
     try {
       await deepLinkToSubscriptions();
-    } catch (err) {
+    } catch {
       console.warn('[IAP] Failed to deep link to subscriptions, using fallback');
       await Linking.openURL(fallbackManageUrl);
     }
-  }, [shouldEnable, hasStripeEntitlement, walletAddress, signMessage, userId, refresh]);
+  }, [shouldEnable, hasStripeEntitlement, openStripePortal]);
 
   const restorePurchases = useCallback(async () => {
     if (!shouldEnable || !userId) {
@@ -687,7 +862,7 @@ export function useAppleIapSubscription({
       debugLog('[IAP] Restoring matching purchases', matching);
       await Promise.all(
         matching.map((purchase) =>
-          handlePurchaseVerification(purchase as SubscriptionPurchase)
+          handlePurchaseVerification(purchase as Purchase)
         )
       );
     } catch (err: any) {
@@ -717,9 +892,18 @@ export function useAppleIapSubscription({
       updatedAt: subscription.updatedAt,
       status: subscription.status,
       periodEnd: subscription.periodEnd,
+      currentPeriodEnd: subscription.currentPeriodEnd,
+      currentPeriodStart: subscription.currentPeriodStart,
+      expiresAt: subscription.expiresAt,
       cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
       cancelAt: subscription.cancelAt,
       canceledAt: subscription.canceledAt,
+      cancel_at_period_end: subscription.cancel_at_period_end,
+      cancel_at: subscription.cancel_at,
+      canceled_at: subscription.canceled_at,
+      ui_state: subscription.ui_state,
+      uiState: subscription.uiState,
+      has_pending_update: subscription.has_pending_update,
     };
   }, [subscription]);
 
@@ -730,7 +914,7 @@ export function useAppleIapSubscription({
       loading: false,
       checking: false,
       error: null,
-      provider: 'apple',
+      provider: 'unknown',
       status: defaultStatus,
       isLoading: false,
       subscribe: async () => 'error',
@@ -746,7 +930,11 @@ export function useAppleIapSubscription({
     loading,
     checking,
     error,
-    provider: hasStripeEntitlement ? 'stripe' : 'apple',
+    provider: hasStripeEntitlement
+      ? 'stripe'
+      : subscription?.hasSubscription
+      ? 'apple'
+      : 'unknown',
     status: legacyStatus,
     isLoading: loading || checking,
     subscribe,

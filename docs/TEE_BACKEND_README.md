@@ -25,7 +25,7 @@ Creates a durable job record and starts generation asynchronously.
 {
   "userId": "<user-hash>",
   "chatId": "<chat-id>",
-  "modelId": "gpt-5.2",
+  "modelId": "gpt-5.4",
   "provider": "openai",
   "context": "<optional condensed context>",
   "message": {

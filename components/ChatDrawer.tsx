@@ -14,6 +14,7 @@ import {
   Modal,
   Dimensions,
   Platform,
+  Alert,
 } from 'react-native';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -58,8 +59,9 @@ export function ChatDrawer({
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
   const [pinningChatIds, setPinningChatIds] = useState<Record<string, true>>({});
+  const [deletingChatIds, setDeletingChatIds] = useState<Record<string, true>>({});
   // Use global chat history context - data is already prefetched at app level
-  const { chatHistory, isLoading, refreshHistory, setChatPinned } = useChatHistoryContext();
+  const { chatHistory, isLoading, refreshHistory, setChatPinned, deleteChat } = useChatHistoryContext();
 
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -199,6 +201,66 @@ export function ChatDrawer({
     [setChatPinned, userId]
   );
 
+  const performDeleteChat = useCallback(
+    async (chat: ChatSummary) => {
+      if (!userId || chat.isPlaceholder || streamingChatId === chat.id) {
+        return;
+      }
+
+      setDeletingChatIds((prev) => ({ ...prev, [chat.id]: true }));
+      try {
+        await deleteChat(userId, chat.id);
+        if (currentChatId === chat.id) {
+          onNewChat();
+        }
+        hapticLight();
+        Toast.show({
+          type: 'success',
+          text1: 'Chat deleted',
+          text2: 'Conversation removed successfully.',
+        });
+      } catch (err: any) {
+        Toast.show({
+          type: 'error',
+          text1: 'Unable to delete chat',
+          text2: err?.message || 'Please try again.',
+        });
+      } finally {
+        setDeletingChatIds((prev) => {
+          const next = { ...prev };
+          delete next[chat.id];
+          return next;
+        });
+      }
+    },
+    [currentChatId, deleteChat, onNewChat, streamingChatId, userId]
+  );
+
+  const handleDeleteChat = useCallback(
+    (chat: ChatSummary) => {
+      if (!userId || chat.isPlaceholder || streamingChatId === chat.id) {
+        return;
+      }
+
+      Alert.alert(
+        'Delete chat',
+        'This chat will be permanently deleted. This action cannot be undone.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: () => {
+              void performDeleteChat(chat);
+            },
+          },
+        ],
+        { cancelable: true }
+      );
+    },
+    [performDeleteChat, streamingChatId, userId]
+  );
+
   const handleClearSearch = () => {
     setSearchQuery('');
     hapticLight();
@@ -298,7 +360,9 @@ export function ChatDrawer({
                   chat={item}
                   onPress={handleSelectChat}
                   onTogglePin={handleTogglePin}
+                  onDelete={handleDeleteChat}
                   isPinning={Boolean(pinningChatIds[item.id])}
+                  isDeleting={Boolean(deletingChatIds[item.id])}
                   isActive={item.id === currentChatId}
                   isStreaming={streamingChatId === item.id}
                 />

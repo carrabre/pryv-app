@@ -3,7 +3,7 @@
  * Wallet connection and authentication
  */
 
-import React, { useEffect, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,6 @@ import {
   SafeAreaView,
   StatusBar,
 } from 'react-native';
-import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { ConnectEmbed } from 'thirdweb/react';
 import { client, walletRedirectUrl } from '@/lib/thirdweb';
@@ -38,9 +37,8 @@ const wallets = [
 ];
 
 export default function LoginScreen() {
-  const router = useRouter();
   const { colorScheme } = useTheme();
-  const { isAuthenticated, isLoading } = useAccount();
+  const { hasResolvedAuth, isAuthenticated, isLoading } = useAccount();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const brandBlue = useThemeColor({}, 'brandBlue');
@@ -51,24 +49,12 @@ export default function LoginScreen() {
     }, [])
   );
 
-  // Navigate to chat when authenticated
-  useEffect(() => {
-    if (isAuthenticated) {
-      console.log('✅ [LOGIN] Authentication successful! Redirecting to chat...');
-      console.log('👤 [LOGIN] User authenticated');
-
-      router.replace('/chat');
-    } else {
-      console.log('🔐 [LOGIN] User not authenticated, showing login screen');
-    }
-  }, [isAuthenticated, router]);
-
   // Show branded loading animation while we finish auth and route to beta gate/chat
-  if (isAuthenticated) {
+  if (hasResolvedAuth && isAuthenticated) {
     return <LoadingScreen />;
   }
 
-  const showAuthProgress = isLoading;
+  const showAuthProgress = isLoading || !hasResolvedAuth;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>

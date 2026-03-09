@@ -8,6 +8,7 @@ import {
   View,
   StyleSheet,
   TouchableOpacity,
+  Pressable,
   Image,
   Text,
   ScrollView,
@@ -73,6 +74,9 @@ export function MultimodalInput({
   const border = useThemeColor({}, 'border');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const mutedForeground = useThemeColor({}, 'mutedForeground');
+  const popover = useThemeColor({}, 'popover');
+  const popoverForeground = useThemeColor({}, 'popoverForeground');
+  const [isVoiceTooltipVisible, setIsVoiceTooltipVisible] = useState(false);
 
   const isStreaming = status === 'streaming' || status === 'submitted';
   const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
@@ -100,6 +104,7 @@ export function MultimodalInput({
   const {
     status: speechStatus,
     error: speechError,
+    modelDownloadProgress,
     startRecording,
     stopRecording,
   } = useSpeechToText({ onTranscription: handleTranscription });
@@ -107,6 +112,10 @@ export function MultimodalInput({
   const isLoadingModel = speechStatus === 'loading';
   const isTranscribingAudio = speechStatus === 'transcribing';
   const voiceButtonDisabled = disabled || isStreaming || isLoadingModel || isTranscribingAudio;
+  const modelDownloadPercent =
+    modelDownloadProgress?.progress !== null && modelDownloadProgress?.progress !== undefined
+      ? Math.round(modelDownloadProgress.progress * 100)
+      : null;
 
   useEffect(() => {
     if (!speechError) {
@@ -358,26 +367,67 @@ export function MultimodalInput({
           </TouchableOpacity>
 
           {/* Voice input */}
-          <TouchableOpacity
-            onPress={handleVoiceInput}
-            disabled={voiceButtonDisabled}
-            style={[
-              styles.actionButton,
-              {
-                backgroundColor: isRecordingAudio ? brandBlue : background,
-                borderColor: border,
-                opacity: voiceButtonDisabled ? 0.5 : 1,
-              },
-            ]}
-          >
-            {isRecordingAudio ? (
-              <StopIcon size={14} color="#FFFFFF" />
-            ) : isLoadingModel ? (
-              <ActivityIndicator size="small" color={mutedForeground} />
-            ) : (
-              <MicIcon size={16} color={mutedForeground} />
+          <View style={styles.voiceActionWrap}>
+            <Pressable
+              onPress={handleVoiceInput}
+              accessibilityRole="button"
+              accessibilityLabel="Voice transcription"
+              accessibilityHint="Uses a local speech model running in this app."
+              accessibilityState={{ disabled: voiceButtonDisabled }}
+              onHoverIn={() => {
+                if (Platform.OS === 'web') {
+                  setIsVoiceTooltipVisible(true);
+                }
+              }}
+              onHoverOut={() => {
+                if (Platform.OS === 'web') {
+                  setIsVoiceTooltipVisible(false);
+                }
+              }}
+              onFocus={() => {
+                if (Platform.OS === 'web') {
+                  setIsVoiceTooltipVisible(true);
+                }
+              }}
+              onBlur={() => {
+                if (Platform.OS === 'web') {
+                  setIsVoiceTooltipVisible(false);
+                }
+              }}
+              style={({ pressed }) => [
+                styles.actionButton,
+                {
+                  backgroundColor: isRecordingAudio ? brandBlue : background,
+                  borderColor: border,
+                  opacity: voiceButtonDisabled ? 0.5 : 1,
+                },
+                pressed && !voiceButtonDisabled ? styles.actionButtonPressed : null,
+              ]}
+            >
+              {isRecordingAudio ? (
+                <StopIcon size={14} color="#FFFFFF" />
+              ) : isLoadingModel ? (
+                <ActivityIndicator size="small" color={mutedForeground} />
+              ) : (
+                <MicIcon size={16} color={mutedForeground} />
+              )}
+            </Pressable>
+            {Platform.OS === 'web' && isVoiceTooltipVisible && (
+              <View
+                style={[
+                  styles.voiceTooltip,
+                  {
+                    backgroundColor: popoverForeground,
+                    borderColor: border,
+                  },
+                ]}
+              >
+                <Text style={[styles.voiceTooltipText, { color: popover }]}>
+                  Voice transcription uses a local model running in your app.
+                </Text>
+              </View>
             )}
-          </TouchableOpacity>
+          </View>
 
           {/* PII settings */}
           <PiiToggleButton
@@ -446,7 +496,11 @@ export function MultimodalInput({
           {isRecordingAudio
             ? 'Recording... tap again to transcribe'
             : isLoadingModel
-              ? 'Preparing speech model...'
+              ? modelDownloadPercent !== null
+                ? `Downloading speech model... ${modelDownloadPercent}%`
+                : modelDownloadProgress
+                  ? 'Downloading speech model...'
+                  : 'Preparing speech model...'
               : 'Transcribing audio...'}
         </Text>
       )}
@@ -522,6 +576,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  actionButtonPressed: {
+    transform: [{ scale: 0.97 }],
+  },
+  voiceActionWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  voiceTooltip: {
+    position: 'absolute',
+    left: 52,
+    top: 4,
+    maxWidth: 220,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 6,
+    zIndex: 10,
+  },
+  voiceTooltipText: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   badge: {
     position: 'absolute',

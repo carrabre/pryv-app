@@ -13,9 +13,13 @@ const APPLE_IAP_ENABLED =
 export function useSubscription(
   options: UseSubscriptionOptions = {}
 ): UseSubscriptionReturn {
-  const { userId, enabled = true } = options;
+  const { userId, walletAddress, signMessage, enabled = true } = options;
   const prefersApple = Boolean(
-    APPLE_IAP_ENABLED && Platform.OS === 'ios' && userId
+    APPLE_IAP_ENABLED &&
+      Platform.OS === 'ios' &&
+      userId &&
+      walletAddress &&
+      signMessage
   );
 
   const lastInitLogKeyRef = useRef<string>('');
@@ -35,10 +39,12 @@ export function useSubscription(
       enabled,
       prefersApple,
       hasUserId: Boolean(userId),
+      hasWalletAddress: Boolean(walletAddress),
+      hasSignMessage: Boolean(signMessage),
       platform: Platform.OS,
       appleIapEnabled: APPLE_IAP_ENABLED,
     });
-  }, [enabled, prefersApple, userId]);
+  }, [enabled, prefersApple, signMessage, userId, walletAddress]);
 
   const apple = useAppleIapSubscription({
     ...options,

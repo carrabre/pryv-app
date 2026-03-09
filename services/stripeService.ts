@@ -5,7 +5,6 @@
  */
 
 import * as WebBrowser from 'expo-web-browser';
-import { ALLOW_LEGACY_AUTH_QUERY } from '@/utils/api';
 
 const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
 const API_BASE_URL = (process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '').replace(/\/+$/, '');
@@ -40,9 +39,14 @@ export interface SubscriptionStatus {
   provider?: 'apple' | 'stripe' | string;
   status?: 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete';
   periodEnd?: number;
+  currentPeriodEnd?: number;
+  currentPeriodStart?: number;
+  expiresAt?: number;
   updatedAt?: number | null;
   tier?: 'free' | 'basic' | 'pro';
   priceId?: string;
+  planId?: string;
+  subscriptionId?: string;
   isActive?: boolean;
   usdLeftInPeriod?: number;
   usdSpentInPeriod?: number;
@@ -54,6 +58,7 @@ export interface SubscriptionStatus {
   cancel_at?: number;
   canceled_at?: number;
   ui_state?: string;
+  uiState?: string;
   has_pending_update?: boolean;
 }
 
@@ -236,29 +241,34 @@ export async function getSubscriptionStatus(
     debugLog('📊 [STRIPE] Fetching subscription status');
     
     const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
+    const requestUrl =
+      `${API_BASE_URL}/api/mobile/subscription-status` +
+      `?walletAddress=${encodeURIComponent(walletAddress)}`;
+    debugLog('🌐 [STRIPE] GET /api/mobile/subscription-status', { requestUrl });
 
-    const requestUrl = new URL(`${API_BASE_URL}/api/mobile/subscription-status`);
-    if (ALLOW_LEGACY_AUTH_QUERY) {
-      requestUrl.searchParams.set('walletAddress', walletAddress);
-    }
-    debugLog('🌐 [STRIPE] GET /api/mobile/subscription-status');
-
-    const response = await fetch(requestUrl.toString(), {
+    const response = await fetch(requestUrl, {
       headers: {
+        Accept: 'application/json',
         'x-wallet-address': walletAddress.toLowerCase(),
         'x-auth-sig': signature,
         'x-auth-ts': timestamp.toString(),
       },
     });
-    
+    const responseText = await response.text();
+
     debugLog('📡 [STRIPE] Subscription status response:', response.status);
     
     if (!response.ok) {
-      console.warn('⚠️ [STRIPE] Subscription status check failed:', response.status);
-      return null;
+      console.error('⚠️ [STRIPE] Subscription status check failed:', {
+        status: response.status,
+        body: responseText,
+      });
+      throw new Error(
+        `subscription-status failed: ${response.status} ${responseText || 'Empty response body'}`
+      );
     }
-    
-    const data = await response.json();
+
+    const data = responseText ? (JSON.parse(responseText) as SubscriptionStatus) : null;
     debugLog('✅ [STRIPE] Subscription status:', data);
     
     return data;

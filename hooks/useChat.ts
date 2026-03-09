@@ -17,6 +17,7 @@ import {
 } from '@/utils/api';
 import type { ModelId } from '@/constants/models';
 import {
+  DEFAULT_MODEL,
   getModel,
   isVisionModel,
   supportsPdf,
@@ -332,7 +333,7 @@ export function useChat({
   const buildPromptRequest = useCallback(
     (prompt: string, options: AskAiOptions = {}): BuildPromptResult => {
       const {
-        modelId = 'gpt-5.2',
+        modelId = DEFAULT_MODEL,
         attachments = [],
         webSearch = false,
         piiSettings,

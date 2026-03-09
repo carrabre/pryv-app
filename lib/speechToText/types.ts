@@ -1,11 +1,18 @@
 export type SpeechToTextTask = 'transcribe' | 'translate';
 
+export type SpeechToTextDownloadProgress = {
+  totalBytesWritten: number;
+  totalBytesExpectedToWrite: number;
+  progress: number | null;
+};
+
 export type SpeechToTextInitOptions = {
   modelId: string;
   baseUrl?: string;
   wasmPath?: string;
   modelFileName?: string;
   allowRemoteModels?: boolean;
+  onModelDownloadProgress?: (progress: SpeechToTextDownloadProgress) => void;
 };
 
 export type SpeechToTextTranscribeOptions = {

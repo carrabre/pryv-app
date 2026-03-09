@@ -1,8 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  ALLOW_LEGACY_AUTH_QUERY,
   buildAuthMessage,
-  buildWalletAuthHeaders,
   generateUuid,
 } from '@/utils/api';
 import {
@@ -15,6 +13,7 @@ import {
 
 const SUBSCRIPTION_STATUS_PATH = '/subscription-status';
 const APPLE_VERIFY_PATH = '/apple-iap/verify';
+const STRIPE_PORTAL_PATH = '/stripe/create-portal-session';
 
 const requireBaseUrl = () => {
   if (!SUBSCRIPTION_API_BASE) {
@@ -30,25 +29,50 @@ const buildUrl = (path: string) => {
 };
 
 export interface SubscriptionStatusResponse {
-  has_subscription: boolean;
+  has_subscription?: boolean;
+  hasSubscription?: boolean;
   status?: string;
   subscription_id?: string;
+  subscriptionId?: string;
   tier?: 'free' | Tier;
   plan_id?: string;
+  planId?: string;
   provider?: 'apple' | 'stripe' | string;
   updated_at?: number;
+  updatedAt?: number;
   expires_at?: number;
+  expiresAt?: number;
   current_period_start?: number;
+  currentPeriodStart?: number;
   current_period_end?: number;
+  currentPeriodEnd?: number;
   cancel_at_period_end?: boolean;
+  cancelAtPeriodEnd?: boolean;
   cancel_at?: number | null;
+  cancelAt?: number | null;
+  canceled_at?: number | null;
+  canceledAt?: number | null;
   has_pending_update?: boolean;
+  hasPendingUpdate?: boolean;
   ui_state?: string;
+  uiState?: string;
   previous_plan_id?: string | null;
   previous_tier?: 'free' | Tier | null;
   plan_change?: string | null;
   plan_changed_at?: number | null;
   [key: string]: unknown;
+}
+
+export class BillingApiError extends Error {
+  status: number;
+  body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = 'BillingApiError';
+    this.status = status;
+    this.body = body;
+  }
 }
 
 export interface VerifyApplePurchaseRequest {
@@ -89,19 +113,16 @@ export async function fetchSubscriptionStatus(
     throw new Error('Wallet auth is required for subscription status');
   }
 
-  const authMessage = buildAuthMessage('subscription_status_read');
+  const authMessage = buildAuthMessage('subscription_status');
   const signature = await signMessage(authMessage);
   const url = new URL(buildUrl(SUBSCRIPTION_STATUS_PATH));
   url.searchParams.set('userId', userId);
-  if (ALLOW_LEGACY_AUTH_QUERY) {
-    url.searchParams.set('walletAddress', normalizedWalletAddress);
-    url.searchParams.set('message', authMessage);
-    url.searchParams.set('signature', signature);
-  }
+  url.searchParams.set('walletAddress', normalizedWalletAddress);
+  url.searchParams.set('message', authMessage);
+  url.searchParams.set('signature', signature);
 
   const response = await fetch(url.toString(), {
     headers: {
-      ...buildWalletAuthHeaders(normalizedWalletAddress, authMessage, signature),
       Accept: 'application/json',
     },
   });
@@ -111,10 +132,58 @@ export async function fetchSubscriptionStatus(
     const errorMessage =
       (payload && (payload.error as string)) ||
       `Failed to load subscription status (${response.status})`;
-    throw new Error(errorMessage);
+    throw new BillingApiError(errorMessage, response.status, payload);
   }
 
   return (payload || { has_subscription: false }) as SubscriptionStatusResponse;
+}
+
+export async function createStripePortalSession(params: {
+  userId: string;
+  walletAddress: string;
+  signMessage: (message: string) => Promise<string>;
+  returnUrl: string;
+}): Promise<string> {
+  const normalizedWalletAddress = params.walletAddress.trim().toLowerCase();
+  if (!normalizedWalletAddress || !params.signMessage) {
+    throw new Error('Wallet auth is required for Stripe portal access');
+  }
+
+  const authMessage = buildAuthMessage('stripe_create_portal_session');
+  const signature = await params.signMessage(authMessage);
+
+  const response = await fetch(buildUrl(STRIPE_PORTAL_PATH), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      userId: params.userId,
+      returnUrl: params.returnUrl,
+      walletAddress: normalizedWalletAddress,
+      authMessage,
+      signature,
+    }),
+  });
+
+  const payload = (await response.json().catch(() => null)) as
+    | { url?: string; error?: string }
+    | null;
+
+  if (!response.ok || !payload?.url) {
+    const payloadMessage =
+      payload && typeof (payload as { message?: unknown }).message === 'string'
+        ? ((payload as { message?: string }).message as string)
+        : undefined;
+    const errorMessage =
+      payload?.error ||
+      payloadMessage ||
+      `Failed to create Stripe portal session (${response.status})`;
+    throw new BillingApiError(errorMessage, response.status, payload);
+  }
+
+  return payload.url;
 }
 
 export async function verifyApplePurchase(
@@ -150,7 +219,7 @@ export async function verifyApplePurchase(
     const errorMessage =
       (json && (json.error as string)) ||
       `Failed to verify Apple purchase (${response.status})`;
-    throw new Error(errorMessage);
+    throw new BillingApiError(errorMessage, response.status, json);
   }
 
   return (json || { has_subscription: false }) as SubscriptionStatusResponse;

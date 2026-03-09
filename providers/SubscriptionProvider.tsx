@@ -13,11 +13,11 @@ type SubscriptionContextValue = UseSubscriptionReturn;
 const SubscriptionContext = createContext<SubscriptionContextValue | null>(null);
 
 export function SubscriptionProvider({ children }: { children: ReactNode }) {
-  const { account, userHash } = useAccount();
+  const { account, userHash, hasResolvedAuth, canSignAuthenticatedRequests } = useAccount();
   
-  // Fetch subscription data at app level - always enabled when authenticated
+  // Fetch subscription data once auth is resolved and wallet signing is ready.
   const isAuthenticated = Boolean(userHash);
-  const canCheckSubscription = isAuthenticated && Boolean(account?.address);
+  const canCheckSubscription = hasResolvedAuth && canSignAuthenticatedRequests;
 
   useEffect(() => {
     console.log('🚀 [SUBSCRIPTION PROVIDER] Mounted');
@@ -35,11 +35,13 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     }
     lastAuthKeyRef.current = nextKey;
     console.log('🚀 [SUBSCRIPTION PROVIDER] Auth state', {
+      hasResolvedAuth,
       hasAccount: Boolean(account),
       hasUserHash: Boolean(userHash),
       isAuthenticated,
+      canCheckSubscription,
     });
-  }, [account, isAuthenticated, userHash]);
+  }, [account, canCheckSubscription, hasResolvedAuth, isAuthenticated, userHash]);
 
   const signSubscriptionMessage = useCallback(
     (message: string) => {
