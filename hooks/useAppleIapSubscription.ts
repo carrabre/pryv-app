@@ -16,14 +16,21 @@ import {
   requestPurchase,
   type Purchase,
   type PurchaseError,
+  type ProductSubscriptionIOS,
 } from 'react-native-iap';
 import { type SubscriptionStatus } from '@/services/stripeService';
-import { TIER_TO_PRODUCT_ID, isIos } from '@/subscriptions/constants';
+import {
+  APPLE_IAP_ENABLED,
+  SUBSCRIPTION_PRODUCTS,
+  isIos,
+  type SubscriptionProduct,
+  type Tier,
+} from '@/subscriptions/constants';
 import {
   BillingApiError,
   createStripePortalSession,
   fetchSubscriptionStatus,
-  getOrCreateAppAccountToken,
+  resolveAppleIapContext,
   type SubscriptionStatusResponse,
   verifyApplePurchase,
 } from '@/subscriptions/api';
@@ -31,6 +38,15 @@ import {
   getEntitlementProvider,
   hasPaidEntitlement,
 } from '@/subscriptions/entitlement';
+import {
+  getEntitlementHasSubscription,
+  getEntitlementUpdatedAt,
+  mapEntitlementToSubscriptionStatus,
+} from '@/subscriptions/normalize';
+import {
+  buildSubscriptionProductCatalog,
+  getTierFromProductId,
+} from '@/subscriptions/presentation';
 import type {
   UseSubscriptionOptions,
   UseSubscriptionReturn,
@@ -50,6 +66,12 @@ const defaultStatus: SubscriptionStatus = {
 
 const fallbackManageUrl =
   'https://apps.apple.com/account/subscriptions?itscg=0176&itsct=apps_subs_manage';
+const APPLE_PRODUCTS_UNAVAILABLE_MESSAGE =
+  'Apple subscription products are currently unavailable. Please try again later.';
+const APPLE_PRODUCTS_LOADING_MESSAGE =
+  'App Store products are still loading. Please try again in a moment.';
+const APPLE_PLAN_UNAVAILABLE_MESSAGE =
+  'This subscription plan is not currently available in the App Store.';
 
 const debugLog = (...args: unknown[]) => {
   if (!__DEV__) {
@@ -59,36 +81,6 @@ const debugLog = (...args: unknown[]) => {
 };
 
 type ServerEntitlementPayload = SubscriptionStatusResponse | null;
-type EntitlementFields = SubscriptionStatusResponse;
-
-const getEntitlementHasSubscription = (
-  entitlement?: ServerEntitlementPayload
-): boolean => {
-  if (!entitlement) {
-    return false;
-  }
-  const normalized = entitlement as EntitlementFields;
-  return Boolean(normalized.has_subscription ?? normalized.hasSubscription);
-};
-
-const getEntitlementUpdatedAt = (
-  entitlement?: ServerEntitlementPayload
-): number | null => {
-  if (!entitlement) {
-    return null;
-  }
-  const normalized = entitlement as EntitlementFields;
-  const candidate = normalized.updated_at ?? normalized.updatedAt;
-  return typeof candidate === 'number' && Number.isFinite(candidate)
-    ? candidate
-    : null;
-};
-
-const getOptionalNumber = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-
-const getOptionalString = (value: unknown): string | undefined =>
-  typeof value === 'string' && value ? value : undefined;
 
 const resolveEntitlementBranch = (entitlement?: ServerEntitlementPayload) => {
   if (!hasPaidEntitlement(entitlement)) {
@@ -107,74 +99,23 @@ const resolveEntitlementBranch = (entitlement?: ServerEntitlementPayload) => {
   return 'free';
 };
 
-const mapEntitlementToSubscriptionStatus = (
+export const getApprovedAppleProductIds = (
   entitlement?: ServerEntitlementPayload
-): SubscriptionStatus => {
-  if (!entitlement) {
-    return defaultStatus;
+) => resolveAppleIapContext(entitlement)?.productIds ?? [];
+
+export const getApplePurchaseProductId = (params: {
+  approvedProductIds: readonly string[];
+  productCatalog: readonly SubscriptionProduct[];
+  tier: Tier;
+}) => {
+  const { approvedProductIds, productCatalog, tier } = params;
+  const productId = productCatalog.find((product) => product.tier === tier)?.productId;
+
+  if (!productId) {
+    return null;
   }
 
-  const normalized = entitlement as EntitlementFields;
-  const hasSubscription = getEntitlementHasSubscription(entitlement);
-
-  const periodEnd = getOptionalNumber(
-    normalized.current_period_end ??
-      normalized.currentPeriodEnd ??
-      normalized.periodEnd ??
-      normalized.expires_at ??
-      normalized.expiresAt ??
-      normalized.current_period_start ??
-      normalized.currentPeriodStart
-  );
-
-  const status =
-    (normalized.status as SubscriptionStatus['status']) ?? undefined;
-
-  return {
-    hasSubscription,
-    provider: normalized.provider as SubscriptionStatus['provider'],
-    status,
-    periodEnd,
-    currentPeriodEnd: getOptionalNumber(
-      normalized.current_period_end ?? normalized.currentPeriodEnd ?? periodEnd
-    ),
-    currentPeriodStart: getOptionalNumber(
-      normalized.current_period_start ?? normalized.currentPeriodStart
-    ),
-    expiresAt: getOptionalNumber(
-      normalized.expires_at ?? normalized.expiresAt ?? periodEnd
-    ),
-    tier: (normalized.tier as SubscriptionStatus['tier']) ?? 'free',
-    priceId: getOptionalString(
-      normalized.plan_id ?? normalized.planId ?? normalized.priceId
-    ),
-    planId: getOptionalString(
-      normalized.plan_id ?? normalized.planId ?? normalized.priceId
-    ),
-    subscriptionId: getOptionalString(
-      normalized.subscription_id ?? normalized.subscriptionId
-    ),
-    updatedAt: getEntitlementUpdatedAt(entitlement) ?? undefined,
-    isActive:
-      status === 'active' ||
-      status === 'trialing' ||
-      hasSubscription,
-    usdLeftInPeriod: getOptionalNumber(normalized.usdLeftInPeriod) ?? 0,
-    usdSpentInPeriod: getOptionalNumber(normalized.usdSpentInPeriod) ?? 0,
-    maxUsdSpent: getOptionalNumber(normalized.maxUsdSpent) ?? 0,
-    cancelAtPeriodEnd:
-      normalized.cancel_at_period_end ?? normalized.cancelAtPeriodEnd ?? undefined,
-    cancelAt: getOptionalNumber(normalized.cancel_at ?? normalized.cancelAt),
-    canceledAt: getOptionalNumber(normalized.canceled_at ?? normalized.canceledAt),
-    cancel_at_period_end:
-      normalized.cancel_at_period_end ?? normalized.cancelAtPeriodEnd ?? undefined,
-    cancel_at: getOptionalNumber(normalized.cancel_at ?? normalized.cancelAt),
-    canceled_at: getOptionalNumber(normalized.canceled_at ?? normalized.canceledAt),
-    ui_state: getOptionalString(normalized.ui_state ?? normalized.uiState),
-    uiState: getOptionalString(normalized.ui_state ?? normalized.uiState),
-    has_pending_update:
-      normalized.has_pending_update ?? normalized.hasPendingUpdate ?? undefined,
-  };
+  return approvedProductIds.includes(productId) ? productId : null;
 };
 
 export function useAppleIapSubscription({
@@ -184,6 +125,7 @@ export function useAppleIapSubscription({
   enabled = true,
 }: UseSubscriptionOptions = {}): UseSubscriptionReturn {
   const shouldEnable = enabled && isIos && Boolean(userId && walletAddress && signMessage);
+  const canUseApplePurchaseFlow = shouldEnable && APPLE_IAP_ENABLED;
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(
     null
   );
@@ -191,6 +133,10 @@ export function useAppleIapSubscription({
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [appAccountToken, setAppAccountToken] = useState<string | null>(null);
+  const [approvedProductIds, setApprovedProductIds] = useState<readonly string[]>([]);
+  const [productCatalog, setProductCatalog] = useState<readonly SubscriptionProduct[]>([]);
+  const [hasResolvedAppleProductIds, setHasResolvedAppleProductIds] = useState(false);
+  const [storeKitReady, setStoreKitReady] = useState(false);
   const purchaseProcessingRef = useRef(false);
   const lastServerUpdateRef = useRef<number | null>(null);
   const connectionStateRef = useRef<'idle' | 'connecting' | 'connected' | 'ended'>('idle');
@@ -224,12 +170,22 @@ export function useAppleIapSubscription({
     logWhenChanged('iap.init', '🚀 [IAP] Hook state', {
       enabled,
       shouldEnable,
+      appleIapEnabled: APPLE_IAP_ENABLED,
+      canUseApplePurchaseFlow,
       hasUserId: Boolean(userId),
       hasWalletAddress: Boolean(walletAddress),
       hasSignMessage: Boolean(signMessage),
       platform: Platform.OS,
     });
-  }, [enabled, logWhenChanged, shouldEnable, signMessage, userId, walletAddress]);
+  }, [
+    canUseApplePurchaseFlow,
+    enabled,
+    logWhenChanged,
+    shouldEnable,
+    signMessage,
+    userId,
+    walletAddress,
+  ]);
 
   useEffect(() => {
     shouldEnableRef.current = shouldEnable;
@@ -237,7 +193,15 @@ export function useAppleIapSubscription({
 
   const applyEntitlementResponse = useCallback(
     (entitlement?: ServerEntitlementPayload) => {
+      const appleIapContext = resolveAppleIapContext(entitlement);
+      const nextApprovedProductIds = getApprovedAppleProductIds(entitlement);
       setSubscription(mapEntitlementToSubscriptionStatus(entitlement));
+      setAppAccountToken(appleIapContext?.appAccountToken ?? null);
+      setApprovedProductIds(nextApprovedProductIds);
+      setHasResolvedAppleProductIds(true);
+      if (nextApprovedProductIds.length === 0) {
+        setProductCatalog([]);
+      }
       lastServerUpdateRef.current = getEntitlementUpdatedAt(entitlement);
       return entitlement;
     },
@@ -377,29 +341,13 @@ export function useAppleIapSubscription({
     };
   }, []);
 
-  useEffect(() => {
-    if (!shouldEnable || !userId) {
-      setAppAccountToken(null);
-      return;
-    }
-    let cancelled = false;
-    getOrCreateAppAccountToken(userId)
-      .then((token) => {
-        if (!cancelled) {
-          setAppAccountToken(token);
-        }
-      })
-      .catch((err) => {
-        console.error('[IAP] Failed to load appAccountToken', err);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [shouldEnable, userId]);
-
   const refresh = useCallback(async () => {
     if (!shouldEnable || !userId) {
       setSubscription(null);
+      setAppAccountToken(null);
+      setApprovedProductIds([]);
+      setHasResolvedAppleProductIds(false);
+      setProductCatalog([]);
       lastServerUpdateRef.current = null;
       return;
     }
@@ -481,13 +429,18 @@ export function useAppleIapSubscription({
   useEffect(() => {
     if (!shouldEnable) {
       setSubscription(null);
+      setAppAccountToken(null);
+      setApprovedProductIds([]);
+      setHasResolvedAppleProductIds(false);
       setError(null);
+      setProductCatalog([]);
+      setStoreKitReady(false);
       lastServerUpdateRef.current = null;
     }
   }, [shouldEnable]);
 
   useEffect(() => {
-    if (!shouldEnable) {
+    if (!canUseApplePurchaseFlow) {
       return;
     }
 
@@ -501,13 +454,10 @@ export function useAppleIapSubscription({
         logWhenChanged('iap.init_connection', '[IAP] Initializing StoreKit connection…');
         await initConnection();
         connectionStateRef.current = 'connected';
-        const storeProducts = await fetchProducts({
-          skus: Object.values(TIER_TO_PRODUCT_ID),
-          type: 'subs',
-        });
-        logWhenChanged('iap.products', '[IAP] Fetched StoreKit products:', { count: storeProducts?.length || 0 });
+        setStoreKitReady(true);
       } catch (err) {
         connectionStateRef.current = 'idle';
+        setStoreKitReady(false);
         console.error('[IAP] Failed to initialize StoreKit', err);
         if (!hasStripeEntitlementRef.current) {
           setError('Failed to connect to App Store');
@@ -520,6 +470,7 @@ export function useAppleIapSubscription({
     return () => {
       if (connectionStateRef.current === 'connected') {
         connectionStateRef.current = 'ended';
+        setStoreKitReady(false);
         endConnection().catch((err) => {
           console.warn('[IAP] Failed to end StoreKit connection', err);
         });
@@ -527,7 +478,71 @@ export function useAppleIapSubscription({
         logWhenChanged('iap.skip_end', '[IAP] Skipping endConnection (not connected)');
       }
     };
-  }, [logWhenChanged, shouldEnable]);
+  }, [canUseApplePurchaseFlow, logWhenChanged]);
+
+  useEffect(() => {
+    if (!canUseApplePurchaseFlow || !storeKitReady) {
+      return;
+    }
+
+    if (!hasResolvedAppleProductIds) {
+      return;
+    }
+
+    const loadProducts = async () => {
+      if (approvedProductIds.length === 0) {
+        setProductCatalog([]);
+        if (!hasStripeEntitlementRef.current) {
+          setError(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
+        }
+        return;
+      }
+
+      try {
+        const storeProducts = await fetchProducts({
+          skus: [...approvedProductIds],
+          type: 'subs',
+        });
+        const approvedProductIdSet = new Set(approvedProductIds);
+        const appleProducts = (storeProducts ?? []).filter(
+          (product): product is ProductSubscriptionIOS =>
+            product.platform === 'ios' &&
+            product.type === 'subs' &&
+            approvedProductIdSet.has(product.id) &&
+            Boolean(getTierFromProductId(product.id))
+        );
+        const nextProductCatalog = buildSubscriptionProductCatalog(appleProducts);
+        setProductCatalog(nextProductCatalog);
+        logWhenChanged('iap.products', '[IAP] Fetched StoreKit products:', {
+          approvedProductIds: approvedProductIds.join(','),
+          count: storeProducts?.length || 0,
+          matchedCount: nextProductCatalog.length,
+        });
+        if (nextProductCatalog.length === 0) {
+          if (!hasStripeEntitlementRef.current) {
+            setError(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
+          }
+          return;
+        }
+        setError((currentError) =>
+          currentError === APPLE_PRODUCTS_UNAVAILABLE_MESSAGE ? null : currentError
+        );
+      } catch (err) {
+        console.error('[IAP] Failed to fetch StoreKit products', err);
+        if (!hasStripeEntitlementRef.current) {
+          setError('Failed to load App Store products');
+        }
+      }
+    };
+
+    void loadProducts();
+  }, [
+    approvedProductIds,
+    canUseApplePurchaseFlow,
+    hasResolvedAppleProductIds,
+    logWhenChanged,
+    storeKitReady,
+  ]);
 
   const handlePurchaseVerification = useCallback(
     async (purchase: Purchase) => {
@@ -535,6 +550,7 @@ export function useAppleIapSubscription({
         !shouldEnable ||
         !userId ||
         !walletAddress ||
+        !signMessage ||
         purchaseProcessingRef.current
       ) {
         return;
@@ -564,8 +580,7 @@ export function useAppleIapSubscription({
           transactionId: purchase.transactionId,
           productId: purchase.productId,
         });
-        const token =
-          appAccountToken || (await getOrCreateAppAccountToken(userId));
+        const token = appAccountToken ?? undefined;
 
         // The backend validates StoreKit 2 JWS blobs; `purchaseToken` on iOS is
         // the legacy Base64 receipt, so we always fetch the signed transaction by ID.
@@ -611,6 +626,7 @@ export function useAppleIapSubscription({
         const entitlement = await verifyApplePurchase({
           userId,
           walletAddress,
+          signMessage,
           signedTransaction,
           productId: purchase.productId,
           appAccountToken: token,
@@ -632,11 +648,24 @@ export function useAppleIapSubscription({
           } catch (finishErr) {
             console.warn('[IAP] Failed to finish conflicted Apple purchase transaction', finishErr);
           }
-          await refresh();
-          setError(
-            'This account already has an active Stripe subscription. Use Stripe to manage billing.'
-          );
-          settlePendingPurchase('error');
+          try {
+            const latestEntitlement = await fetchBestServerEntitlement();
+            applyEntitlementResponse(latestEntitlement);
+            const latestStatus = mapEntitlementToSubscriptionStatus(latestEntitlement);
+            if (latestStatus.hasSubscription) {
+              setError(null);
+              settlePendingPurchase('success');
+            } else {
+              setError(
+                'Subscription status changed while this purchase was processing. Please review the latest billing options.'
+              );
+              settlePendingPurchase('error');
+            }
+          } catch (refreshError: any) {
+            console.error('[IAP] Failed to refresh subscription state after 409', refreshError);
+            setError(refreshError?.message || 'Failed to refresh subscription state');
+            settlePendingPurchase('error');
+          }
           return;
         }
         console.error('[IAP] Failed to verify purchase', err);
@@ -651,6 +680,7 @@ export function useAppleIapSubscription({
       shouldEnable,
       userId,
       walletAddress,
+      signMessage,
       appAccountToken,
       settlePendingPurchase,
       hasStripeEntitlement,
@@ -727,14 +757,33 @@ export function useAppleIapSubscription({
         }
       }
 
-      const tier = params?.tier ?? 'basic';
-      const productId = TIER_TO_PRODUCT_ID[tier];
-      if (!productId) {
-        throw new Error('Unknown subscription tier');
+      if (!APPLE_IAP_ENABLED) {
+        const message = 'Apple subscriptions are disabled in this build.';
+        setError(message);
+        throw new Error(message);
       }
 
-      const token =
-        appAccountToken || (await getOrCreateAppAccountToken(userId));
+      const tier = params?.tier ?? 'basic';
+      if (!storeKitReady || !hasResolvedAppleProductIds) {
+        setError(APPLE_PRODUCTS_LOADING_MESSAGE);
+        throw new Error(APPLE_PRODUCTS_LOADING_MESSAGE);
+      }
+
+      if (approvedProductIds.length === 0) {
+        setError(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
+        throw new Error(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
+      }
+
+      const productId = getApplePurchaseProductId({
+        approvedProductIds,
+        productCatalog,
+        tier,
+      });
+      if (!productId) {
+        setError(APPLE_PLAN_UNAVAILABLE_MESSAGE);
+        throw new Error(APPLE_PLAN_UNAVAILABLE_MESSAGE);
+      }
+      const token = appAccountToken ?? undefined;
 
       setLoading(true);
       setError(null);
@@ -745,6 +794,10 @@ export function useAppleIapSubscription({
           tier,
           productId,
           hasToken: Boolean(token),
+        });
+        debugLog('[IAP] Selected StoreKit product ID for purchase', {
+          tier,
+          productId,
         });
         await requestPurchase({
           type: 'subs',
@@ -778,6 +831,10 @@ export function useAppleIapSubscription({
       shouldEnable,
       userId,
       appAccountToken,
+      approvedProductIds,
+      hasResolvedAppleProductIds,
+      productCatalog,
+      storeKitReady,
       waitForPurchaseResult,
       settlePendingPurchase,
       hasStripeEntitlement,
@@ -816,6 +873,10 @@ export function useAppleIapSubscription({
       throw new Error('Apple subscriptions not available');
     }
 
+    if (!APPLE_IAP_ENABLED) {
+      throw new Error('Apple subscriptions are disabled in this build.');
+    }
+
     if (hasStripeEntitlement) {
       debugLog(
         '[IAP] Stripe subscription detected, skipping Apple purchase restore'
@@ -830,8 +891,9 @@ export function useAppleIapSubscription({
       debugLog('[IAP] Restoring purchases…');
       const purchases = await getAvailablePurchases();
       debugLog('[IAP] Available purchases from StoreKit:', purchases);
+      const approvedProductIdSet = new Set(approvedProductIds);
       const matching = purchases.filter((purchase) =>
-        Object.values(TIER_TO_PRODUCT_ID).includes(purchase.productId)
+        approvedProductIdSet.has(purchase.productId)
       );
 
       if (!matching.length) {
@@ -860,11 +922,16 @@ export function useAppleIapSubscription({
       }
 
       debugLog('[IAP] Restoring matching purchases', matching);
-      await Promise.all(
-        matching.map((purchase) =>
-          handlePurchaseVerification(purchase as Purchase)
-        )
+      const purchasesToReplay = [...matching].sort(
+        (left, right) =>
+          Number(left.transactionDate ?? 0) - Number(right.transactionDate ?? 0)
       );
+
+      for (const purchase of purchasesToReplay) {
+        await handlePurchaseVerification(purchase as Purchase);
+      }
+
+      await refresh();
     } catch (err: any) {
       console.error('[IAP] Failed to restore purchases', err);
       setError(err?.message || 'Restore failed');
@@ -878,6 +945,7 @@ export function useAppleIapSubscription({
     refresh,
     handlePurchaseVerification,
     hasStripeEntitlement,
+    approvedProductIds,
     subscription,
   ]);
 
@@ -889,21 +957,8 @@ export function useAppleIapSubscription({
       ...subscription,
       hasSubscription: subscription.hasSubscription ?? false,
       tier: subscription.tier ?? 'free',
-      updatedAt: subscription.updatedAt,
-      status: subscription.status,
-      periodEnd: subscription.periodEnd,
-      currentPeriodEnd: subscription.currentPeriodEnd,
-      currentPeriodStart: subscription.currentPeriodStart,
-      expiresAt: subscription.expiresAt,
-      cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
-      cancelAt: subscription.cancelAt,
-      canceledAt: subscription.canceledAt,
-      cancel_at_period_end: subscription.cancel_at_period_end,
-      cancel_at: subscription.cancel_at,
-      canceled_at: subscription.canceled_at,
-      ui_state: subscription.ui_state,
-      uiState: subscription.uiState,
-      has_pending_update: subscription.has_pending_update,
+      willAutoRenew: subscription.willAutoRenew,
+      will_auto_renew: subscription.will_auto_renew,
     };
   }, [subscription]);
 
@@ -920,7 +975,8 @@ export function useAppleIapSubscription({
       subscribe: async () => 'error',
       manageSubscription: async () => undefined,
       refresh: async () => undefined,
-      restorePurchases: async () => undefined,
+      restorePurchases: APPLE_IAP_ENABLED ? async () => undefined : undefined,
+      productCatalog: SUBSCRIPTION_PRODUCTS,
     };
   }
 
@@ -935,11 +991,12 @@ export function useAppleIapSubscription({
       : subscription?.hasSubscription
       ? 'apple'
       : 'unknown',
+    productCatalog,
     status: legacyStatus,
     isLoading: loading || checking,
     subscribe,
     manageSubscription,
     refresh,
-    restorePurchases,
+    restorePurchases: APPLE_IAP_ENABLED ? restorePurchases : undefined,
   };
 }

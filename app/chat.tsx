@@ -23,6 +23,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useChatContext } from '@/providers/ChatProvider';
+import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { Message } from '@/components/chat/Message';
@@ -52,6 +53,12 @@ import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
 import { hapticLight } from '@/utils/haptics';
 import { diagLog } from '@/utils/diagnostics';
 import { shouldShowThinkingAnimation } from '@/utils/chatLoadingState';
+import { dedupeMessagesById } from '@/utils/chatHydration';
+import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
+import { hasPaidEntitlement } from '@/subscriptions/entitlement';
+
+const WALLET_RECONNECTING_MESSAGE =
+  'Wallet reconnecting... you can keep typing; send unlocks automatically.';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -66,7 +73,14 @@ export default function ChatScreen() {
   const streamStartAtRef = useRef<number | null>(null);
   const firstStreamTokenLoggedRef = useRef(false);
   const thinkingVisibilityRef = useRef<boolean | null>(null);
-  const { account, isAuthenticated, userHash, canSignAuthenticatedRequests } = useAccount();
+  const {
+    account,
+    isAuthenticated,
+    userHash,
+    canSignAuthenticatedRequests,
+    isWalletAutoConnecting,
+  } = useAccount();
+  const { subscription: subscriptionAccess } = useSubscriptionContext();
   const { colorScheme, setThemeMode } = useTheme();
   const chatIdRef = useRef<string | null>(null);
   const lastPromptTitleRef = useRef('New chat');
@@ -74,6 +88,9 @@ export default function ChatScreen() {
   const inFlightUserMessageIdRef = useRef<string | null>(null);
   const inFlightStartedAtRef = useRef<number | null>(null);
   const resumeReconcileInProgressRef = useRef(false);
+  const chatSelectionInFlightRef = useRef<string | null>(null);
+  const routeChatSelectionInFlightRef = useRef<string | null>(null);
+  const lastHandledRouteChatIdRef = useRef<string | null>(null);
   const [input, setInput] = useState('');
   const [selectedModel, setSelectedModel] = useState<ModelId>(DEFAULT_MODEL);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -157,8 +174,8 @@ export default function ChatScreen() {
     streamingChatId,
     registerPendingTitle,
     inFlightRequestId,
-    inFlightJobId,
   } = useChatContext();
+  const statusRef = useRef(status);
 
   const {
     settings: piiSettings,
@@ -180,8 +197,10 @@ export default function ChatScreen() {
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const hasActiveSubscription = hasPaidEntitlement(subscriptionAccess);
   const isSubscriptionBlocked =
-    Boolean(limitInfo?.limitReached) || entitlementState?.state === 'subscription_required';
+    !hasActiveSubscription &&
+    (Boolean(limitInfo?.limitReached) || entitlementState?.state === 'subscription_required');
   const shouldShowThinking = shouldShowThinkingAnimation({
     asyncPending,
     status,
@@ -198,6 +217,19 @@ export default function ChatScreen() {
     setIsApproving(false);
     setIsSendingApproved(false);
   }, []);
+
+  const normalizedRouteChatId = useMemo(() => {
+    const rawChatId = params?.chatId;
+    if (typeof rawChatId === 'string') {
+      const trimmed = rawChatId.trim();
+      return trimmed || undefined;
+    }
+    if (Array.isArray(rawChatId) && typeof rawChatId[0] === 'string') {
+      const trimmed = rawChatId[0].trim();
+      return trimmed || undefined;
+    }
+    return undefined;
+  }, [params?.chatId]);
 
   const closeApprovalModal = useCallback(() => {
     setApproveOpen(false);
@@ -237,6 +269,16 @@ export default function ChatScreen() {
   useEffect(() => {
     chatIdRef.current = chatId;
   }, [chatId]);
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
+
+  useEffect(() => {
+    chatSelectionInFlightRef.current = null;
+    routeChatSelectionInFlightRef.current = null;
+    lastHandledRouteChatIdRef.current = null;
+  }, [userHash]);
 
   const buildChatTitle = useCallback((raw?: string) => {
     if (!raw) {
@@ -379,6 +421,21 @@ export default function ChatScreen() {
   }, [entitlementState]);
 
   useEffect(() => {
+    if (!hasActiveSubscription) {
+      return;
+    }
+
+    setShowUpgradeModal(false);
+    setPromptStatus((current) => {
+      if (!current) {
+        return null;
+      }
+
+      return current.message.includes('Subscription required') ? null : current;
+    });
+  }, [hasActiveSubscription]);
+
+  useEffect(() => {
     if (!selectedModelSupportsWebSearch && webSearchEnabled) {
       setWebSearchEnabled(false);
     }
@@ -405,6 +462,23 @@ export default function ChatScreen() {
     }
   }, [messages, dataStream]);
 
+  const getPreferredAsyncMode = useCallback(() => {
+    return shouldPreferAsyncPrompt({
+      appState: appStateRef.current,
+      isDev: __DEV__,
+      platformOs: Platform.OS,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (
+      isWalletReadyForChat &&
+      promptStatus?.message === WALLET_RECONNECTING_MESSAGE
+    ) {
+      setPromptStatus(null);
+    }
+  }, [isWalletReadyForChat, promptStatus]);
+
   const handleSubmit = async (attachments: Attachment[], webSearch: boolean) => {
     if (input.trim().length === 0 && attachments.length === 0) {
       console.log('⚠️ [CHAT SCREEN] Submit blocked - no input or attachments');
@@ -422,10 +496,10 @@ export default function ChatScreen() {
     }
 
     if (!isWalletReadyForChat) {
-      console.error('❌ [CHAT SCREEN] Cannot send prompt: wallet/auth not ready');
+      console.warn('⚠️ [CHAT SCREEN] Submit blocked: wallet/auth not ready');
       setPromptStatus({
-        type: 'error',
-        message: 'Wallet is still connecting. Please wait a moment and try again.',
+        type: 'info',
+        message: WALLET_RECONNECTING_MESSAGE,
       });
       return;
     }
@@ -565,17 +639,17 @@ export default function ChatScreen() {
         piiSettings: effectivePiiSettings,
       });
       const requestId = generateUuid();
+      const preferAsync = getPreferredAsyncMode();
       void diagLog('chat.submit', {
         chatId: submittedChatId,
         requestId,
         webSearchEnabled: webSearch,
-        preferAsync: Platform.OS === 'ios' && !__DEV__,
+        preferAsync,
       });
       inFlightChatIdRef.current = submittedChatId;
       inFlightUserMessageIdRef.current = userMessage.id;
       inFlightStartedAtRef.current = userMessage.createdAt;
 
-      const preferAsync = appStateRef.current !== 'active';
       const result = await sendPromptRequest({
         promptPayload: promptPayload as PromptRequest,
         userMessage,
@@ -708,7 +782,7 @@ export default function ChatScreen() {
       piiParameters?: Record<string, string>;
     }) => {
       if (!isWalletReadyForChat) {
-        setApproveError('Wallet is still connecting. Please wait a moment and try again.');
+        setApproveError(WALLET_RECONNECTING_MESSAGE);
         setApproveOpen(true);
         return;
       }
@@ -774,7 +848,7 @@ export default function ChatScreen() {
         inFlightUserMessageIdRef.current = userMessage.id;
         inFlightStartedAtRef.current = userMessage.createdAt;
 
-        const preferAsync = appStateRef.current !== 'active';
+        const preferAsync = getPreferredAsyncMode();
         const result = await sendPromptRequest({
           promptPayload: promptReq,
           userMessage,
@@ -822,6 +896,7 @@ export default function ChatScreen() {
       registerPendingTitle,
       resetApprovalState,
       sendPromptRequest,
+      getPreferredAsyncMode,
     ]
   );
 
@@ -901,8 +976,7 @@ export default function ChatScreen() {
 
       const replacements =
         chatData?.piiParameters || getCachedChatPiiParameters(chatIdValue || '');
-
-      return chatData.messages.map((msg) => {
+      const hydratedMessages = chatData.messages.map((msg) => {
         const baseMessage = {
           id: msg.id,
           role: msg.role as 'user' | 'assistant',
@@ -957,6 +1031,8 @@ export default function ChatScreen() {
 
         return baseMessage;
       });
+
+      return dedupeMessagesById(hydratedMessages);
     },
     [
       cacheChatPiiParameters,
@@ -966,33 +1042,80 @@ export default function ChatScreen() {
     ]
   );
 
-  const handleSelectChat = async (selectedChatId: string) => {
+  const applyFetchedChatData = useCallback(
+    (
+      targetChatId: string,
+      chatData: { messages?: any[]; piiParameters?: Record<string, string>; title?: string } | null
+    ) => {
+      if (!chatData) {
+        return false;
+      }
+
+      if (chatData?.piiParameters) {
+        cacheChatPiiParameters(targetChatId, chatData.piiParameters);
+      }
+      const formattedMessages = mapApiMessagesToChatMessages(targetChatId, chatData);
+      if (chatData?.title) {
+        updateLocalChatTitle(targetChatId, chatData.title);
+      }
+
+      loadChat(targetChatId, formattedMessages);
+      if (formattedMessages.length > 0) {
+        syncHistoryWithMessages(targetChatId, formattedMessages, chatData?.title);
+      }
+      return true;
+    },
+    [
+      cacheChatPiiParameters,
+      loadChat,
+      mapApiMessagesToChatMessages,
+      syncHistoryWithMessages,
+      updateLocalChatTitle,
+    ]
+  );
+
+  const selectChatById = useCallback(async (selectedChatId: string, options?: { respectStreamingGuard?: boolean }) => {
     console.log('🔄 [CHAT SCREEN] Loading chat:', selectedChatId);
-    if (!userHash) return;
+    if (!userHash) return false;
     setPromptStatus(null);
 
+    const currentChatId = chatIdRef.current;
+    const currentStatus = statusRef.current;
+    if (currentChatId === selectedChatId) {
+      return true;
+    }
+
+    if (chatSelectionInFlightRef.current === selectedChatId) {
+      return false;
+    }
+
     // Avoid switching chats while a response is in-flight; this can orphan the stream.
-    if ((status === 'streaming' || status === 'submitted') && selectedChatId !== chatId) {
+    if (
+      options?.respectStreamingGuard &&
+      (currentStatus === 'streaming' || currentStatus === 'submitted') &&
+      selectedChatId !== currentChatId
+    ) {
       setPromptStatus({
         type: 'info',
         message: 'Finish or stop the current response before switching chats.',
       });
-      return;
+      return false;
     }
 
-    const chatData = await fetchChat(userHash, selectedChatId);
-    if (chatData?.piiParameters) {
-      cacheChatPiiParameters(selectedChatId, chatData.piiParameters);
+    chatSelectionInFlightRef.current = selectedChatId;
+    try {
+      const chatData = await fetchChat(userHash, selectedChatId);
+      return applyFetchedChatData(selectedChatId, chatData);
+    } finally {
+      if (chatSelectionInFlightRef.current === selectedChatId) {
+        chatSelectionInFlightRef.current = null;
+      }
     }
-    const formattedMessages = mapApiMessagesToChatMessages(selectedChatId, chatData);
-    if (chatData?.title) {
-      updateLocalChatTitle(selectedChatId, chatData.title);
-    }
-    if (formattedMessages.length > 0) {
-      loadChat(selectedChatId, formattedMessages);
-      syncHistoryWithMessages(selectedChatId, formattedMessages, chatData?.title);
-    }
-  };
+  }, [applyFetchedChatData, fetchChat, userHash]);
+
+  const handleSelectChat = useCallback((selectedChatId: string) => {
+    void selectChatById(selectedChatId, { respectStreamingGuard: true });
+  }, [selectChatById]);
 
   const handleNewChat = () => {
     console.log('✨ [CHAT SCREEN] Creating new chat');
@@ -1117,14 +1240,7 @@ export default function ChatScreen() {
           continue;
         }
 
-        const formattedMessages = mapApiMessagesToChatMessages(chatId, chatData);
-        if (chatData?.title) {
-          updateLocalChatTitle(chatId, chatData.title);
-        }
-        if (formattedMessages.length > 0) {
-          loadChat(chatId, formattedMessages);
-          syncHistoryWithMessages(chatId, formattedMessages, chatData?.title);
-        }
+        applyFetchedChatData(chatId, chatData);
         await refreshHistory();
         setAsyncPending(false);
         setPromptStatus(null);
@@ -1141,13 +1257,10 @@ export default function ChatScreen() {
       resumeReconcileInProgressRef.current = false;
     }
   }, [
+    applyFetchedChatData,
     chatId,
     fetchChat,
-    loadChat,
-    mapApiMessagesToChatMessages,
     refreshHistory,
-    syncHistoryWithMessages,
-    updateLocalChatTitle,
     userHash,
   ]);
 
@@ -1230,23 +1343,13 @@ export default function ChatScreen() {
       console.log('🔁 [CHAT SCREEN] App returned to foreground, refreshing chat:', chatId);
       await refreshHistory();
       const chatData = await fetchChat(userHash, chatId);
-      if (chatData?.piiParameters) {
-        cacheChatPiiParameters(chatId, chatData.piiParameters);
-      }
-      const formattedMessages = mapApiMessagesToChatMessages(chatId, chatData);
-      if (chatData?.title) {
-        updateLocalChatTitle(chatId, chatData.title);
-      }
-      if (formattedMessages.length > 0) {
-        loadChat(chatId, formattedMessages);
-        syncHistoryWithMessages(chatId, formattedMessages, chatData?.title);
-      }
+      applyFetchedChatData(chatId, chatData);
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error refreshing chat on resume:', error);
     } finally {
       shouldRefreshOnActiveRef.current = false;
     }
-  }, [chatId, fetchChat, loadChat, mapApiMessagesToChatMessages, refreshHistory, userHash]);
+  }, [applyFetchedChatData, chatId, fetchChat, refreshHistory, userHash]);
 
   useEffect(() => {
     const currentStreaming = status === 'streaming' || status === 'submitted';
@@ -1326,16 +1429,40 @@ export default function ChatScreen() {
         resumeGraceTimerRef.current = null;
       }
     };
-  }, [reconcileChatAfterResume, refreshActiveChat, stop]);
+  }, [chatId, reconcileChatAfterResume, status]);
 
   // Allow push/deeplink to select a chat directly: /chat?chatId=...
   useEffect(() => {
-    const paramChatId = typeof params?.chatId === 'string' ? params.chatId : undefined;
-    if (!paramChatId) return;
+    if (!normalizedRouteChatId) {
+      routeChatSelectionInFlightRef.current = null;
+      lastHandledRouteChatIdRef.current = null;
+      return;
+    }
     if (!userHash) return;
-    if (paramChatId === chatId) return;
-    handleSelectChat(paramChatId);
-  }, [chatId, handleSelectChat, inFlightJobId, inFlightRequestId, params?.chatId, userHash]);
+    if (lastHandledRouteChatIdRef.current === normalizedRouteChatId) {
+      return;
+    }
+    if (routeChatSelectionInFlightRef.current === normalizedRouteChatId) {
+      return;
+    }
+    if (chatIdRef.current === normalizedRouteChatId) {
+      lastHandledRouteChatIdRef.current = normalizedRouteChatId;
+      return;
+    }
+
+    routeChatSelectionInFlightRef.current = normalizedRouteChatId;
+    void selectChatById(normalizedRouteChatId, { respectStreamingGuard: true })
+      .then((didSelectChat) => {
+        if (didSelectChat) {
+          lastHandledRouteChatIdRef.current = normalizedRouteChatId;
+        }
+      })
+      .finally(() => {
+        if (routeChatSelectionInFlightRef.current === normalizedRouteChatId) {
+          routeChatSelectionInFlightRef.current = null;
+        }
+      });
+  }, [normalizedRouteChatId, selectChatById, status, userHash]);
 
   // Edge swipe gesture to open drawer
   const edgeSwipeGesture = Gesture.Pan()
@@ -1499,6 +1626,11 @@ export default function ChatScreen() {
 
           {/* Input */}
           <View style={styles.inputWrapper}>
+            {isAuthenticated && isWalletAutoConnecting && !isWalletReadyForChat ? (
+              <Text style={[styles.walletReconnectText, { color: subtleText }]}>
+                {WALLET_RECONNECTING_MESSAGE}
+              </Text>
+            ) : null}
             {editingMessageId && (
               <View
                 style={[
@@ -1537,6 +1669,7 @@ export default function ChatScreen() {
               disabled={
                 !isAuthenticated || isAnotherChatStreaming
               }
+              sendDisabled={!isWalletReadyForChat}
               onPressPiiSettings={() => setShowPiiModal(true)}
               piiEnabled={piiEnabled}
               piiCount={piiSettings.entities.length}
@@ -1694,6 +1827,11 @@ const styles = StyleSheet.create({
   inputWrapper: {
     padding: 16,
     paddingBottom: Platform.OS === 'ios' ? 8 : 16,
+  },
+  walletReconnectText: {
+    marginBottom: 12,
+    fontSize: 12,
+    textAlign: 'center',
   },
   editingBanner: {
     flexDirection: 'row',

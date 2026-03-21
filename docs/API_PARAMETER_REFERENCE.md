@@ -160,7 +160,7 @@ const url = buildTeeEnclaveUrl(
 **Parameters:**
 - `userId`: User hash
 - `walletAddress`: Wallet address used to sign the message
-- `message`: Signed auth message (`Pryv TEE | action=subscription_status_read | nonce=... | ts=...`)
+- `message`: Signed auth message (`Pryv TEE | action=subscription_status | nonce=... | ts=...`)
 - `signature`: Signature for the auth message
 
 **Returns:** `{ tier, usdLeftInPeriod, promptsLeft, ... }`
@@ -324,4 +324,3 @@ The main bug was using `userId` instead of `userHash` for the `/user` endpoint. 
 - `/user` uses `userHash` and requires wallet auth fields
 - `/subscription-status` uses `userId` (user hash) and requires wallet auth fields
 - Everything else uses `userId` (same 64-char hash) with its respective auth scheme
-

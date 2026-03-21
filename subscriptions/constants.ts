@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 
 export type Tier = 'basic' | 'pro';
+export type SubscriptionPurchasePlatform = 'apple' | 'none' | 'stripe';
 
 export interface SubscriptionProduct {
   tier: Tier;
@@ -59,6 +60,11 @@ export const DEFAULT_APPLE_ENVIRONMENT = __DEV__ ? 'Sandbox' : 'Production';
 
 export type AppleEnvironment = 'Sandbox' | 'Production';
 
+export const APPLE_IAP_ENABLED =
+  process.env.EXPO_PUBLIC_APPLE_IAP_ENABLED !== 'false';
+export const STRIPE_CHECKOUT_ENABLED =
+  process.env.EXPO_PUBLIC_STRIPE_CHECKOUT_ENABLED !== 'false';
+
 export const SUBSCRIPTION_API_BASE =
   (process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '').replace(/\/+$/, '');
 
@@ -66,3 +72,16 @@ export const APP_ACCOUNT_TOKEN_PREFIX = 'pryv_app_account_token_';
 
 export const isIos = Platform.OS === 'ios';
 
+export function resolveSubscriptionPurchasePlatform(params: {
+  appleIapEnabled: boolean;
+  platformOs: string;
+  stripeCheckoutEnabled: boolean;
+}): SubscriptionPurchasePlatform {
+  const { appleIapEnabled, platformOs, stripeCheckoutEnabled } = params;
+
+  if (platformOs === 'ios') {
+    return appleIapEnabled ? 'apple' : 'none';
+  }
+
+  return stripeCheckoutEnabled ? 'stripe' : 'none';
+}

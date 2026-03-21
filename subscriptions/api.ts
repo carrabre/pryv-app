@@ -35,6 +35,8 @@ export interface SubscriptionStatusResponse {
   subscription_id?: string;
   subscriptionId?: string;
   tier?: 'free' | Tier;
+  product_id?: string;
+  productId?: string;
   plan_id?: string;
   planId?: string;
   provider?: 'apple' | 'stripe' | string;
@@ -54,13 +56,29 @@ export interface SubscriptionStatusResponse {
   canceledAt?: number | null;
   has_pending_update?: boolean;
   hasPendingUpdate?: boolean;
+  will_auto_renew?: boolean;
+  willAutoRenew?: boolean;
   ui_state?: string;
   uiState?: string;
+  appleIapContext?: AppleIapContextResponse;
+  apple_iap_context?: AppleIapContextResponse;
   previous_plan_id?: string | null;
   previous_tier?: 'free' | Tier | null;
   plan_change?: string | null;
   plan_changed_at?: number | null;
   [key: string]: unknown;
+}
+
+export interface AppleIapContextResponse {
+  appAccountToken?: string;
+  app_account_token?: string;
+  productIds?: string[];
+  product_ids?: string[];
+}
+
+export interface ResolvedAppleIapContext {
+  appAccountToken?: string;
+  productIds: string[];
 }
 
 export class BillingApiError extends Error {
@@ -78,6 +96,7 @@ export class BillingApiError extends Error {
 export interface VerifyApplePurchaseRequest {
   userId: string;
   walletAddress: string;
+  signMessage: (message: string) => Promise<string>;
   platform?: 'ios';
   environment?: AppleEnvironment;
   signedTransaction: string;
@@ -97,6 +116,49 @@ export async function getOrCreateAppAccountToken(userId: string): Promise<string
   const token = generateUuid();
   await AsyncStorage.setItem(key, token);
   return token;
+}
+
+const normalizeProductIds = (value: unknown): string[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return [...new Set(
+    value
+      .map((entry) => (typeof entry === 'string' ? entry.trim() : ''))
+      .filter(Boolean)
+  )];
+};
+
+export function resolveAppleIapContext(
+  payload?: Pick<
+    SubscriptionStatusResponse,
+    'appleIapContext' | 'apple_iap_context'
+  > | null
+): ResolvedAppleIapContext | null {
+  const rawContext = payload?.appleIapContext ?? payload?.apple_iap_context;
+  if (!rawContext) {
+    return null;
+  }
+
+  const appAccountTokenCandidate =
+    rawContext.appAccountToken ?? rawContext.app_account_token;
+  const appAccountToken =
+    typeof appAccountTokenCandidate === 'string' && appAccountTokenCandidate.trim()
+      ? appAccountTokenCandidate.trim()
+      : undefined;
+  const productIds = normalizeProductIds(
+    rawContext.productIds ?? rawContext.product_ids
+  );
+
+  if (!appAccountToken && productIds.length === 0) {
+    return null;
+  }
+
+  return {
+    appAccountToken,
+    productIds,
+  };
 }
 
 export async function fetchSubscriptionStatus(
@@ -192,14 +254,21 @@ export async function verifyApplePurchase(
   if (!payload.walletAddress) {
     throw new Error('walletAddress is required for Apple IAP verification');
   }
+  if (!payload.signMessage) {
+    throw new Error('Wallet auth is required for Apple IAP verification');
+  }
 
   const normalizedWalletAddress = payload.walletAddress.trim().toLowerCase();
+  const authMessage = buildAuthMessage('apple_iap_verify');
+  const signature = await payload.signMessage(authMessage);
 
   const body = {
     platform: 'ios',
     environment: payload.environment ?? DEFAULT_APPLE_ENVIRONMENT,
     userId: payload.userId,
     walletAddress: normalizedWalletAddress,
+    authMessage,
+    signature,
     signedTransaction: payload.signedTransaction,
     productId: payload.productId,
     appAccountToken: payload.appAccountToken,

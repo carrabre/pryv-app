@@ -41,6 +41,7 @@ export interface MultimodalInputProps {
   onStop: () => void;
   status: ChatStatus;
   disabled?: boolean;
+  sendDisabled?: boolean;
   onPressPiiSettings: () => void;
   piiEnabled: boolean;
   piiCount: number;
@@ -58,6 +59,7 @@ export function MultimodalInput({
   onStop,
   status,
   disabled = false,
+  sendDisabled = false,
   onPressPiiSettings,
   piiEnabled,
   piiCount,
@@ -80,7 +82,8 @@ export function MultimodalInput({
 
   const isStreaming = status === 'streaming' || status === 'submitted';
   const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
-  const canSend = (value.trim().length > 0 || attachments.length > 0) && !disabled;
+  const hasDraft = value.trim().length > 0 || attachments.length > 0;
+  const canSend = hasDraft && !disabled && !sendDisabled;
   const handleTranscription = useCallback(
     (transcribedText: string) => {
       const trimmed = transcribedText.trim();

@@ -15,6 +15,7 @@ import {
   Modal,
   Pressable,
   Linking,
+  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
@@ -37,6 +38,11 @@ import {
   hasPaidEntitlement,
   isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
+import {
+  APPLE_IAP_ENABLED,
+  STRIPE_CHECKOUT_ENABLED,
+  resolveSubscriptionPurchasePlatform,
+} from '@/subscriptions/constants';
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import { hapticLight } from '@/utils/haptics';
 
@@ -58,8 +64,6 @@ export default function ManageScreen() {
   const pryvSiteUrl = 'https://pryv.ai';
   const pryvDisplayHost = pryvSiteUrl.replace(/^https?:\/\//, '');
   const telegramSupportUrl = 'https://t.me/+8ooW6L1oXElmNTMx';
-  const privacyPolicyUrl = 'https://www.pryv.ai/privacy-policy';
-  const termsOfUseUrl = 'https://www.pryv.ai/terms-of-use';
   const explorerUrl = account?.address ? `${explorerBaseUrl}/address/${account.address}` : explorerBaseUrl;
   // Use global subscription context - data is already prefetched at app level
   const {
@@ -94,15 +98,27 @@ export default function ManageScreen() {
 
   const hasActiveEntitlement = hasPaidEntitlement(subscriptionStatus);
   const entitlementProvider = getEntitlementProvider(subscriptionStatus);
+  const purchasePlatform = resolveSubscriptionPurchasePlatform({
+    appleIapEnabled: APPLE_IAP_ENABLED,
+    platformOs: Platform.OS,
+    stripeCheckoutEnabled: STRIPE_CHECKOUT_ENABLED,
+  });
+  const isApplePurchasePlatform = purchasePlatform === 'apple';
   const appleEntitlementDetected =
     hasActiveEntitlement && entitlementProvider === 'apple';
   const stripeEntitlementDetected =
     hasActiveEntitlement && entitlementProvider === 'stripe';
+  const showSubscriptionStatePending =
+    Boolean(userHash) && !hasActiveEntitlement && !canSignAuthenticatedRequests;
   const entitlementTier = getEntitlementTier(subscriptionStatus);
   const effectiveTier =
     (hasActiveEntitlement && entitlementTier) ||
     'free';
-  const currentPlanLabel = hasActiveEntitlement ? effectiveTier.toUpperCase() : 'NO PLAN';
+  const currentPlanLabel = showSubscriptionStatePending
+    ? 'CHECKING'
+    : hasActiveEntitlement
+    ? effectiveTier.toUpperCase()
+    : 'NO PLAN';
 
   // Merge subscription status with user data for usage numbers; tier is from effectiveTier
   const usageData = React.useMemo(
@@ -126,11 +142,15 @@ export default function ManageScreen() {
   );
   const periodEndLabel = formatHumanDate(getEntitlementPeriodEnd(subscriptionStatus));
   const billingLabel = cancellationScheduled ? 'Access until' : 'Renews';
-  const statusLabel = getEntitlementStatusLabel(subscriptionStatus);
+  const statusLabel = showSubscriptionStatePending
+    ? 'Refreshing billing state'
+    : getEntitlementStatusLabel(subscriptionStatus);
   const providerLabel = appleEntitlementDetected
     ? 'Apple In-App Purchase'
     : stripeEntitlementDetected
     ? 'Stripe'
+    : showSubscriptionStatePending
+    ? 'Wallet reconnecting'
     : hasActiveEntitlement
     ? 'Subscription active'
     : 'No active subscription';
@@ -143,11 +163,19 @@ export default function ManageScreen() {
     ? 'Manage renewals and cancellations in Apple subscription settings.'
     : stripeEntitlementDetected
     ? 'Billing for this account is managed in the Stripe customer portal.'
+    : showSubscriptionStatePending
+    ? 'We are reconnecting your wallet before showing current billing options.'
+    : isApplePurchasePlatform
+    ? 'Buy on the subscription screen with Apple IAP, or restore an existing Apple purchase.'
     : 'Choose a paid plan to unlock chat access.';
   const showRestorePurchases =
-    appleEntitlementDetected && typeof restorePurchases === 'function';
+    !showSubscriptionStatePending &&
+    isApplePurchasePlatform &&
+    typeof restorePurchases === 'function' &&
+    !stripeEntitlementDetected;
   const needsAppleRestoreNotice = false;
-  const showManageButton = appleEntitlementDetected || stripeEntitlementDetected;
+  const showManageButton =
+    !showSubscriptionStatePending && (appleEntitlementDetected || stripeEntitlementDetected);
   const showBillingRow = Boolean(periodEndLabel) && hasActiveEntitlement;
 
   const background = useThemeColor({}, 'background');
@@ -464,44 +492,6 @@ export default function ManageScreen() {
               </View>
             </View>
 
-            <View style={[styles.subscriptionLegalCard, { borderColor: border, backgroundColor: card }]}>
-              <Text style={[styles.subscriptionLegalHeading, { color: text }]}>
-                Subscription terms
-              </Text>
-              <Text style={[styles.subscriptionLegalText, { color: subtext }]}>
-                Subscriptions auto-renew until canceled. Manage in Apple or Stripe settings depending
-                on your provider. Review our policies any time:
-              </Text>
-              <View style={styles.subscriptionLegalLinks}>
-                <TouchableOpacity
-                  onPress={() => {
-                    hapticLight();
-                    void openExternalUrl(privacyPolicyUrl, {
-                      unavailable: 'Unable to open Privacy Policy.',
-                      failure: 'Failed to open Privacy Policy.',
-                    });
-                  }}
-                >
-                  <Text style={[styles.subscriptionLegalLink, { color: brandBlue }]}>
-                    Privacy Policy
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={() => {
-                    hapticLight();
-                    void openExternalUrl(termsOfUseUrl, {
-                      unavailable: 'Unable to open Terms of Use.',
-                      failure: 'Failed to open Terms of Use.',
-                    });
-                  }}
-                >
-                  <Text style={[styles.subscriptionLegalLink, { color: brandBlue }]}>
-                    Terms of Use
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-
             {stripeEntitlementDetected && (
               <View style={[styles.providerNotice, { borderColor: brandBlue, backgroundColor: card }]}>
                 <Text style={[styles.providerNoticeTitle, { color: text }]}>
@@ -534,15 +524,17 @@ export default function ManageScreen() {
                   style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
                   onPress={handleManageSubscription}
                 />
-              ) : (
+              ) : !showSubscriptionStatePending ? (
                 <Button
-                  title="View Paid Plans"
+                  title={isApplePurchasePlatform ? 'View Apple Plans' : 'View Paid Plans'}
                   variant="default"
                   style={[styles.upgradeButton, { backgroundColor: brandBlue, flex: 1 }]}
                   onPress={() => {
                     router.push('/subscription');
                   }}
                 />
+              ) : (
+                <View style={{ flex: 1 }} />
               )}
               <TouchableOpacity
                 style={[
@@ -931,29 +923,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   restorePurchaseText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  subscriptionLegalCard: {
-    marginTop: 12,
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    gap: 8,
-  },
-  subscriptionLegalHeading: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  subscriptionLegalText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  subscriptionLegalLinks: {
-    flexDirection: 'row',
-    gap: 16,
-  },
-  subscriptionLegalLink: {
     fontSize: 14,
     fontWeight: '600',
   },

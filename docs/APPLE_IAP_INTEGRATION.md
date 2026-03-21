@@ -32,7 +32,7 @@ The client uses [`react-native-iap@14`](https://github.com/dooboolab/react-nativ
 3. Request purchases with `requestSubscription({ sku, appAccountToken })`.
 4. Convert StoreKit 2 transactions to JWS blobs via `getTransactionJwsIOS`.
 5. Send the signed transaction to `POST https://api.pryv.ai/apple-iap/verify`.
-6. Refresh UI state using `GET https://api.pryv.ai/subscription-status?userId=<hash>&walletAddress=<address>&message=<authMessage>&signature=<signature>` (message format: `Pryv TEE | action=subscription_status_read | nonce=... | ts=...`).
+6. Refresh UI state using `GET https://api.pryv.ai/subscription-status?userId=<hash>&walletAddress=<address>&message=<authMessage>&signature=<signature>` (message format: `Pryv TEE | action=subscription_status | nonce=... | ts=...`).
 
 All entitlement decisions live on the server. The app never trusts a receipt locally—it simply forwards Apple’s signed transaction and renders whatever the backend returns.
 
@@ -106,9 +106,8 @@ Skip these steps and the dev client will crash with `Failed to get NitroModules`
 ## 7. Backend alignment (quick reference)
 
 - **Endpoint**: `POST /apple-iap/verify` (called after each Apple transaction or restore).
-- **Payload**: `{ userId, platform: 'ios', environment, signedTransaction, productId, appAccountToken }`
+- **Payload**: `{ userId, walletAddress, authMessage, signature, platform: 'ios', environment, signedTransaction, productId, appAccountToken }`
 - **Response**: Same shape as `GET /subscription-status`.
 - **ASSN webhook**: Configure App Store Server Notifications v2 to hit `/apple-iap/notifications` in the backend guide so renewals/cancellations sync automatically.
 
 Refer to `docs/APPLE_IAP_INTEGRATION.md` (this file) for app-specific notes and to the server README for backend handling details.
-

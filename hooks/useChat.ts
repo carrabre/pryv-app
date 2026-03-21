@@ -33,6 +33,8 @@ import type { Attachment } from '@/utils/attachments';
 import type { PiiSettings } from '@/constants/pii';
 import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
 import type { PromptRequest, PromptRequestBase } from '@/lib/pii/types';
+import { dedupeMessagesById } from '@/utils/chatHydration';
+import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
 import {
   hydrateContentWithPii,
   summarizePiiPlaceholders,
@@ -768,7 +770,11 @@ export function useChat({
         const preferAsync =
           typeof preferAsyncOverride === 'boolean'
             ? preferAsyncOverride
-            : Platform.OS === 'ios' && !__DEV__;
+            : shouldPreferAsyncPrompt({
+                appState: 'active',
+                isDev: __DEV__,
+                platformOs: Platform.OS,
+              });
         const expectAsyncAcceptance = preferAsync;
 
         void diagLog('chat.request.headers', {
@@ -1224,10 +1230,11 @@ export function useChat({
   }, [askAi]);
 
   const loadChat = useCallback((newChatId: string, newMessages: ChatMessage[]) => {
-    console.log('📂 [CHAT] Loading chat:', newChatId, 'with', newMessages.length, 'messages');
+    const dedupedMessages = dedupeMessagesById(newMessages);
+    console.log('📂 [CHAT] Loading chat:', newChatId, 'with', dedupedMessages.length, 'messages');
     activeChatIdRef.current = newChatId;
     setChatId(newChatId);
-    setMessages(newMessages);
+    setMessages(dedupedMessages);
     setStatus('ready');
     setDataStream(null);
   }, []);

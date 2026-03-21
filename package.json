@@ -17,7 +17,10 @@
 		"lint": "expo lint"
 	},
 	"jest": {
-		"preset": "jest-expo"
+		"preset": "jest-expo",
+		"testPathIgnorePatterns": [
+			"/backend/tests/"
+		]
 	},
 	"dependencies": {
 		"@coinbase/wallet-mobile-sdk": "^1.1.2",

@@ -13,32 +13,17 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { ConnectEmbed } from 'thirdweb/react';
-import { client, walletRedirectUrl } from '@/lib/thirdweb';
+import { client, wallets } from '@/lib/thirdweb';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useTheme } from '@/providers/ThemeProvider';
-import { inAppWallet } from 'thirdweb/wallets/in-app';
 import { PryvLogo } from '@/components/PryvLogo';
 import { LoadingScreen } from '@/components/LoadingScreen';
 import { hapticLight } from '@/utils/haptics';
 
-const wallets = [
-  inAppWallet({
-    auth: {
-      options: ['google', 'apple', 'facebook', 'email', 'x', 'telegram'],
-      // Force a single redirect URL across the app so the Thirdweb allowlist is consistent
-      redirectUrl: walletRedirectUrl,
-    },
-    // smartAccount: {
-    //   chain: baseSepolia,
-    //   sponsorGas: true,
-    // },
-  }),
-];
-
 export default function LoginScreen() {
   const { colorScheme } = useTheme();
-  const { hasResolvedAuth, isAuthenticated, isLoading } = useAccount();
+  const { account, hasResolvedAuth, isAuthenticated, isLoading, isWalletAutoConnecting } = useAccount();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
   const brandBlue = useThemeColor({}, 'brandBlue');
@@ -54,7 +39,7 @@ export default function LoginScreen() {
     return <LoadingScreen />;
   }
 
-  const showAuthProgress = isLoading || !hasResolvedAuth;
+  const showAuthProgress = isLoading || !hasResolvedAuth || isWalletAutoConnecting || Boolean(account);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
@@ -80,12 +65,15 @@ export default function LoginScreen() {
               </Text>
             </View>
           ) : null}
-          <ConnectEmbed
-            client={client}
-            theme={colorScheme || 'dark'}
-            wallets={wallets}
-            showThirdwebBranding={false}
-          />
+          {!account ? (
+            <ConnectEmbed
+              autoConnect={false}
+              client={client}
+              theme={colorScheme || 'dark'}
+              wallets={wallets}
+              showThirdwebBranding={false}
+            />
+          ) : null}
         </View>
 
         {/* Footer */}

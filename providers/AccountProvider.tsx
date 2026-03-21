@@ -38,35 +38,24 @@
  */
 
 import React, { createContext, useContext, useEffect, useState, ReactNode, useRef, useCallback } from 'react';
-import { useActiveAccount, useActiveWallet, useDisconnect } from 'thirdweb/react';
+import { useActiveAccount, useActiveWallet, useAutoConnect, useDisconnect, useIsAutoConnecting } from 'thirdweb/react';
 import type { Account, Wallet } from 'thirdweb/wallets';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildTeeEnclaveUrl, TEE_ENCLAVE_URL } from '@/constants/api';
-import { PII_SETTINGS_STORAGE_KEY } from '@/constants/pii';
+import { chain, client, wallets, WALLET_AUTO_CONNECT_TIMEOUT_MS } from '@/lib/thirdweb';
 import {
   attachWalletQueryAuth,
   buildAuthMessage,
   buildWalletAuthHeaders,
   isValidUserHash,
 } from '@/utils/api';
-
-const USER_HASH_STORAGE_KEY_PREFIX = 'pryv_user_hash_';
-const ACTIVE_USER_HASH_STORAGE_KEY = 'pryv_active_user_hash';
-const LOGOUT_MARKER_STORAGE_KEY = 'pryv_explicit_logout';
-const THIRDWEB_STORAGE_PREFIXES = [
-  'walletToken-',
-  'thirdwebEwsWalletUserId-',
-  'thirdwebEwsWalletUserDetails-',
-  'walletConnectSessions-',
-  'thirdweb_guest_session_id_',
-  'passkey-credential-id-',
-];
-
-const shouldClearThirdwebStorageKey = (key: string) =>
-  key.startsWith('thirdweb:') ||
-  key === 'tw:connected-wallet-params' ||
-  key === 'lastAuthProvider' ||
-  THIRDWEB_STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix));
+import { getWalletBootstrapState, hasWalletSigner } from '@/utils/accountBootstrap';
+import {
+  ACTIVE_USER_HASH_STORAGE_KEY,
+  LOGOUT_MARKER_STORAGE_KEY,
+  USER_HASH_STORAGE_KEY_PREFIX,
+  getAuthStorageKeysToClear,
+} from '@/utils/authStorage';
 
 const normalizeWalletAddress = (address?: string) => address?.trim().toLowerCase() || '';
 
@@ -132,7 +121,9 @@ export interface AccountContextValue {
   user: User | null;
   userHash: string | null;
   hasResolvedAuth: boolean;
+  hasResolvedWalletBootstrap: boolean;
   isAuthenticated: boolean;
+  isWalletAutoConnecting: boolean;
   canSignAuthenticatedRequests: boolean;
   isLoading: boolean;
   walletAddressDisplayString: string;
@@ -151,6 +142,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [hasHydratedSession, setHasHydratedSession] = useState(false);
+  const [hasRestoredAuthenticatedSession, setHasRestoredAuthenticatedSession] = useState(false);
+  const [isRecoveringStaleSession, setIsRecoveringStaleSession] = useState(false);
+  const [walletAutoConnectTimedOut, setWalletAutoConnectTimedOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const userHashCacheByWalletRef = useRef<Map<string, string>>(new Map());
   const userHashRequestByWalletRef = useRef<Map<string, Promise<string | null>>>(new Map());
@@ -177,11 +171,24 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const walletAutoConnect = useAutoConnect({
+    client,
+    chain,
+    wallets,
+    timeout: WALLET_AUTO_CONNECT_TIMEOUT_MS,
+    onTimeout: () => {
+      console.warn('⚠️ [AUTH] Wallet auto-connect timed out');
+      setWalletAutoConnectTimedOut(true);
+    },
+  });
+  const isThirdwebAutoConnecting = useIsAutoConnecting();
+
   useEffect(() => {
     let isCancelled = false;
     const operationEpoch = authOperationEpochRef.current;
 
     const hydrateSession = async () => {
+      let restoredAuthenticatedSession = false;
       try {
         const wasExplicitlyLoggedOut = await AsyncStorage.getItem(LOGOUT_MARKER_STORAGE_KEY);
         if (wasExplicitlyLoggedOut === '1') {
@@ -202,6 +209,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           isValidUserHash(cachedActiveHash)
         ) {
           console.log('⚡️ [AUTH] Restored active user session from storage');
+          restoredAuthenticatedSession = true;
           setUserHash(cachedActiveHash);
           return;
         }
@@ -218,12 +226,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           isValidUserHash(cachedWalletHash)
         ) {
           console.log('⚡️ [AUTH] Restored wallet-scoped user hash from storage');
+          restoredAuthenticatedSession = true;
           setUserHash(cachedWalletHash);
         }
       } catch (err) {
         console.warn('⚠️ [AUTH] Failed to hydrate session from storage:', err);
       } finally {
         if (!isCancelled) {
+          setHasRestoredAuthenticatedSession(restoredAuthenticatedSession);
           setHasHydratedSession(true);
         }
       }
@@ -241,6 +251,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     setUserHash(null);
     setUser(null);
     setIsLoading(false);
+    setHasRestoredAuthenticatedSession(false);
+    setIsRecoveringStaleSession(false);
+    setWalletAutoConnectTimedOut(false);
     setError(null);
     if (options?.clearWalletHashCache !== false) {
       userHashCacheByWalletRef.current.clear();
@@ -253,16 +266,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const clearAuthStorage = useCallback(async () => {
     try {
       const keys = await AsyncStorage.getAllKeys();
-      const keysToRemove = keys.filter(
-        (key) =>
-          key.startsWith(USER_HASH_STORAGE_KEY_PREFIX) ||
-          key === ACTIVE_USER_HASH_STORAGE_KEY ||
-          key.startsWith('pryv_password_verified_') ||
-          key === 'walletAddress' ||
-          shouldClearThirdwebStorageKey(key) ||
-          key === PII_SETTINGS_STORAGE_KEY ||
-          key.startsWith(`${PII_SETTINGS_STORAGE_KEY}:`)
-      );
+      const keysToRemove = getAuthStorageKeysToClear(keys);
       if (keysToRemove.length) {
         await AsyncStorage.multiRemove(keysToRemove);
       }
@@ -292,6 +296,22 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     resetAuthState();
   }, [clearAuthStorage, disconnect, invalidateAuthOperations, resetAuthState, wallet]);
 
+  const recoverFromStaleSession = useCallback(async () => {
+    console.warn('⚠️ [AUTH] Cached auth session is stale; clearing local auth state');
+    authConfigMissingRef.current = false;
+    setIsRecoveringStaleSession(true);
+    invalidateAuthOperations();
+    try {
+      if (wallet) {
+        await disconnect(wallet);
+      }
+    } catch (err) {
+      console.warn('⚠️ [AUTH] Wallet disconnect failed during stale-session recovery:', err);
+    }
+    await clearAuthStorage();
+    resetAuthState();
+  }, [clearAuthStorage, disconnect, invalidateAuthOperations, resetAuthState, wallet]);
+
   // Keep auth state stable across transient account disconnects/reconnects.
   // We only clear auth state on explicit logout().
   useEffect(() => {
@@ -311,6 +331,31 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     }
     lastAccountAddressRef.current = currentAddress;
   }, [account?.address]);
+
+  const hasWalletSigningCapability = hasWalletSigner(account);
+  const hasAutoConnectAttemptFinished =
+    walletAutoConnect.isSuccess || walletAutoConnect.isError || walletAutoConnectTimedOut;
+  const walletBootstrapState = getWalletBootstrapState({
+    hasHydratedSession,
+    hasRestoredAuthenticatedSession,
+    hasWalletSigner: hasWalletSigningCapability,
+    hasAutoConnectAttemptFinished,
+    isAutoConnectInProgress: isThirdwebAutoConnecting,
+    isRecoveringStaleSession,
+  });
+  const { hasResolvedWalletBootstrap, isWalletAutoConnecting, shouldRecoverStaleSession } =
+    walletBootstrapState;
+  const hasResolvedAuth = hasHydratedSession && hasResolvedWalletBootstrap;
+
+  useEffect(() => {
+    if (!shouldRecoverStaleSession) {
+      return;
+    }
+
+    recoverFromStaleSession().catch((err) => {
+      console.error('❌ [AUTH] Failed to recover from stale session:', err);
+    });
+  }, [recoverFromStaleSession, shouldRecoverStaleSession]);
 
   // Hydrate user hash from storage so returning users can skip the signature round-trip
   useEffect(() => {
@@ -752,10 +797,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const isAuthenticated = Boolean(hasValidUserHash);
   const canSignAuthenticatedRequests = Boolean(
     hasHydratedSession &&
-      !isLoading &&
       hasValidUserHash &&
-      account?.address?.trim() &&
-      typeof account?.signMessage === 'function'
+      hasWalletSigningCapability
   );
 
   const refreshUser = useCallback(async () => {
@@ -768,10 +811,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     wallet,
     user,
     userHash,
-    hasResolvedAuth: hasHydratedSession,
+    hasResolvedAuth,
+    hasResolvedWalletBootstrap,
     isAuthenticated,
+    isWalletAutoConnecting,
     canSignAuthenticatedRequests,
-    isLoading: isLoading || !hasHydratedSession,
+    isLoading: isLoading || !hasHydratedSession || isWalletAutoConnecting,
     error: error,
     walletAddressDisplayString,
     refreshUser,
@@ -784,6 +829,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       hasAccount: !!account,
       hasUserHash: !!userHash,
       userHashLength: userHash?.length || 0,
+      hasResolvedAuth,
+      hasResolvedWalletBootstrap,
+      isWalletAutoConnecting,
       isAuthenticated,
     };
     const nextKey = JSON.stringify(snapshot);
@@ -792,7 +840,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     }
     lastAuthStateLogKeyRef.current = nextKey;
     console.log('🔐 [AUTH] Authentication state:', snapshot);
-  }, [account, isAuthenticated, userHash]);
+  }, [
+    account,
+    hasResolvedAuth,
+    hasResolvedWalletBootstrap,
+    isAuthenticated,
+    isWalletAutoConnecting,
+    userHash,
+  ]);
 
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
 }
