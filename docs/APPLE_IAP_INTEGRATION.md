@@ -91,15 +91,15 @@ Setting `EXPO_PUBLIC_APPLE_IAP_ENABLED=false` is useful if you need to ship a bu
 5. Test “Restore purchases” by uninstalling/reinstalling or logging out, then using the restore button. You should see the UI refresh without buying again.
 6. Monitor backend logs for `/apple-iap/verify` and `/subscription-status` along with App Store Server Notifications.
 
-**New architecture:** `react-native-iap@14` ships NitroModules, so both iOS and Android builds must enable React Native’s new architecture (already toggled via `expo-build-properties`). You still need to regenerate native projects after installing the dependency:
+**Architecture note:** `react-native-iap@14` ships NitroModules. Android stays on React Native's new architecture, but iOS is intentionally pinned to the legacy architecture in this repo because `whisper.rn@0.5.5` does not currently generate a working iOS TurboModule build on React Native 0.79. Nitro still works on iOS through the legacy bridge fallback, so purchases remain functional. After changing native dependencies, regenerate the native projects:
 
 ```
-expo prebuild --clean   # regenerates ios/android directories with new-arch flags
+expo prebuild --clean   # regenerates ios/android directories with the repo's arch flags
 (cd ios && pod install)
 yarn ios                # or eas build --profile development --platform ios
 ```
 
-Skip these steps and the dev client will crash with `Failed to get NitroModules`.
+Skip these steps and the dev client can fail to load updated Nitro/native modules.
 
 ---
 
