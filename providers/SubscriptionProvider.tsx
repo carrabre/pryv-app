@@ -18,6 +18,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   // Fetch subscription data once auth is resolved and wallet signing is ready.
   const isAuthenticated = Boolean(userHash);
   const canCheckSubscription = hasResolvedAuth && canSignAuthenticatedRequests;
+  const shouldDeferSubscriptionState =
+    hasResolvedAuth && isAuthenticated && !canSignAuthenticatedRequests;
 
   useEffect(() => {
     console.log('🚀 [SUBSCRIPTION PROVIDER] Mounted');
@@ -53,12 +55,20 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     [account]
   );
 
-  const subscriptionData = useSubscription({
+  const rawSubscriptionData = useSubscription({
     walletAddress: account?.address,
     signMessage: account ? signSubscriptionMessage : undefined,
     userId: userHash || undefined,
     enabled: canCheckSubscription, // Skip checks until wallet signing prerequisites exist
   });
+
+  const subscriptionData = shouldDeferSubscriptionState
+    ? {
+        ...rawSubscriptionData,
+        checking: true,
+        isLoading: true,
+      }
+    : rawSubscriptionData;
 
   return (
     <SubscriptionContext.Provider value={subscriptionData}>

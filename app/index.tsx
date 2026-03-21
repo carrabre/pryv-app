@@ -8,12 +8,11 @@ import { LoadingScreen } from '@/components/LoadingScreen';
 import { useAccount } from '@/providers/AccountProvider';
 
 export default function Index() {
-  const { hasResolvedAuth, isAuthenticated, isLoading } = useAccount();
+  const { hasResolvedAuth, isAuthenticated } = useAccount();
 
-  if (!hasResolvedAuth || isLoading) {
+  if (!hasResolvedAuth) {
     return <LoadingScreen />;
   }
 
   return <Redirect href={isAuthenticated ? "/chat" : "/login"} />;
 }
-

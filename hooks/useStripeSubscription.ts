@@ -5,27 +5,35 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Alert, Linking, Platform } from 'react-native';
+import * as ExpoLinking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import {
-  getSubscriptionStatus,
   openStripeCheckout,
-  openCustomerPortal,
   type SubscriptionStatus,
   type CreateCheckoutParams,
 } from '@/services/stripeService';
 import {
+  createStripePortalSession,
   fetchSubscriptionStatus,
   type SubscriptionStatusResponse,
 } from '@/subscriptions/api';
+import {
+  APPLE_IAP_ENABLED,
+  STRIPE_CHECKOUT_ENABLED,
+  SUBSCRIPTION_PRODUCTS,
+  resolveSubscriptionPurchasePlatform,
+  type SubscriptionProduct,
+} from '@/subscriptions/constants';
+import {
+  mapEntitlementToSubscriptionStatus,
+} from '@/subscriptions/normalize';
 
 const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
 
 type ServerEntitlementPayload =
   | SubscriptionStatusResponse
-  | SubscriptionStatus
   | null;
-type EntitlementFields = SubscriptionStatusResponse & SubscriptionStatus;
 
 const defaultStatus: SubscriptionStatus = {
   hasSubscription: false,
@@ -35,111 +43,6 @@ const defaultStatus: SubscriptionStatus = {
   usdSpentInPeriod: 0,
   maxUsdSpent: 0,
   updatedAt: undefined,
-};
-
-const getEntitlementHasSubscription = (
-  entitlement?: ServerEntitlementPayload
-): boolean => {
-  if (!entitlement) {
-    return false;
-  }
-
-  const normalized = entitlement as EntitlementFields;
-  return Boolean(normalized.has_subscription ?? normalized.hasSubscription);
-};
-
-const getEntitlementUpdatedAt = (
-  entitlement?: ServerEntitlementPayload
-): number | null => {
-  if (!entitlement) {
-    return null;
-  }
-
-  const normalized = entitlement as EntitlementFields;
-  const candidate = normalized.updated_at ?? normalized.updatedAt;
-  return typeof candidate === 'number' && Number.isFinite(candidate)
-    ? candidate
-    : null;
-};
-
-const isEntitlementActive = (
-  entitlement?: ServerEntitlementPayload
-): boolean => {
-  if (!entitlement) {
-    return false;
-  }
-
-  const normalized = entitlement as EntitlementFields;
-  const status = String(normalized.status ?? '').toLowerCase();
-  return (
-    normalized.isActive === true ||
-    status === 'active' ||
-    status === 'trialing' ||
-    getEntitlementHasSubscription(entitlement)
-  );
-};
-
-const mapEntitlementToSubscriptionStatus = (
-  entitlement?: ServerEntitlementPayload
-): SubscriptionStatus => {
-  if (!entitlement) {
-    return defaultStatus;
-  }
-
-  const normalized = entitlement as EntitlementFields;
-  const hasSubscription = getEntitlementHasSubscription(entitlement);
-  const periodEnd =
-    normalized.current_period_end ??
-    normalized.currentPeriodEnd ??
-    normalized.periodEnd ??
-    normalized.expires_at ??
-    normalized.expiresAt;
-  const cancelAtPeriodEnd =
-    normalized.cancel_at_period_end ?? normalized.cancelAtPeriodEnd;
-  const cancelAt = normalized.cancel_at ?? normalized.cancelAt ?? undefined;
-  const canceledAt =
-    normalized.canceled_at ?? normalized.canceledAt ?? undefined;
-  const updatedAt = getEntitlementUpdatedAt(entitlement) ?? undefined;
-  const uiState = normalized.ui_state ?? normalized.uiState;
-  const hasPendingUpdate =
-    normalized.has_pending_update ?? normalized.hasPendingUpdate;
-  const priceId = normalized.plan_id ?? normalized.planId ?? normalized.priceId;
-
-  return {
-    hasSubscription,
-    provider: normalized.provider as SubscriptionStatus['provider'],
-    status: normalized.status as SubscriptionStatus['status'],
-    periodEnd,
-    currentPeriodEnd:
-      normalized.current_period_end ?? normalized.currentPeriodEnd ?? periodEnd,
-    currentPeriodStart:
-      normalized.current_period_start ?? normalized.currentPeriodStart ?? undefined,
-    expiresAt:
-      normalized.expires_at ?? normalized.expiresAt ?? periodEnd,
-    updatedAt,
-    tier: (normalized.tier as SubscriptionStatus['tier']) ?? 'free',
-    priceId,
-    planId: normalized.plan_id ?? normalized.planId ?? normalized.priceId,
-    subscriptionId:
-      normalized.subscription_id ?? normalized.subscriptionId ?? undefined,
-    isActive:
-      normalized.isActive === true ||
-      normalized.status === 'active' ||
-      normalized.status === 'trialing' ||
-      hasSubscription,
-    usdLeftInPeriod: normalized.usdLeftInPeriod ?? 0,
-    usdSpentInPeriod: normalized.usdSpentInPeriod ?? 0,
-    maxUsdSpent: normalized.maxUsdSpent ?? 0,
-    cancelAtPeriodEnd,
-    cancelAt,
-    canceledAt,
-    cancel_at_period_end: cancelAtPeriodEnd,
-    cancel_at: cancelAt,
-    canceled_at: canceledAt,
-    ui_state: uiState,
-    uiState: uiState,
-    has_pending_update: hasPendingUpdate,
-  };
 };
 
 export interface UseSubscriptionOptions {
@@ -157,6 +60,7 @@ export interface UseSubscriptionReturn {
   checking: boolean;
   error: string | null;
   provider: 'stripe' | 'apple' | 'unknown';
+  productCatalog: readonly SubscriptionProduct[];
   
   // Legacy compatibility (for existing code)
   status: SubscriptionStatus;
@@ -184,6 +88,11 @@ export function useStripeSubscription({
   userId,
   enabled = true,
 }: UseSubscriptionOptions = {}): UseSubscriptionReturn {
+  const purchasePlatform = resolveSubscriptionPurchasePlatform({
+    appleIapEnabled: APPLE_IAP_ENABLED,
+    platformOs: Platform.OS,
+    stripeCheckoutEnabled: STRIPE_CHECKOUT_ENABLED,
+  });
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -210,50 +119,10 @@ export function useStripeSubscription({
   }, []);
 
   const fetchBestServerEntitlement = useCallback(async (): Promise<ServerEntitlementPayload> => {
-    if (!enabled || !walletAddress || !signMessage) {
+    if (!enabled || !userId || !walletAddress || !signMessage) {
       return null;
     }
-
-    let walletEntitlement: SubscriptionStatus | null = null;
-    try {
-      walletEntitlement = await getSubscriptionStatus(walletAddress, signMessage);
-    } catch (walletError) {
-      console.warn(
-        '[SUBSCRIPTION] Wallet-based subscription status check failed, will try legacy endpoint',
-        walletError
-      );
-    }
-
-    if (isEntitlementActive(walletEntitlement)) {
-      return walletEntitlement;
-    }
-
-    if (!userId) {
-      return walletEntitlement;
-    }
-
-    try {
-      const legacyEntitlement = await fetchSubscriptionStatus(
-        userId,
-        walletAddress,
-        signMessage
-      );
-
-      if (isEntitlementActive(legacyEntitlement)) {
-        return legacyEntitlement;
-      }
-
-      return legacyEntitlement ?? walletEntitlement;
-    } catch (legacyError) {
-      if (walletEntitlement) {
-        console.warn(
-          '[SUBSCRIPTION] Falling back to wallet-based entitlement after legacy status error',
-          legacyError
-        );
-        return walletEntitlement;
-      }
-      throw legacyError;
-    }
+    return fetchSubscriptionStatus(userId, walletAddress, signMessage);
   }, [enabled, signMessage, userId, walletAddress]);
 
   const pollForActivatedSubscription = useCallback(async () => {
@@ -295,11 +164,20 @@ export function useStripeSubscription({
   useEffect(() => {
     logWhenChanged('stripe.init', '🚀 [SUBSCRIPTION] Stripe hook state', {
       enabled,
+      stripeCheckoutEnabled: STRIPE_CHECKOUT_ENABLED,
+      purchasePlatform,
       hasWalletAddress: Boolean(walletAddress),
       hasSignMessage: Boolean(signMessage),
       hasUserId: Boolean(userId),
     });
-  }, [enabled, logWhenChanged, signMessage, userId, walletAddress]);
+  }, [
+    enabled,
+    logWhenChanged,
+    purchasePlatform,
+    signMessage,
+    userId,
+    walletAddress,
+  ]);
 
   // Check subscription status with deduplication
   const checkSubscription = useCallback(async () => {
@@ -402,6 +280,12 @@ export function useStripeSubscription({
   const subscribe = useCallback(async (
     params?: { priceId?: string; tier?: 'basic' | 'pro' }
   ) => {
+    if (purchasePlatform !== 'stripe') {
+      const message = 'Stripe checkout is disabled in this build.';
+      setError(message);
+      throw new Error(message);
+    }
+
     if (!walletAddress || !signMessage) {
       throw new Error('Wallet not connected');
     }
@@ -438,7 +322,7 @@ export function useStripeSubscription({
     } finally {
       setLoading(false);
     }
-  }, [walletAddress, signMessage, pollForActivatedSubscription]);
+  }, [purchasePlatform, walletAddress, signMessage, pollForActivatedSubscription]);
 
   // Manage subscription (open customer portal)
   const manageSubscription = useCallback(async () => {
@@ -455,13 +339,15 @@ export function useStripeSubscription({
 
     try {
       console.log('🔧 [SUBSCRIPTION] Opening customer portal');
-      await openCustomerPortal(walletAddress, signMessage, userId);
-      
-      // Refresh subscription status after portal
-      setTimeout(() => {
-        console.log('🔄 [SUBSCRIPTION] Refreshing status after portal');
-        checkSubscription();
-      }, 2000);
+      const returnUrl = ExpoLinking.createURL('/manage');
+      const portalUrl = await createStripePortalSession({
+        userId,
+        walletAddress,
+        signMessage,
+        returnUrl,
+      });
+      await WebBrowser.openAuthSessionAsync(portalUrl, returnUrl);
+      await checkSubscription();
     } catch (err: any) {
       console.error('❌ [SUBSCRIPTION] Error managing subscription:', err);
       setError(err.message || 'Failed to open customer portal');
@@ -478,6 +364,7 @@ export function useStripeSubscription({
     hasSubscription: subscription?.hasSubscription ?? false,
     provider: subscription?.provider,
     status: subscription?.status,
+    productId: subscription?.productId,
     periodEnd: subscription?.periodEnd,
     currentPeriodEnd: subscription?.currentPeriodEnd,
     currentPeriodStart: subscription?.currentPeriodStart,
@@ -507,6 +394,8 @@ export function useStripeSubscription({
     uiState: pendingActivation ? 'pending_activation' : subscription?.uiState,
     has_pending_update:
       pendingActivation || subscription?.has_pending_update || false,
+    willAutoRenew: subscription?.willAutoRenew,
+    will_auto_renew: subscription?.will_auto_renew,
   };
 
   const normalizedProvider = (subscription?.provider ?? '').toLowerCase();
@@ -523,6 +412,7 @@ export function useStripeSubscription({
     checking,
     error,
     provider: resolvedProvider,
+    productCatalog: SUBSCRIPTION_PRODUCTS,
     
     // Legacy compatibility
     status: legacyStatus,

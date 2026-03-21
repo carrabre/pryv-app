@@ -27,7 +27,7 @@ APPLE_PRODUCT_TIER_MAP = {
 ### 1.1 `GET /subscription-status`
 
 - Requires wallet-auth query params: `userId`, `walletAddress`, `message`, `signature`.
-- `message` format: `Pryv TEE | action=subscription_status_read | nonce=... | ts=...`.
+- `message` format: `Pryv TEE | action=subscription_status | nonce=... | ts=...`.
 - Response now includes `provider: 'stripe' | 'apple'` plus Apple-specific metadata in `apple` object if present.
 - The mobile app never computes entitlements locally; it calls this endpoint whenever UI needs to know the current tier.
 
@@ -296,4 +296,3 @@ Wherever Stripe subscriptions previously triggered `process_subscription_award(.
 - Backend: this document (`docs/APPLE_IAP_SERVER_GUIDE.md`)
 
 With this checklist in place, the backend remains the single source of truth for entitlements irrespective of whether the user subscribed via Stripe or natively through Apple.
-

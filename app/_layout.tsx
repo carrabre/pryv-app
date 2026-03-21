@@ -17,6 +17,7 @@ import { StatusBar, Alert } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Colors } from "../constants/Colors";
 import { AccountProvider, useAccount } from "@/providers/AccountProvider";
+import { useSubscriptionContext } from "@/providers/SubscriptionProvider";
 import { ThemeProvider, useTheme } from "@/providers/ThemeProvider";
 import { SubscriptionProvider } from "@/providers/SubscriptionProvider";
 import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
@@ -26,7 +27,6 @@ import { useSpeechToTextPreload } from "@/hooks/useSpeechToTextPreload";
 import { LoadingScreen } from "@/components/LoadingScreen";
 
 import { ErrorScreen } from "@/components/ErrorScreen";
-import { client, chain } from "@/lib/thirdweb";
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -61,31 +61,28 @@ if (shouldDisableConsole) {
 	disableConsoleOutput();
 }
 
-function RootLayoutNav() {
+export function RootLayoutNav() {
 	const router = useRouter();
 	const segments = useSegments();
-	const { hasResolvedAuth, isAuthenticated, isLoading, error, refreshUser } = useAccount();
+	const { hasResolvedAuth, isAuthenticated, error, refreshUser } = useAccount();
+	const { refresh: refreshSubscription } = useSubscriptionContext();
 	const { colorScheme } = useTheme();
 
 	useSpeechToTextPreload(true);
 
 	// Handle deep links for Stripe redirects and other navigation
 	useEffect(() => {
-		const handleDeepLink = (event: { url: string }) => {
+		const refreshBillingState = async () => {
+			await Promise.allSettled([refreshSubscription(), refreshUser()]);
+		};
+
+		const handleDeepLink = async (event: { url: string }) => {
 			const { hostname, path } = Linking.parse(event.url);
 
 			// Handle payment success (pryvapp://payment/success)
 			if (hostname === 'payment' && path === '/success') {
-				Alert.alert(
-					'Payment Successful!',
-					'Your subscription has been activated.',
-					[
-						{
-							text: 'View Subscription',
-							onPress: () => router.push('/subscription'),
-						},
-					]
-				);
+				await refreshBillingState();
+				router.replace('/chat');
 			}
 			// Handle payment cancel (pryvapp://payment/cancel)
 			else if (hostname === 'payment' && path === '/cancel') {
@@ -106,20 +103,13 @@ function RootLayoutNav() {
 			}
 			// Handle manage/customer portal return
 			else if (hostname === 'manage' || path === '/manage') {
+				await refreshBillingState();
 				router.push('/manage');
 			}
 			// Legacy support for old stripe-success/stripe-cancel format
 			else if (hostname === 'stripe-success' || path?.includes('stripe-success')) {
-				Alert.alert(
-					'Payment Successful!',
-					'Your subscription has been activated.',
-					[
-						{
-							text: 'OK',
-							onPress: () => router.push('/subscription'),
-						},
-					]
-				);
+				await refreshBillingState();
+				router.replace('/chat');
 			} else if (hostname === 'stripe-cancel' || path?.includes('stripe-cancel')) {
 				Alert.alert(
 					'Payment Cancelled',
@@ -135,22 +125,24 @@ function RootLayoutNav() {
 		};
 
 		// Listen for deep links while app is open
-		const subscription = Linking.addEventListener('url', handleDeepLink);
+		const subscription = Linking.addEventListener('url', (event) => {
+			void handleDeepLink(event);
+		});
 
 		// Check if app was opened with a deep link
 		Linking.getInitialURL().then((url) => {
 			if (url) {
-				handleDeepLink({ url });
+				void handleDeepLink({ url });
 			}
 		});
 
 		return () => {
 			subscription.remove();
 		};
-	}, [router]);
+	}, [refreshSubscription, refreshUser, router]);
 
 	useEffect(() => {
-		if (!hasResolvedAuth || isLoading) {
+		if (!hasResolvedAuth) {
 			return;
 		}
 
@@ -165,7 +157,19 @@ function RootLayoutNav() {
 		if (isAuthenticated && inAuthGroup) {
 			router.replace('/chat');
 		}
-	}, [hasResolvedAuth, isAuthenticated, isLoading, router, segments]);
+	}, [hasResolvedAuth, isAuthenticated, router, segments]);
+
+	if (!hasResolvedAuth) {
+		return (
+			<NavigationThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
+				<StatusBar
+					backgroundColor={Colors[colorScheme].background}
+					barStyle={colorScheme === "dark" ? "light-content" : "dark-content"}
+				/>
+				<LoadingScreen />
+			</NavigationThemeProvider>
+		);
+	}
 
 	if (error) {
 		return (
@@ -213,7 +217,7 @@ export default function RootLayout() {
 
 	return (
 		<GestureHandlerRootView style={{ flex: 1 }}>
-			<ThirdwebProvider client={client} activeChain={chain}>
+			<ThirdwebProvider>
 				<AccountProvider>
 					<NotificationsProvider>
 						<SubscriptionProvider>

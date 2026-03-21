@@ -6,30 +6,27 @@ import {
   type UseSubscriptionOptions,
   type UseSubscriptionReturn,
 } from './useStripeSubscription';
-
-const APPLE_IAP_ENABLED =
-  process.env.EXPO_PUBLIC_APPLE_IAP_ENABLED !== 'false';
+import {
+  APPLE_IAP_ENABLED,
+  STRIPE_CHECKOUT_ENABLED,
+  isIos,
+} from '@/subscriptions/constants';
 
 export function useSubscription(
   options: UseSubscriptionOptions = {}
 ): UseSubscriptionReturn {
   const { userId, walletAddress, signMessage, enabled = true } = options;
-  const prefersApple = Boolean(
-    APPLE_IAP_ENABLED &&
-      Platform.OS === 'ios' &&
-      userId &&
-      walletAddress &&
-      signMessage
-  );
+  const usesAppleHook = isIos;
 
   const lastInitLogKeyRef = useRef<string>('');
   useEffect(() => {
     const nextKey = [
       String(enabled),
-      String(prefersApple),
+      String(usesAppleHook),
       String(Boolean(userId)),
       Platform.OS,
       String(APPLE_IAP_ENABLED),
+      String(STRIPE_CHECKOUT_ENABLED),
     ].join('|');
     if (lastInitLogKeyRef.current === nextKey) {
       return;
@@ -37,26 +34,27 @@ export function useSubscription(
     lastInitLogKeyRef.current = nextKey;
     console.log('🚀 [SUBSCRIPTION] Hook state', {
       enabled,
-      prefersApple,
+      usesAppleHook,
       hasUserId: Boolean(userId),
       hasWalletAddress: Boolean(walletAddress),
       hasSignMessage: Boolean(signMessage),
       platform: Platform.OS,
       appleIapEnabled: APPLE_IAP_ENABLED,
+      stripeCheckoutEnabled: STRIPE_CHECKOUT_ENABLED,
     });
-  }, [enabled, prefersApple, signMessage, userId, walletAddress]);
+  }, [enabled, signMessage, userId, usesAppleHook, walletAddress]);
 
   const apple = useAppleIapSubscription({
     ...options,
-    enabled: prefersApple && enabled,
+    enabled: usesAppleHook && enabled,
   });
 
   const stripe = useStripeSubscription({
     ...options,
-    enabled: !prefersApple && enabled,
+    enabled: !usesAppleHook && enabled,
   });
 
-  return prefersApple ? apple : stripe;
+  return usesAppleHook ? apple : stripe;
 }
 
 export type {

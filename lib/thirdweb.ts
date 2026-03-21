@@ -1,5 +1,6 @@
 import { createThirdwebClient, defineChain, type ThirdwebClient } from "thirdweb";
 import { base, baseSepolia, type Chain } from "thirdweb/chains";
+import { inAppWallet } from "thirdweb/wallets/in-app";
 import { getChainId, getRpcUrl } from "@/constants/rewards";
 import * as Linking from "expo-linking";
 
@@ -75,3 +76,14 @@ export function getWalletRedirectUrl() {
 	return Linking.createURL(WALLET_REDIRECT_PATH);
 }
 export const walletRedirectUrl = getWalletRedirectUrl();
+
+export const wallets = [
+	inAppWallet({
+		auth: {
+			options: ["google", "apple", "facebook", "email", "x", "telegram"],
+			redirectUrl: walletRedirectUrl,
+		},
+	}),
+];
+
+export const WALLET_AUTO_CONNECT_TIMEOUT_MS = 8000;

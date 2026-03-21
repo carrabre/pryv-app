@@ -18,7 +18,7 @@ Current product areas in the app:
 - Attachment support for images, PDFs, and video.
 - Optional PII redaction with per-entity controls and approval preview.
 - Speech-to-text on native and web.
-- Paid subscription flows with Apple IAP on iOS and Stripe elsewhere.
+- Paid subscription flows with Apple IAP on iOS and Stripe checkout on non-iOS builds.
 - Diagnostics and support tooling.
 
 ## Stack
@@ -67,7 +67,7 @@ Current product areas in the app:
 
 ### Billing
 
-- `hooks/useSubscription.ts` picks Apple IAP on iOS when possible and Stripe otherwise.
+- `hooks/useSubscription.ts` uses the Apple subscription flow on iOS and the Stripe flow on non-iOS platforms.
 - `screens/SubscriptionScreen.tsx` is the main plan-selection and management UI.
 - `app/manage.tsx` shows account, subscription, and preferences sections. The old rewards section is no longer part of the manage screen.
 
@@ -102,6 +102,7 @@ Useful optional values:
 ```env
 EXPO_PUBLIC_APP_SCHEME=pryvapp
 EXPO_PUBLIC_APPLE_IAP_ENABLED=true
+EXPO_PUBLIC_STRIPE_CHECKOUT_ENABLED=true
 EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID=price_basic
 EXPO_PUBLIC_STRIPE_PRO_PRICE_ID=price_pro
 EXPO_PUBLIC_ENABLE_DIAGNOSTICS=false

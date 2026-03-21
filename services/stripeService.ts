@@ -44,6 +44,7 @@ export interface SubscriptionStatus {
   expiresAt?: number;
   updatedAt?: number | null;
   tier?: 'free' | 'basic' | 'pro';
+  productId?: string;
   priceId?: string;
   planId?: string;
   subscriptionId?: string;
@@ -60,6 +61,8 @@ export interface SubscriptionStatus {
   ui_state?: string;
   uiState?: string;
   has_pending_update?: boolean;
+  willAutoRenew?: boolean;
+  will_auto_renew?: boolean;
 }
 
 /**
