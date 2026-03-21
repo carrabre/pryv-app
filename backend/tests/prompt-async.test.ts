@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import express from 'express';
+import type { Server } from 'node:http';
+import { buildRouter } from '../src/routes.ts';
+import { getChat } from '../src/state.ts';
+
+const startServer = async (): Promise<{ server: Server; baseUrl: string }> => {
+  const app = express();
+  app.use(express.json({ limit: '10mb' }));
+  app.use(buildRouter());
+
+  const server = await new Promise<Server>((resolve) => {
+    const nextServer = app.listen(0, '127.0.0.1', () => resolve(nextServer));
+  });
+
+  const address = server.address();
+  assert.ok(address && typeof address === 'object' && 'port' in address);
+
+  return {
+    server,
+    baseUrl: `http://127.0.0.1:${address.port}`,
+  };
+};
+
+const closeServer = async (server: Server) => {
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve();
+    });
+  });
+};
+
+test('POST /prompt with Prefer: respond-async persists user input immediately and final output via GET /chat', async () => {
+  const { server, baseUrl } = await startServer();
+
+  try {
+    const userId = randomUUID().replace(/-/g, '').slice(0, 32);
+    const chatId = `chat-${randomUUID()}`;
+    const messageId = `msg-${randomUUID()}`;
+    const requestId = `req-${randomUUID()}`;
+
+    const promptResponse = await fetch(`${baseUrl}/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Prefer': 'respond-async',
+        'X-Request-Id': requestId,
+      },
+      body: JSON.stringify({
+        userId,
+        chatId,
+        modelId: 'gpt-5.4',
+        provider: 'openai',
+        message: {
+          id: messageId,
+          role: 'user',
+          content: 'Cold-start async regression test',
+          createdAt: Date.now(),
+        },
+      }),
+    });
+
+    assert.equal(promptResponse.status, 202);
+    const promptPayload = await promptResponse.json();
+    assert.equal(promptPayload.accepted, true);
+    assert.equal(promptPayload.chatId, chatId);
+    assert.equal(promptPayload.requestId, requestId);
+    assert.equal(promptPayload.userMessageId, messageId);
+    assert.ok(typeof promptPayload.jobId === 'string' && promptPayload.jobId.length > 0);
+    assert.ok(
+      typeof promptPayload.assistantMessageId === 'string' &&
+        promptPayload.assistantMessageId.length > 0
+    );
+
+    const chatAfterAccept = await getChat(userId, chatId);
+    assert.ok(chatAfterAccept);
+    assert.equal(chatAfterAccept?.messages.length, 1);
+    assert.equal(chatAfterAccept?.messages[0]?.id, messageId);
+    assert.equal(chatAfterAccept?.messages[0]?.role, 'user');
+
+    let finalChatPayload: any = null;
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const chatResponse = await fetch(
+        `${baseUrl}/chat?userId=${encodeURIComponent(userId)}&chatId=${encodeURIComponent(chatId)}`,
+        {
+          headers: {
+            'X-Request-Id': requestId,
+          },
+        }
+      );
+      assert.equal(chatResponse.status, 200);
+      finalChatPayload = await chatResponse.json();
+
+      if (
+        Array.isArray(finalChatPayload?.messages) &&
+        finalChatPayload.messages.some(
+          (message: any) =>
+            message?.role === 'assistant' &&
+            typeof message?.content === 'string' &&
+            message.content.length > 0
+        )
+      ) {
+        break;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    assert.ok(finalChatPayload);
+    assert.equal(Array.isArray(finalChatPayload.messages), true);
+    assert.equal(finalChatPayload.messages[0]?.id, messageId);
+    assert.equal(finalChatPayload.messages[0]?.role, 'user');
+    assert.ok(
+      finalChatPayload.messages.some(
+        (message: any) =>
+          message?.id === promptPayload.assistantMessageId &&
+          message?.role === 'assistant' &&
+          typeof message?.content === 'string' &&
+          message.content.length > 0
+      )
+    );
+  } finally {
+    await closeServer(server);
+  }
+});
