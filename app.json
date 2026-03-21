@@ -55,7 +55,7 @@
             "newArchEnabled": true
           },
           "ios": {
-            "newArchEnabled": true,
+            "newArchEnabled": false,
             "extraPods": [
               {
                 "name": "OpenSSL-Universal",
