@@ -8,6 +8,7 @@ import {
   createJob,
   getChat,
   getJob,
+  getJobByRequestId,
   listChats,
   upsertPushToken,
 } from './state.js';
@@ -43,6 +44,30 @@ const PushTokenSchema = z.object({
 
 export function buildRouter() {
   const router = express.Router();
+  const serializeJob = (job: {
+    id: string;
+    requestId: string;
+    userId: string;
+    chatId: string;
+    status: string;
+    assistantMessageId: string;
+    output: string;
+    createdAt: number;
+    updatedAt: number;
+    error?: string;
+  }) => ({
+    jobId: job.id,
+    requestId: job.requestId,
+    userId: job.userId,
+    chatId: job.chatId,
+    status: job.status,
+    assistantMessageId: job.assistantMessageId,
+    output: job.output,
+    outputLength: job.output.length,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+    error: job.error,
+  });
 
   router.get('/health', (_req: any, res: any) => {
     res.json({ ok: true });
@@ -235,6 +260,54 @@ export function buildRouter() {
     });
   });
 
+  router.get('/prompt/jobs/:jobId', async (req: any, res: any) => {
+    const requestId = requireRequestId(req.headers as any);
+    const jobId = String(req.params.jobId || '').trim();
+    const job = await getJob(jobId);
+    if (!job) {
+      res.status(404).json({ error: 'job not found' });
+      return;
+    }
+
+    log('info', 'job.fetch', {
+      requestId,
+      jobId,
+      userId: job.userId,
+      chatId: job.chatId,
+      route: '/prompt/jobs/:jobId',
+    });
+
+    res.json(serializeJob(job));
+  });
+
+  router.get('/prompt/requests/:requestId', async (req: any, res: any) => {
+    const requestId = requireRequestId(req.headers as any);
+    const trackedRequestId = String(req.params.requestId || '').trim();
+    const userId = String(req.query.userId ?? '').trim();
+
+    if (!trackedRequestId || !userId) {
+      res.status(400).json({ error: 'requestId and userId are required' });
+      return;
+    }
+
+    const job = await getJobByRequestId(userId, trackedRequestId);
+    if (!job) {
+      res.status(404).json({ error: 'job not found' });
+      return;
+    }
+
+    log('info', 'job.fetch_by_request', {
+      requestId,
+      jobId: job.id,
+      userId: job.userId,
+      chatId: job.chatId,
+      route: '/prompt/requests/:requestId',
+      extra: { trackedRequestId },
+    });
+
+    res.json(serializeJob(job));
+  });
+
   router.get('/prompt/jobs/:jobId/stream', async (req: any, res: any) => {
     const requestId = requireRequestId(req.headers as any);
     const jobId = String(req.params.jobId || '').trim();
@@ -332,4 +405,3 @@ export function buildRouter() {
 
   return router;
 }
-

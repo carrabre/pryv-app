@@ -107,6 +107,28 @@ export async function getJob(jobId: string): Promise<JobRecord | null> {
   return state.jobs[jobId] ?? null;
 }
 
+export async function getJobByRequestId(
+  userId: string,
+  requestId: string
+): Promise<JobRecord | null> {
+  const state = await getState();
+  const normalizedUserId = userId.trim();
+  const normalizedRequestId = requestId.trim();
+  if (!normalizedUserId || !normalizedRequestId) {
+    return null;
+  }
+
+  const matches = Object.values(state.jobs)
+    .filter(
+      (job) =>
+        job.userId === normalizedUserId &&
+        job.requestId === normalizedRequestId
+    )
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+
+  return matches[0] ?? null;
+}
+
 export async function updateJob(jobId: string, patch: Partial<JobRecord>): Promise<JobRecord | null> {
   const state = await getState();
   const existing = state.jobs[jobId];
@@ -119,5 +141,4 @@ export async function updateJob(jobId: string, patch: Partial<JobRecord>): Promi
   state.jobs[jobId] = next;
   return next;
 }
-
 
