@@ -61,6 +61,7 @@ import { diagLog } from '@/utils/diagnostics';
 import { shouldShowThinkingAnimation } from '@/utils/chatLoadingState';
 import { dedupeMessagesById } from '@/utils/chatHydration';
 import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
+import { isRecoverableNdjsonTransportError } from '@/utils/ndjson';
 import { hasPaidEntitlement } from '@/subscriptions/entitlement';
 import type { PendingPromptRequest } from '@/utils/pendingPromptRequests';
 
@@ -74,9 +75,19 @@ interface PromptJobSnapshot {
   chatId: string;
   status: 'queued' | 'running' | 'completed' | 'failed' | string;
   assistantMessageId?: string;
-  output?: string;
-  outputLength?: number;
-  error?: string;
+  output?:
+    | {
+        bytes?: number;
+        preview?: string;
+      }
+    | string;
+  error?:
+    | {
+        code?: string | null;
+        message?: string | null;
+      }
+    | string
+    | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -187,7 +198,6 @@ export default function ChatScreen() {
     chatId,
     buildPromptRequest,
     sendPromptRequest,
-    resumePromptJob,
     stop,
     loadChat,
     startNewChat,
@@ -237,6 +247,27 @@ export default function ChatScreen() {
     status,
     dataStream,
   });
+
+  const resolvePromptJobErrorMessage = useCallback((snapshot: PromptJobSnapshot | null): string | null => {
+    if (!snapshot) {
+      return null;
+    }
+
+    if (typeof snapshot.error === 'string' && snapshot.error.trim()) {
+      return snapshot.error;
+    }
+
+    if (
+      snapshot.error &&
+      typeof snapshot.error === 'object' &&
+      typeof snapshot.error.message === 'string' &&
+      snapshot.error.message.trim()
+    ) {
+      return snapshot.error.message;
+    }
+
+    return null;
+  }, []);
 
   const resetApprovalState = useCallback(() => {
     setApprovePreview(null);
@@ -760,24 +791,48 @@ export default function ChatScreen() {
       }
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
-      setAsyncPending(false);
       const caughtError = error as { name?: string };
+      const recoverableTransportError =
+        isRecoverableNdjsonTransportError(error) &&
+        (appStateRef.current !== 'active' ||
+          shouldRefreshOnActiveRef.current ||
+          backgroundAbortedRef.current);
       if (caughtError?.name === 'AbortError') {
+        setAsyncPending(false);
         if (submittedRequestId) {
           await clearPendingRequest(submittedRequestId);
         } else {
           await clearPendingRequestForChat(submittedChatId);
         }
+      } else if (recoverableTransportError && submittedRequestId) {
+        backgroundAbortedRef.current = true;
+        shouldRefreshOnActiveRef.current = true;
+        setAsyncPending(true);
+        await patchPendingRequest(submittedRequestId, {
+          status: 'reconnecting',
+          lastError: error instanceof Error ? error.message : 'Transport interrupted',
+        });
+        setPromptStatus({
+          type: 'info',
+          message: 'Generating… you can background the app; we’ll sync when ready.',
+        });
       } else if (submittedRequestId) {
+        setAsyncPending(false);
         await markPendingRequestFailed(
           submittedRequestId,
           error instanceof Error ? error.message : 'Unknown error'
         );
+        setPromptStatus({
+          type: 'error',
+          message: `Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        });
+      } else {
+        setAsyncPending(false);
+        setPromptStatus({
+          type: 'error',
+          message: `Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        });
       }
-      setPromptStatus({
-        type: 'error',
-        message: `Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
-      });
     }
   };
 
@@ -973,16 +1028,35 @@ export default function ChatScreen() {
         }
       } catch (error) {
         const caughtError = error as { name?: string };
+        const recoverableTransportError =
+          isRecoverableNdjsonTransportError(error) &&
+          (appStateRef.current !== 'active' ||
+            shouldRefreshOnActiveRef.current ||
+            backgroundAbortedRef.current);
         if (caughtError?.name === 'AbortError') {
+          setAsyncPending(false);
           await clearPendingRequest(requestId);
+        } else if (recoverableTransportError) {
+          backgroundAbortedRef.current = true;
+          shouldRefreshOnActiveRef.current = true;
+          setAsyncPending(true);
+          await patchPendingRequest(requestId, {
+            status: 'reconnecting',
+            lastError: error instanceof Error ? error.message : 'Transport interrupted',
+          });
+          setPromptStatus({
+            type: 'info',
+            message: 'Generating… you can background the app; we’ll sync when ready.',
+          });
         } else {
+          setAsyncPending(false);
           await markPendingRequestFailed(
             requestId,
             error instanceof Error ? error.message : 'Unknown error'
           );
+          setApproveError(formatPiiError(error));
+          setApproveOpen(true);
         }
-        setApproveError(formatPiiError(error));
-        setApproveOpen(true);
       } finally {
         setIsApproving(false);
         setIsSendingApproved(false);
@@ -1225,13 +1299,14 @@ export default function ChatScreen() {
   const fetchPromptJob = useCallback(
     async (jobIdValue: string): Promise<PromptJobSnapshot | null> => {
       const normalizedJobId = String(jobIdValue || '').trim();
-      if (!normalizedJobId) {
+      if (!normalizedJobId || !userHash) {
         return null;
       }
 
       const requestId = generateUuid();
       const { url, headers } = await buildPromptReadRequest(
-        `/prompt/jobs/${encodeURIComponent(normalizedJobId)}`
+        `/jobs/${encodeURIComponent(normalizedJobId)}`,
+        { userId: userHash }
       );
       const res = await fetch(url, {
         method: 'GET',
@@ -1251,7 +1326,7 @@ export default function ChatScreen() {
 
       return JSON.parse(text) as PromptJobSnapshot;
     },
-    [buildPromptReadRequest]
+    [buildPromptReadRequest, userHash]
   );
 
   const lookupPromptJobByRequestId = useCallback(
@@ -1263,8 +1338,11 @@ export default function ChatScreen() {
 
       const requestId = generateUuid();
       const { url, headers } = await buildPromptReadRequest(
-        `/prompt/requests/${encodeURIComponent(normalizedRequestId)}`,
-        { userId: userHash }
+        '/jobs',
+        {
+          requestId: normalizedRequestId,
+          userId: userHash,
+        }
       );
       const res = await fetch(url, {
         method: 'GET',
@@ -1279,7 +1357,7 @@ export default function ChatScreen() {
 
       const text = await res.text();
       if (!res.ok) {
-        throw new Error(`Failed to recover prompt job (${res.status})`);
+        throw new Error(`Failed to load prompt job (${res.status})`);
       }
 
       return JSON.parse(text) as PromptJobSnapshot;
@@ -1434,7 +1512,7 @@ export default function ChatScreen() {
     try {
       setPromptStatus({
         type: 'info',
-        message: trigger === 'async_accept' ? 'Generating…' : 'Reconnecting…',
+        message: 'Generating…',
       });
 
       let resolvedTrackedRequest: PendingPromptRequest = trackedRequest;
@@ -1474,7 +1552,8 @@ export default function ChatScreen() {
       }
 
       if (jobSnapshot?.status === 'failed') {
-        const failureMessage = jobSnapshot.error || 'Request failed on the server.';
+        const failureMessage =
+          resolvePromptJobErrorMessage(jobSnapshot) || 'Request failed on the server.';
         await markPendingRequestFailed(resolvedTrackedRequest.requestId, failureMessage);
         setAsyncPending(false);
         setPromptStatus({ type: 'error', message: failureMessage });
@@ -1483,42 +1562,13 @@ export default function ChatScreen() {
 
       if (jobSnapshot?.status === 'completed') {
         const chatData = await fetchChat(userHash, chatId);
-        if (chatData?.messages?.length) {
+        if (hasAssistantAfterAnchor(chatData?.messages)) {
           applyFetchedChatData(chatId, chatData);
           await refreshHistory();
           await clearPendingRequest(resolvedTrackedRequest.requestId);
           setAsyncPending(false);
           setPromptStatus(null);
           return;
-        }
-      }
-
-      if (
-        resolvedTrackedRequest.jobId &&
-        (!jobSnapshot ||
-          jobSnapshot.status === 'queued' ||
-          jobSnapshot.status === 'running')
-      ) {
-        try {
-          setPromptStatus({
-            type: 'info',
-            message: 'Reconnecting to the live response…',
-          });
-          await resumePromptJob({
-            chatId,
-            requestId: resolvedTrackedRequest.requestId,
-            jobId: resolvedTrackedRequest.jobId,
-            assistantMessageId: resolvedTrackedRequest.assistantMessageId,
-          });
-          setAsyncPending(false);
-          setPromptStatus(null);
-          return;
-        } catch (error) {
-          console.warn('⚠️ [CHAT SCREEN] Live resume failed, falling back to chat reconcile');
-          await patchPendingRequest(resolvedTrackedRequest.requestId, {
-            status: 'reconnecting',
-            lastError: error instanceof Error ? error.message : 'Live reconnect failed',
-          });
         }
       }
 
@@ -1577,7 +1627,7 @@ export default function ChatScreen() {
       setAsyncPending(false);
       await patchPendingRequest(resolvedTrackedRequest.requestId, {
         status: 'reconnecting',
-        lastError: 'Timed out while reconnecting to the server response.',
+        lastError: 'Timed out while waiting for the server response.',
       });
       setPromptStatus({ type: 'info', message: 'Still generating — reopen the chat to retry sync.' });
     } catch (error) {
@@ -1606,7 +1656,7 @@ export default function ChatScreen() {
     markPendingRequestFailed,
     patchPendingRequest,
     refreshHistory,
-    resumePromptJob,
+    resolvePromptJobErrorMessage,
     userHash,
   ]);
 
@@ -1622,6 +1672,10 @@ export default function ChatScreen() {
     }
 
     if (normalizedRouteChatId && normalizedRouteChatId !== pendingRequest.chatId) {
+      return;
+    }
+
+    if (appStateRef.current === 'active' && inFlightRequestId === pendingRequest.requestId) {
       return;
     }
 
@@ -1653,6 +1707,7 @@ export default function ChatScreen() {
     selectChatById,
     status,
     userHash,
+    inFlightRequestId,
   ]);
 
   const pauseAutoScrollIfNeeded = useCallback(() => {

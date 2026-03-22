@@ -20,6 +20,16 @@ export interface NdjsonHttpError extends Error {
   uiState?: string;
 }
 
+export interface NdjsonTransportError extends Error {
+  name: 'NdjsonTransportError';
+  kind: 'network' | 'timeout';
+  status: number;
+  statusText: string;
+  responseTextLength: number;
+  hadData: boolean;
+  recoverable: boolean;
+}
+
 const buildHttpError = (status: number, statusText: string, responseText: string): NdjsonHttpError => {
   const error = new Error(`HTTP ${status}: ${statusText}`) as NdjsonHttpError;
   error.name = 'NdjsonHttpError';
@@ -44,6 +54,39 @@ const buildHttpError = (status: number, statusText: string, responseText: string
 
   return error;
 };
+
+const buildTransportError = ({
+  message,
+  kind,
+  xhr,
+  hadData,
+}: {
+  message: string;
+  kind: NdjsonTransportError['kind'];
+  xhr: XMLHttpRequest;
+  hadData: boolean;
+}): NdjsonTransportError => {
+  const error = new Error(message) as NdjsonTransportError;
+  error.name = 'NdjsonTransportError';
+  error.kind = kind;
+  error.status = xhr.status;
+  error.statusText = xhr.statusText;
+  error.responseTextLength =
+    typeof xhr.responseText === 'string' ? xhr.responseText.length : 0;
+  error.hadData = hadData;
+  error.recoverable = kind === 'network' && xhr.status === 0 && !hadData;
+  return error;
+};
+
+export const isRecoverableNdjsonTransportError = (
+  error: unknown
+): error is NdjsonTransportError =>
+  Boolean(
+    error &&
+      typeof error === 'object' &&
+      (error as NdjsonTransportError).name === 'NdjsonTransportError' &&
+      (error as NdjsonTransportError).recoverable === true
+  );
 
 export async function* streamNdjson(
   url: string,
@@ -93,7 +136,7 @@ export async function* streamNdjson(
 
   let lastProcessedIndex = 0;
   let lastDataTime = Date.now();
-  let timeoutCheckInterval: NodeJS.Timeout | null = null;
+  let timeoutCheckInterval: ReturnType<typeof setInterval> | null = null;
   let streamEnded = false;
   let dataStarted = false; // Track if we've received any data yet
 
@@ -294,7 +337,12 @@ export async function* streamNdjson(
   };
 
   xhr.onerror = () => {
-    const error = new Error('Network request failed');
+    const error = buildTransportError({
+      message: 'Network request failed',
+      kind: 'network',
+      xhr,
+      hadData: dataStarted,
+    });
     
     // Clear timeout interval
     if (timeoutCheckInterval) {
@@ -320,7 +368,12 @@ export async function* streamNdjson(
   };
 
   xhr.ontimeout = () => {
-    const error = new Error('Request timeout');
+    const error = buildTransportError({
+      message: 'Request timeout',
+      kind: 'timeout',
+      xhr,
+      hadData: dataStarted,
+    });
     
     // Clear timeout interval
     if (timeoutCheckInterval) {

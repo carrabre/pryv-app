@@ -5,7 +5,11 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { Platform } from 'react-native';
-import { streamNdjson, type NdjsonHttpError } from '@/utils/ndjson';
+import {
+  streamNdjson,
+  type NdjsonHttpError,
+  isRecoverableNdjsonTransportError,
+} from '@/utils/ndjson';
 import { diagLog } from '@/utils/diagnostics';
 import { buildTeeEnclaveUrl, MAX_VIDEO_FILES, MAX_VISION_IMAGES } from '@/constants/api';
 import {
@@ -254,20 +258,6 @@ export type SendPromptResult =
   | { mode: 'stream'; requestId: string; chatId: string; jobId?: string }
   | { mode: 'async'; requestId: string; chatId: string; jobId?: string };
 
-export interface ResumePromptJobOptions {
-  chatId: string;
-  requestId: string;
-  jobId: string;
-  assistantMessageId?: string;
-}
-
-export type ResumePromptJobResult = {
-  mode: 'stream';
-  requestId: string;
-  chatId: string;
-  jobId: string;
-};
-
 export interface UseChatReturn {
   messages: ChatMessage[];
   status: ChatStatus;
@@ -278,7 +268,6 @@ export interface UseChatReturn {
   askAi: (prompt: string, options?: AskAiOptions) => Promise<void>;
   buildPromptRequest: (prompt: string, options?: AskAiOptions) => BuildPromptResult;
   sendPromptRequest: (options: SendPromptOptions) => Promise<SendPromptResult | void>;
-  resumePromptJob: (options: ResumePromptJobOptions) => Promise<ResumePromptJobResult | void>;
   stop: () => void;
   reload: () => void;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -1243,6 +1232,28 @@ export function useChat({
           }
           return;
         } else {
+          if (isRecoverableNdjsonTransportError(error)) {
+            console.warn('⚠️ [CHAT] Recoverable transport interruption while awaiting prompt response');
+            stopStreamTicker();
+            streamContent = '';
+            streamDisplayContent = '';
+            streamQueuedContent = '';
+            streamCompleted = false;
+            pendingAssistantMessage = null;
+            setStatusIfActive('ready');
+            setDataStreamIfActive(null);
+            void diagLog('chat.request.transport_interrupted', {
+              chatId: requestChatId,
+              requestId: resolvedRequestId,
+              jobId,
+              kind: error.kind,
+              status: error.status,
+              hadData: error.hadData,
+              recoverable: error.recoverable,
+            });
+            throw error;
+          }
+
           console.error('Chat error:', error);
           hapticErrorOnce();
           setStatusIfActive('error');
@@ -1264,340 +1275,6 @@ export function useChat({
       }
     },
     [limitInfo, onFinish, onJobMeta, onRequestMeta, signMessage, userId, walletAddress]
-  );
-
-  const resumePromptJob = useCallback(
-    async ({
-      chatId: requestChatId,
-      requestId,
-      jobId: initialJobId,
-      assistantMessageId: initialAssistantMessageId,
-    }: ResumePromptJobOptions): Promise<ResumePromptJobResult | void> => {
-      const requestToken = ++requestTokenRef.current;
-      const isChatActive = () => activeChatIdRef.current === requestChatId;
-      const isRequestActive = () => requestTokenRef.current === requestToken;
-      const resumedAt = Date.now();
-      let loggedFirstToken = false;
-      let jobId = initialJobId;
-      let assistantMessageId: string | null = initialAssistantMessageId || null;
-
-      const setStatusIfActive = (nextStatus: ChatStatus) => {
-        setStatus((current) => (isChatActive() && isRequestActive() ? nextStatus : current));
-      };
-      const setDataStreamIfActive = (nextData: StreamData | null) => {
-        setDataStream((current) => (isChatActive() && isRequestActive() ? nextData : current));
-      };
-      const updateMessagesIfActive = (updater: (prev: ChatMessage[]) => ChatMessage[]) => {
-        setMessages((prev) => (isChatActive() && isRequestActive() ? updater(prev) : prev));
-      };
-
-      const STREAM_UI_TICK_MS = 40;
-      const STREAM_UI_CHARS_PER_TICK = 18;
-      let streamContent = '';
-      let streamDisplayContent = '';
-      let streamQueuedContent = '';
-      let streamFlushTimer: ReturnType<typeof setTimeout> | null = null;
-      let streamCompleted = false;
-      let pendingAssistantMessage: { id?: string; content: string; createdAt?: number } | null = null;
-      const fallbackStreamId = initialAssistantMessageId || generateId();
-
-      const controller = new AbortController();
-      controllerRef.current = controller;
-      const abortStream = () => {
-        if (!controller.signal.aborted) {
-          controller.abort();
-        }
-      };
-
-      const resolveAssistantId = (incomingId?: string) => {
-        if (incomingId) {
-          assistantMessageId = incomingId;
-        }
-        return assistantMessageId || fallbackStreamId;
-      };
-
-      const stopStreamTicker = () => {
-        if (!streamFlushTimer) return;
-        clearTimeout(streamFlushTimer);
-        streamFlushTimer = null;
-      };
-
-      const renderStreamDisplay = () => {
-        const liveAssistantId = resolveAssistantId();
-        setDataStreamIfActive({
-          messageId: liveAssistantId,
-          content: unwrapLinkOnlyCodeFences(streamDisplayContent),
-        });
-      };
-
-      const markRequestDone = () => {
-        stopStreamTicker();
-        streamContent = '';
-        streamDisplayContent = '';
-        streamQueuedContent = '';
-        streamCompleted = false;
-        pendingAssistantMessage = null;
-        setDataStreamIfActive(null);
-        setStatusIfActive('ready');
-        abortStream();
-      };
-
-      const finalizeAssistantMessage = (
-        assistant?: { id?: string; content: string; createdAt?: number }
-      ) => {
-        if (!assistant && !streamContent) {
-          return;
-        }
-
-        const resolvedAssistantId = resolveAssistantId(assistant?.id);
-        const finalMessage: ChatMessage = {
-          id: resolvedAssistantId,
-          role: 'assistant',
-          content: unwrapLinkOnlyCodeFences(assistant?.content ?? streamContent),
-          createdAt: assistant?.createdAt || Date.now(),
-          metadata: {
-            assistantMessageId: resolvedAssistantId,
-          },
-        };
-
-        updateMessagesIfActive((prev) => dedupeMessagesById([...prev, finalMessage]));
-        markRequestDone();
-        onFinish?.(finalMessage, { chatId: requestChatId });
-      };
-
-      const finalizeStreamIfReady = () => {
-        if (!streamCompleted || streamQueuedContent.length > 0) {
-          return;
-        }
-        const assistant = pendingAssistantMessage ?? undefined;
-        pendingAssistantMessage = null;
-        streamCompleted = false;
-        finalizeAssistantMessage(assistant);
-      };
-
-      const tickStream = () => {
-        streamFlushTimer = null;
-        if (!isChatActive() || !isRequestActive()) {
-          streamQueuedContent = '';
-          streamCompleted = false;
-          pendingAssistantMessage = null;
-          return;
-        }
-
-        if (!streamQueuedContent) {
-          finalizeStreamIfReady();
-          return;
-        }
-
-        const takeCount = Math.min(streamQueuedContent.length, STREAM_UI_CHARS_PER_TICK);
-        streamDisplayContent += streamQueuedContent.slice(0, takeCount);
-        streamQueuedContent = streamQueuedContent.slice(takeCount);
-        renderStreamDisplay();
-
-        if (streamQueuedContent.length > 0) {
-          streamFlushTimer = setTimeout(tickStream, STREAM_UI_TICK_MS);
-          return;
-        }
-
-        finalizeStreamIfReady();
-      };
-
-      const startStreamTicker = (immediate: boolean = false) => {
-        if (streamFlushTimer) return;
-        if (immediate) {
-          tickStream();
-          return;
-        }
-        streamFlushTimer = setTimeout(tickStream, STREAM_UI_TICK_MS);
-      };
-
-      const handleStreamComplete = (
-        assistant?: { id?: string; content: string; createdAt?: number }
-      ) => {
-        if (!assistant && !streamContent) {
-          return;
-        }
-
-        if (!streamContent && assistant?.content) {
-          finalizeAssistantMessage(assistant);
-          return;
-        }
-
-        if (assistant) {
-          pendingAssistantMessage = assistant;
-        }
-        streamCompleted = true;
-
-        if (!streamQueuedContent) {
-          finalizeStreamIfReady();
-          return;
-        }
-
-        startStreamTicker();
-      };
-
-      try {
-        const streamUrl = buildTeeEnclaveUrl(
-          `/prompt/jobs/${encodeURIComponent(initialJobId)}/stream`
-        );
-        if (!streamUrl) {
-          throw new Error('TEE enclave URL not configured');
-        }
-
-        const resolvedWalletAddress = walletAddress?.trim();
-        if (!resolvedWalletAddress) {
-          throw new Error('Cannot resume prompt: walletAddress not ready');
-        }
-        if (!signMessage) {
-          throw new Error('Cannot resume prompt: signMessage not available');
-        }
-
-        setStatusIfActive('submitted');
-        const authMessage = buildAuthMessage('prompt_job_read');
-        const signature = await signMessage(authMessage);
-
-        if (!isChatActive() || !isRequestActive() || controller.signal.aborted) {
-          markRequestDone();
-          return;
-        }
-
-        setStatusIfActive('streaming');
-        onJobMeta?.({
-          requestId,
-          chatId: requestChatId,
-          jobId,
-          assistantMessageId: initialAssistantMessageId,
-        });
-
-        const headers: Record<string, string> = {
-          ...(buildApiHeaders(resolvedWalletAddress, requestId) as any),
-          ...(buildWalletAuthHeaders(
-            resolvedWalletAddress,
-            authMessage,
-            signature
-          ) as Record<string, string>),
-        };
-
-        const ndjsonStream = streamNdjson(
-          streamUrl,
-          {
-            method: 'GET',
-            headers,
-            signal: controller.signal,
-          },
-          { requestId }
-        );
-
-        for await (const obj of ndjsonStream) {
-          if (!isChatActive() || !isRequestActive()) {
-            abortStream();
-            return;
-          }
-
-          if (obj.assistantMessageId) {
-            resolveAssistantId(obj.assistantMessageId);
-            onJobMeta?.({
-              requestId,
-              chatId: requestChatId,
-              jobId,
-              assistantMessageId: obj.assistantMessageId,
-            });
-          }
-
-          if (obj.w) {
-            if (!loggedFirstToken) {
-              loggedFirstToken = true;
-              void diagLog('chat.resume.first_token', {
-                chatId: requestChatId,
-                requestId,
-                jobId,
-                msSinceResume: Date.now() - resumedAt,
-              });
-            }
-
-            const tokens = Array.isArray(obj.w)
-              ? obj.w.map((token: any) => String(token ?? ''))
-              : [String(obj.w ?? '')];
-            const previousStreamContent = streamContent;
-            streamContent = appendStreamTokens(streamContent, tokens);
-            const appended = streamContent.slice(previousStreamContent.length);
-            if (appended) {
-              streamQueuedContent += appended;
-              startStreamTicker(streamDisplayContent.length === 0);
-            }
-            continue;
-          }
-
-          if (obj.complete) {
-            handleStreamComplete(obj.assistantMessage);
-            void diagLog('chat.resume.complete', {
-              chatId: requestChatId,
-              requestId,
-              jobId,
-              msSinceResume: Date.now() - resumedAt,
-            });
-            return {
-              mode: 'stream',
-              requestId,
-              chatId: requestChatId,
-              jobId,
-            };
-          }
-
-          if (obj.error) {
-            stopStreamTicker();
-            streamContent = '';
-            streamDisplayContent = '';
-            streamQueuedContent = '';
-            streamCompleted = false;
-            pendingAssistantMessage = null;
-            abortStream();
-            setStatusIfActive('error');
-            setDataStreamIfActive(null);
-            throw new Error(typeof obj.error === 'string' ? obj.error : 'stream_error');
-          }
-        }
-
-        if (streamContent) {
-          handleStreamComplete();
-          return {
-            mode: 'stream',
-            requestId,
-            chatId: requestChatId,
-            jobId,
-          };
-        }
-
-        setStatusIfActive('ready');
-        setDataStreamIfActive(null);
-        return {
-          mode: 'stream',
-          requestId,
-          chatId: requestChatId,
-          jobId,
-        };
-      } catch (error: any) {
-        if (error?.name === 'AbortError') {
-          stopStreamTicker();
-          streamContent = '';
-          streamDisplayContent = '';
-          streamQueuedContent = '';
-          streamCompleted = false;
-          pendingAssistantMessage = null;
-          if (isChatActive() && isRequestActive()) {
-            setStatusIfActive('ready');
-          }
-          return;
-        }
-
-        setStatusIfActive('error');
-        setDataStreamIfActive(null);
-        throw error;
-      } finally {
-        controllerRef.current = null;
-      }
-    },
-    [onFinish, onJobMeta, signMessage, walletAddress]
   );
 
   const askAi = useCallback(
@@ -1694,7 +1371,6 @@ export function useChat({
     askAi,
     buildPromptRequest,
     sendPromptRequest,
-    resumePromptJob,
     stop,
     reload,
     setMessages,
