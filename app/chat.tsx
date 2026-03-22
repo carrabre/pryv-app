@@ -39,12 +39,18 @@ import { ChatDrawer } from '@/components/ChatDrawer';
 import { SettingsIcon, SunIcon, MoonIcon, MenuIcon, PlusIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
-import { MAX_PDF_PAGES } from '@/constants/api';
+import { buildTeeEnclaveUrl, MAX_PDF_PAGES } from '@/constants/api';
 import type { PiiSettings } from '@/constants/pii';
 import type { Attachment } from '@/utils/attachments';
 import { getAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import { hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
-import { buildAuthMessage, generateUuid, ChatSDKError } from '@/utils/api';
+import {
+  attachWalletQueryAuth,
+  buildAuthMessage,
+  buildWalletAuthHeaders,
+  generateUuid,
+  ChatSDKError,
+} from '@/utils/api';
 import { piiPreview, piiApprove } from '@/lib/pii/client';
 import type { PromptRequest, PromptRequestBase, PiiPreviewResponse } from '@/lib/pii/types';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
@@ -56,9 +62,24 @@ import { shouldShowThinkingAnimation } from '@/utils/chatLoadingState';
 import { dedupeMessagesById } from '@/utils/chatHydration';
 import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
 import { hasPaidEntitlement } from '@/subscriptions/entitlement';
+import type { PendingPromptRequest } from '@/utils/pendingPromptRequests';
 
 const WALLET_RECONNECTING_MESSAGE =
   'Wallet reconnecting... you can keep typing; send unlocks automatically.';
+
+interface PromptJobSnapshot {
+  jobId: string;
+  requestId: string;
+  userId: string;
+  chatId: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | string;
+  assistantMessageId?: string;
+  output?: string;
+  outputLength?: number;
+  error?: string;
+  createdAt: number;
+  updatedAt: number;
+}
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -88,6 +109,7 @@ export default function ChatScreen() {
   const inFlightUserMessageIdRef = useRef<string | null>(null);
   const inFlightStartedAtRef = useRef<number | null>(null);
   const resumeReconcileInProgressRef = useRef(false);
+  const autoRecoveredRequestIdRef = useRef<string | null>(null);
   const chatSelectionInFlightRef = useRef<string | null>(null);
   const routeChatSelectionInFlightRef = useRef<string | null>(null);
   const lastHandledRouteChatIdRef = useRef<string | null>(null);
@@ -165,6 +187,7 @@ export default function ChatScreen() {
     chatId,
     buildPromptRequest,
     sendPromptRequest,
+    resumePromptJob,
     stop,
     loadChat,
     startNewChat,
@@ -174,6 +197,14 @@ export default function ChatScreen() {
     streamingChatId,
     registerPendingTitle,
     inFlightRequestId,
+    pendingRequestsReady,
+    latestPendingRequest,
+    trackPendingRequest,
+    patchPendingRequest,
+    clearPendingRequest,
+    clearPendingRequestForChat,
+    getPendingRequestForChat,
+    markPendingRequestFailed,
   } = useChatContext();
   const statusRef = useRef(status);
 
@@ -470,6 +501,34 @@ export default function ChatScreen() {
     });
   }, []);
 
+  const rememberPendingRequest = useCallback(
+    async (request: {
+      requestId: string;
+      chatId: string;
+      userMessageId: string;
+      startedAt: number;
+      requestMode: 'stream' | 'async';
+      title?: string;
+    }) => {
+      if (!userHash) {
+        return;
+      }
+
+      await trackPendingRequest({
+        requestId: request.requestId,
+        userId: userHash,
+        chatId: request.chatId,
+        userMessageId: request.userMessageId,
+        startedAt: request.startedAt,
+        status: request.requestMode === 'async' ? 'accepted' : 'submitted',
+        requestMode: request.requestMode,
+        title: request.title,
+        retryCount: 0,
+      });
+    },
+    [trackPendingRequest, userHash]
+  );
+
   useEffect(() => {
     if (
       isWalletReadyForChat &&
@@ -631,6 +690,8 @@ export default function ChatScreen() {
       return;
     }
 
+    let submittedRequestId: string | null = null;
+
     try {
       const { promptPayload, userMessage } = buildPromptRequest(prompt, {
         modelId: selectedModel,
@@ -639,7 +700,16 @@ export default function ChatScreen() {
         piiSettings: effectivePiiSettings,
       });
       const requestId = generateUuid();
+      submittedRequestId = requestId;
       const preferAsync = getPreferredAsyncMode();
+      await rememberPendingRequest({
+        requestId,
+        chatId: submittedChatId,
+        userMessageId: userMessage.id,
+        startedAt: userMessage.createdAt,
+        requestMode: preferAsync ? 'async' : 'stream',
+        title: optimisticTitle,
+      });
       void diagLog('chat.submit', {
         chatId: submittedChatId,
         requestId,
@@ -666,7 +736,7 @@ export default function ChatScreen() {
         setAsyncPending(true);
         setPromptStatus({ type: 'info', message: 'Generating… you can background the app; we’ll sync when ready.' });
         // Start reconcile even while still active, since async mode won’t stream tokens.
-        void reconcileChatAfterResume();
+        void reconcileChatAfterResume('async_accept');
       } else if (result?.mode === 'stream') {
         setAsyncPending(false);
         // setPromptStatus({
@@ -681,14 +751,29 @@ export default function ChatScreen() {
           appStateRef.current !== 'active';
         if (shouldKeepPending) {
           setAsyncPending(true);
-          void reconcileChatAfterResume();
+          void patchPendingRequest(requestId, { status: 'reconnecting' });
+          void reconcileChatAfterResume('async_accept');
         } else {
           setAsyncPending(false);
+          await clearPendingRequest(requestId);
         }
       }
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
       setAsyncPending(false);
+      const caughtError = error as { name?: string };
+      if (caughtError?.name === 'AbortError') {
+        if (submittedRequestId) {
+          await clearPendingRequest(submittedRequestId);
+        } else {
+          await clearPendingRequestForChat(submittedChatId);
+        }
+      } else if (submittedRequestId) {
+        await markPendingRequestFailed(
+          submittedRequestId,
+          error instanceof Error ? error.message : 'Unknown error'
+        );
+      }
       setPromptStatus({
         type: 'error',
         message: `Error: ${error instanceof Error ? error.message : 'Unknown error'}`,
@@ -849,6 +934,14 @@ export default function ChatScreen() {
         inFlightStartedAtRef.current = userMessage.createdAt;
 
         const preferAsync = getPreferredAsyncMode();
+        await rememberPendingRequest({
+          requestId,
+          chatId: submittedChatId,
+          userMessageId: userMessage.id,
+          startedAt: userMessage.createdAt,
+          requestMode: preferAsync ? 'async' : 'stream',
+          title: lastPromptTitleRef.current,
+        });
         const result = await sendPromptRequest({
           promptPayload: promptReq,
           userMessage,
@@ -860,7 +953,7 @@ export default function ChatScreen() {
         if (result?.mode === 'async') {
           setAsyncPending(true);
           setPromptStatus({ type: 'info', message: 'Generating… you can background the app; we’ll sync when ready.' });
-          void reconcileChatAfterResume();
+          void reconcileChatAfterResume('async_accept');
         } else if (result?.mode === 'stream') {
           setAsyncPending(false);
         } else {
@@ -871,12 +964,23 @@ export default function ChatScreen() {
             appStateRef.current !== 'active';
           if (shouldKeepPending) {
             setAsyncPending(true);
-            void reconcileChatAfterResume();
+            void patchPendingRequest(requestId, { status: 'reconnecting' });
+            void reconcileChatAfterResume('async_accept');
           } else {
             setAsyncPending(false);
+            await clearPendingRequest(requestId);
           }
         }
       } catch (error) {
+        const caughtError = error as { name?: string };
+        if (caughtError?.name === 'AbortError') {
+          await clearPendingRequest(requestId);
+        } else {
+          await markPendingRequestFailed(
+            requestId,
+            error instanceof Error ? error.message : 'Unknown error'
+          );
+        }
         setApproveError(formatPiiError(error));
         setApproveOpen(true);
       } finally {
@@ -1074,6 +1178,115 @@ export default function ChatScreen() {
     ]
   );
 
+  const buildPromptReadRequest = useCallback(
+    async (path: string, searchParams?: Record<string, string | undefined>) => {
+      const url = buildTeeEnclaveUrl(path);
+      if (!url) {
+        throw new Error('TEE enclave URL not configured');
+      }
+
+      const requestUrl = new URL(url);
+      Object.entries(searchParams || {}).forEach(([key, value]) => {
+        if (typeof value === 'string' && value.trim()) {
+          requestUrl.searchParams.set(key, value);
+        }
+      });
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      const resolvedWalletAddress = account?.address?.trim();
+      if (resolvedWalletAddress && account?.signMessage) {
+        try {
+          const authMessage = buildAuthMessage('prompt_job_read');
+          const signature = await account.signMessage({ message: authMessage });
+          attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
+          Object.assign(
+            headers,
+            buildWalletAuthHeaders(
+              resolvedWalletAddress,
+              authMessage,
+              signature
+            ) as Record<string, string>
+          );
+        } catch (error) {
+          console.warn('⚠️ [CHAT SCREEN] Prompt job auth fallback to unsigned request');
+        }
+      }
+
+      return {
+        url: requestUrl.toString(),
+        headers,
+      };
+    },
+    [account]
+  );
+
+  const fetchPromptJob = useCallback(
+    async (jobIdValue: string): Promise<PromptJobSnapshot | null> => {
+      const normalizedJobId = String(jobIdValue || '').trim();
+      if (!normalizedJobId) {
+        return null;
+      }
+
+      const requestId = generateUuid();
+      const { url, headers } = await buildPromptReadRequest(
+        `/prompt/jobs/${encodeURIComponent(normalizedJobId)}`
+      );
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          ...headers,
+          'X-Request-Id': requestId,
+        },
+      });
+      if (res.status === 404) {
+        return null;
+      }
+
+      const text = await res.text();
+      if (!res.ok) {
+        throw new Error(`Failed to load prompt job (${res.status})`);
+      }
+
+      return JSON.parse(text) as PromptJobSnapshot;
+    },
+    [buildPromptReadRequest]
+  );
+
+  const lookupPromptJobByRequestId = useCallback(
+    async (requestIdValue: string): Promise<PromptJobSnapshot | null> => {
+      const normalizedRequestId = String(requestIdValue || '').trim();
+      if (!normalizedRequestId || !userHash) {
+        return null;
+      }
+
+      const requestId = generateUuid();
+      const { url, headers } = await buildPromptReadRequest(
+        `/prompt/requests/${encodeURIComponent(normalizedRequestId)}`,
+        { userId: userHash }
+      );
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          ...headers,
+          'X-Request-Id': requestId,
+        },
+      });
+      if (res.status === 404) {
+        return null;
+      }
+
+      const text = await res.text();
+      if (!res.ok) {
+        throw new Error(`Failed to recover prompt job (${res.status})`);
+      }
+
+      return JSON.parse(text) as PromptJobSnapshot;
+    },
+    [buildPromptReadRequest, userHash]
+  );
+
   const selectChatById = useCallback(async (selectedChatId: string, options?: { respectStreamingGuard?: boolean }) => {
     console.log('🔄 [CHAT SCREEN] Loading chat:', selectedChatId);
     if (!userHash) return false;
@@ -1128,9 +1341,11 @@ export default function ChatScreen() {
 
   const handleStopStreaming = () => {
     stop();
+    setAsyncPending(false);
+    void clearPendingRequestForChat(chatId);
   };
 
-  const reconcileChatAfterResume = useCallback(async () => {
+  const reconcileChatAfterResume = useCallback(async (trigger: 'resume' | 'async_accept' = 'resume') => {
     if (!userHash || !chatId) {
       return;
     }
@@ -1138,16 +1353,34 @@ export default function ChatScreen() {
       return;
     }
 
-    const anchorChatId = inFlightChatIdRef.current;
-    const anchorMessageId = inFlightUserMessageIdRef.current;
-    const anchorStartedAt = inFlightStartedAtRef.current;
-    const requestId = inFlightRequestId || generateUuid();
+    const trackedRequest =
+      getPendingRequestForChat(chatId, { includeFailed: true }) ||
+      (latestPendingRequest?.chatId === chatId ? latestPendingRequest : undefined);
+    if (!trackedRequest) {
+      return;
+    }
+
+    if (trackedRequest.status === 'failed') {
+      setAsyncPending(false);
+      setPromptStatus({
+        type: 'error',
+        message: trackedRequest.lastError || 'The previous request failed. Please try again.',
+      });
+      await clearPendingRequest(trackedRequest.requestId);
+      return;
+    }
+
+    const anchorChatId = trackedRequest.chatId || inFlightChatIdRef.current;
+    const anchorMessageId = trackedRequest.userMessageId || inFlightUserMessageIdRef.current;
+    const anchorStartedAt = trackedRequest.startedAt || inFlightStartedAtRef.current;
+    const requestId = trackedRequest.requestId || inFlightRequestId || generateUuid();
 
     console.log('🧭 [CHAT SCREEN] Resume reconcile anchors:', {
       anchorChatId,
       anchorMessageId,
       anchorStartedAt,
       currentChatId: chatId,
+      jobId: trackedRequest.jobId,
     });
 
     if (anchorChatId && anchorChatId !== chatId) {
@@ -1157,6 +1390,10 @@ export default function ChatScreen() {
 
     resumeReconcileInProgressRef.current = true;
     setAsyncPending(true);
+    await patchPendingRequest(trackedRequest.requestId, {
+      status: 'reconnecting',
+      retryCount: (trackedRequest.retryCount || 0) + 1,
+    });
     const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
     const hasAssistantAfterAnchor = (messages: any[] | undefined | null): boolean => {
@@ -1195,7 +1432,95 @@ export default function ChatScreen() {
     };
 
     try {
-      setPromptStatus({ type: 'info', message: 'Resuming…' });
+      setPromptStatus({
+        type: 'info',
+        message: trigger === 'async_accept' ? 'Generating…' : 'Reconnecting…',
+      });
+
+      let resolvedTrackedRequest: PendingPromptRequest = trackedRequest;
+      let jobSnapshot: PromptJobSnapshot | null = null;
+
+      if (!resolvedTrackedRequest.jobId) {
+        const recoveredJob = await lookupPromptJobByRequestId(resolvedTrackedRequest.requestId);
+        if (recoveredJob) {
+          resolvedTrackedRequest = {
+            ...resolvedTrackedRequest,
+            jobId: recoveredJob.jobId,
+            assistantMessageId:
+              recoveredJob.assistantMessageId || resolvedTrackedRequest.assistantMessageId,
+          };
+          await patchPendingRequest(resolvedTrackedRequest.requestId, {
+            jobId: recoveredJob.jobId,
+            assistantMessageId:
+              recoveredJob.assistantMessageId || resolvedTrackedRequest.assistantMessageId,
+          });
+          jobSnapshot = recoveredJob;
+        }
+      }
+
+      if (!jobSnapshot && resolvedTrackedRequest.jobId) {
+        jobSnapshot = await fetchPromptJob(resolvedTrackedRequest.jobId);
+      }
+
+      if (jobSnapshot?.assistantMessageId) {
+        resolvedTrackedRequest = {
+          ...resolvedTrackedRequest,
+          assistantMessageId: jobSnapshot.assistantMessageId,
+        };
+        await patchPendingRequest(resolvedTrackedRequest.requestId, {
+          assistantMessageId: jobSnapshot.assistantMessageId,
+          jobId: jobSnapshot.jobId,
+        });
+      }
+
+      if (jobSnapshot?.status === 'failed') {
+        const failureMessage = jobSnapshot.error || 'Request failed on the server.';
+        await markPendingRequestFailed(resolvedTrackedRequest.requestId, failureMessage);
+        setAsyncPending(false);
+        setPromptStatus({ type: 'error', message: failureMessage });
+        return;
+      }
+
+      if (jobSnapshot?.status === 'completed') {
+        const chatData = await fetchChat(userHash, chatId);
+        if (chatData?.messages?.length) {
+          applyFetchedChatData(chatId, chatData);
+          await refreshHistory();
+          await clearPendingRequest(resolvedTrackedRequest.requestId);
+          setAsyncPending(false);
+          setPromptStatus(null);
+          return;
+        }
+      }
+
+      if (
+        resolvedTrackedRequest.jobId &&
+        (!jobSnapshot ||
+          jobSnapshot.status === 'queued' ||
+          jobSnapshot.status === 'running')
+      ) {
+        try {
+          setPromptStatus({
+            type: 'info',
+            message: 'Reconnecting to the live response…',
+          });
+          await resumePromptJob({
+            chatId,
+            requestId: resolvedTrackedRequest.requestId,
+            jobId: resolvedTrackedRequest.jobId,
+            assistantMessageId: resolvedTrackedRequest.assistantMessageId,
+          });
+          setAsyncPending(false);
+          setPromptStatus(null);
+          return;
+        } catch (error) {
+          console.warn('⚠️ [CHAT SCREEN] Live resume failed, falling back to chat reconcile');
+          await patchPendingRequest(resolvedTrackedRequest.requestId, {
+            status: 'reconnecting',
+            lastError: error instanceof Error ? error.message : 'Live reconnect failed',
+          });
+        }
+      }
 
       // Backend-recommended minimum working flow:
       // Poll GET /chat until assistant appears, with backoff, up to 240s.
@@ -1242,6 +1567,7 @@ export default function ChatScreen() {
 
         applyFetchedChatData(chatId, chatData);
         await refreshHistory();
+        await clearPendingRequest(resolvedTrackedRequest.requestId);
         setAsyncPending(false);
         setPromptStatus(null);
         return;
@@ -1249,18 +1575,83 @@ export default function ChatScreen() {
 
       // Timed out: clear the sticky loading state but keep the chat usable.
       setAsyncPending(false);
-      setPromptStatus({ type: 'info', message: 'Still generating — pull to refresh.' });
+      await patchPendingRequest(resolvedTrackedRequest.requestId, {
+        status: 'reconnecting',
+        lastError: 'Timed out while reconnecting to the server response.',
+      });
+      setPromptStatus({ type: 'info', message: 'Still generating — reopen the chat to retry sync.' });
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error reconciling chat after resume:', error);
       setAsyncPending(false);
+      await patchPendingRequest(trackedRequest.requestId, {
+        status: 'reconnecting',
+        lastError: error instanceof Error ? error.message : 'Resume failed',
+      });
+      setPromptStatus({
+        type: 'info',
+        message: 'Connection interrupted — we’ll retry when you return.',
+      });
     } finally {
       resumeReconcileInProgressRef.current = false;
     }
   }, [
     applyFetchedChatData,
     chatId,
+    clearPendingRequest,
     fetchChat,
+    fetchPromptJob,
+    getPendingRequestForChat,
+    latestPendingRequest,
+    lookupPromptJobByRequestId,
+    markPendingRequestFailed,
+    patchPendingRequest,
     refreshHistory,
+    resumePromptJob,
+    userHash,
+  ]);
+
+  useEffect(() => {
+    if (!pendingRequestsReady || !userHash) {
+      return;
+    }
+
+    const pendingRequest =
+      getPendingRequestForChat(chatId, { includeFailed: true }) || latestPendingRequest;
+    if (!pendingRequest) {
+      return;
+    }
+
+    if (normalizedRouteChatId && normalizedRouteChatId !== pendingRequest.chatId) {
+      return;
+    }
+
+    if (pendingRequest.chatId !== chatId) {
+      const currentChatHasContent = messages.length > 0 || Boolean(dataStream?.content);
+      if (currentChatHasContent || status !== 'ready') {
+        return;
+      }
+
+      void selectChatById(pendingRequest.chatId, { respectStreamingGuard: false });
+      return;
+    }
+
+    if (autoRecoveredRequestIdRef.current === pendingRequest.requestId) {
+      return;
+    }
+
+    autoRecoveredRequestIdRef.current = pendingRequest.requestId;
+    void reconcileChatAfterResume('resume');
+  }, [
+    chatId,
+    dataStream?.content,
+    getPendingRequestForChat,
+    latestPendingRequest,
+    messages.length,
+    normalizedRouteChatId,
+    pendingRequestsReady,
+    reconcileChatAfterResume,
+    selectChatById,
+    status,
     userHash,
   ]);
 
@@ -1402,11 +1793,13 @@ export default function ChatScreen() {
         nextAppState === 'active' && (previousState === 'background' || previousState === 'inactive');
 
       if (returningToActive) {
+        const pendingRequest = getPendingRequestForChat(chatId, { includeFailed: true });
+
         // If we intentionally aborted due to backgrounding, immediately reconcile.
         if (backgroundAbortedRef.current) {
           backgroundAbortedRef.current = false;
           void diagLog('chat.resume.reconcile_trigger', { reason: 'background_aborted', chatId, status });
-          reconcileChatAfterResume();
+          reconcileChatAfterResume('resume');
           return;
         }
         // If the UI still thinks we're streaming, iOS likely suspended the stream.
@@ -1415,8 +1808,18 @@ export default function ChatScreen() {
           shouldRefreshOnActiveRef.current = false;
           // No delay-based “fix”: reconcile immediately on foreground.
           void diagLog('chat.resume.reconcile_trigger', { reason: 'ui_streaming', chatId, status });
-          reconcileChatAfterResume();
+          reconcileChatAfterResume('resume');
           return;
+        }
+
+        if (pendingRequest) {
+          void diagLog('chat.resume.reconcile_trigger', {
+            reason: 'pending_request',
+            chatId,
+            status,
+            requestId: pendingRequest.requestId,
+          });
+          reconcileChatAfterResume('resume');
         }
       }
     };
@@ -1429,7 +1832,7 @@ export default function ChatScreen() {
         resumeGraceTimerRef.current = null;
       }
     };
-  }, [chatId, reconcileChatAfterResume, status]);
+  }, [chatId, getPendingRequestForChat, reconcileChatAfterResume, status]);
 
   // Allow push/deeplink to select a chat directly: /chat?chatId=...
   useEffect(() => {

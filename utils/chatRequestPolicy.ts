@@ -8,12 +8,14 @@ export interface PromptAsyncPreferenceOptions {
 
 export function shouldPreferAsyncPrompt({
   appState,
-  isDev,
-  platformOs,
+  isDev: _isDev,
+  platformOs: _platformOs,
 }: PromptAsyncPreferenceOptions): boolean {
+  // Keep normal foreground sends on the streaming path for immediate UX.
+  // The backend's disconnect-safe job flow still covers background/reconcile.
   if (appState !== 'active') {
     return true;
   }
 
-  return platformOs === 'ios' && !isDev;
+  return false;
 }

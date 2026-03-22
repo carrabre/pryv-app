@@ -130,3 +130,89 @@ test('POST /prompt with Prefer: respond-async persists user input immediately an
     await closeServer(server);
   }
 });
+
+test('pending prompts can be recovered by request id and job id after async accept', async () => {
+  const { server, baseUrl } = await startServer();
+
+  try {
+    const userId = randomUUID().replace(/-/g, '').slice(0, 32);
+    const chatId = `chat-${randomUUID()}`;
+    const messageId = `msg-${randomUUID()}`;
+    const requestId = `req-${randomUUID()}`;
+
+    const promptResponse = await fetch(`${baseUrl}/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Prefer': 'respond-async',
+        'X-Request-Id': requestId,
+      },
+      body: JSON.stringify({
+        userId,
+        chatId,
+        modelId: 'gpt-5.4',
+        provider: 'openai',
+        message: {
+          id: messageId,
+          role: 'user',
+          content: 'Resume me after relaunch',
+          createdAt: Date.now(),
+        },
+      }),
+    });
+
+    assert.equal(promptResponse.status, 202);
+    const accepted = await promptResponse.json();
+    assert.equal(typeof accepted.jobId, 'string');
+    assert.equal(typeof accepted.assistantMessageId, 'string');
+
+    const byRequestResponse = await fetch(
+      `${baseUrl}/prompt/requests/${encodeURIComponent(requestId)}?userId=${encodeURIComponent(userId)}`,
+      {
+        headers: {
+          'X-Request-Id': `lookup-${randomUUID()}`,
+        },
+      }
+    );
+
+    assert.equal(byRequestResponse.status, 200);
+    const byRequestPayload = await byRequestResponse.json();
+    assert.equal(byRequestPayload.jobId, accepted.jobId);
+    assert.equal(byRequestPayload.requestId, requestId);
+    assert.equal(byRequestPayload.chatId, chatId);
+    assert.equal(byRequestPayload.userId, userId);
+    assert.equal(byRequestPayload.assistantMessageId, accepted.assistantMessageId);
+    assert.ok(['queued', 'running', 'completed'].includes(byRequestPayload.status));
+
+    let byJobPayload: any = null;
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const byJobResponse = await fetch(
+        `${baseUrl}/prompt/jobs/${encodeURIComponent(accepted.jobId)}`,
+        {
+          headers: {
+            'X-Request-Id': `status-${randomUUID()}`,
+          },
+        }
+      );
+
+      assert.equal(byJobResponse.status, 200);
+      byJobPayload = await byJobResponse.json();
+      if (byJobPayload.status === 'completed') {
+        break;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    assert.ok(byJobPayload);
+    assert.equal(byJobPayload.jobId, accepted.jobId);
+    assert.equal(byJobPayload.requestId, requestId);
+    assert.equal(byJobPayload.chatId, chatId);
+    assert.equal(byJobPayload.status, 'completed');
+    assert.ok(typeof byJobPayload.output === 'string' && byJobPayload.output.length > 0);
+    assert.equal(byJobPayload.outputLength, byJobPayload.output.length);
+  } finally {
+    await closeServer(server);
+  }
+});

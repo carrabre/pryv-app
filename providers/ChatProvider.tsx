@@ -2,6 +2,14 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useAccount } from '@/providers/AccountProvider';
 import { useChat, type ChatMessage, type UseChatReturn } from '@/hooks/useChat';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
+import {
+  getLatestPendingPromptRequest,
+  getPendingPromptRequestForChat,
+  loadPendingPromptRequests,
+  mergePendingPromptRequest,
+  savePendingPromptRequests,
+  type PendingPromptRequest,
+} from '@/utils/pendingPromptRequests';
 
 export interface ChatContextValue extends UseChatReturn {
   /**
@@ -19,6 +27,23 @@ export interface ChatContextValue extends UseChatReturn {
    */
   inFlightRequestId: string | null;
   inFlightJobId: string | null;
+  pendingRequests: PendingPromptRequest[];
+  pendingRequestsReady: boolean;
+  latestPendingRequest: PendingPromptRequest | null;
+  trackPendingRequest: (
+    request: Omit<PendingPromptRequest, 'updatedAt'>
+  ) => Promise<PendingPromptRequest>;
+  patchPendingRequest: (
+    requestId: string,
+    patch: Partial<PendingPromptRequest>
+  ) => Promise<PendingPromptRequest | null>;
+  clearPendingRequest: (requestId: string) => Promise<void>;
+  clearPendingRequestForChat: (chatId: string) => Promise<void>;
+  getPendingRequestForChat: (
+    chatId: string,
+    options?: { includeFailed?: boolean }
+  ) => PendingPromptRequest | undefined;
+  markPendingRequestFailed: (requestId: string, error: string) => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -32,10 +57,23 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   } = useChatHistoryContext();
 
   const pendingTitlesRef = useRef<Record<string, string>>({});
+  const pendingRequestsRef = useRef<PendingPromptRequest[]>([]);
   const [inFlightRequestId, setInFlightRequestId] = useState<string | null>(null);
   const [inFlightJobId, setInFlightJobId] = useState<string | null>(null);
+  const [pendingRequests, setPendingRequests] = useState<PendingPromptRequest[]>([]);
+  const [pendingRequestsReady, setPendingRequestsReady] = useState(false);
   const identityKey = `${userHash || ''}:${account?.address?.toLowerCase() || ''}`;
   const identityKeyRef = useRef(identityKey);
+
+  const writePendingRequests = useCallback(async (next: PendingPromptRequest[]) => {
+    pendingRequestsRef.current = next;
+    setPendingRequests(next);
+    await savePendingPromptRequests(next);
+  }, []);
+
+  useEffect(() => {
+    pendingRequestsRef.current = pendingRequests;
+  }, [pendingRequests]);
 
   useEffect(() => {
     if (identityKeyRef.current === identityKey) {
@@ -46,7 +84,135 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     pendingTitlesRef.current = {};
     setInFlightRequestId(null);
     setInFlightJobId(null);
+    pendingRequestsRef.current = [];
+    setPendingRequests([]);
+    setPendingRequestsReady(false);
   }, [identityKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const hydratePendingRequests = async () => {
+      if (!userHash) {
+        pendingRequestsRef.current = [];
+        setPendingRequests([]);
+        setPendingRequestsReady(true);
+        return;
+      }
+
+      setPendingRequestsReady(false);
+      const stored = await loadPendingPromptRequests();
+      if (cancelled) {
+        return;
+      }
+
+      const scoped = stored.filter((request) => request.userId === userHash);
+      pendingRequestsRef.current = scoped;
+      setPendingRequests(scoped);
+      setPendingRequestsReady(true);
+    };
+
+    void hydratePendingRequests();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [identityKey, userHash]);
+
+  const trackPendingRequest = useCallback(
+    async (request: Omit<PendingPromptRequest, 'updatedAt'>) => {
+      const nextRequest = mergePendingPromptRequest(undefined, request);
+      const next = pendingRequestsRef.current.filter(
+        (entry) => entry.requestId !== nextRequest.requestId
+      );
+      next.push(nextRequest);
+      await writePendingRequests(next);
+      setInFlightRequestId(nextRequest.requestId);
+      setInFlightJobId(nextRequest.jobId || null);
+      return nextRequest;
+    },
+    [writePendingRequests]
+  );
+
+  const patchPendingRequest = useCallback(
+    async (requestId: string, patch: Partial<PendingPromptRequest>) => {
+      const existing = pendingRequestsRef.current.find(
+        (request) => request.requestId === requestId
+      );
+      if (!existing) {
+        return null;
+      }
+
+      const nextRequest = mergePendingPromptRequest(existing, {
+        ...existing,
+        ...patch,
+      });
+      const next = pendingRequestsRef.current.map((request) =>
+        request.requestId === requestId ? nextRequest : request
+      );
+      await writePendingRequests(next);
+      if (requestId === inFlightRequestId || !inFlightRequestId) {
+        setInFlightRequestId(nextRequest.requestId);
+        setInFlightJobId(nextRequest.jobId || null);
+      }
+      return nextRequest;
+    },
+    [inFlightRequestId, writePendingRequests]
+  );
+
+  const clearPendingRequest = useCallback(
+    async (requestId: string) => {
+      const next = pendingRequestsRef.current.filter(
+        (request) => request.requestId !== requestId
+      );
+      await writePendingRequests(next);
+      if (inFlightRequestId === requestId) {
+        setInFlightRequestId(null);
+        setInFlightJobId(null);
+      }
+    },
+    [inFlightRequestId, writePendingRequests]
+  );
+
+  const clearPendingRequestForChat = useCallback(
+    async (chatId: string) => {
+      const latestForChat = getPendingPromptRequestForChat(
+        pendingRequestsRef.current,
+        userHash || undefined,
+        chatId,
+        { includeFailed: true }
+      );
+      if (!latestForChat) {
+        return;
+      }
+      await clearPendingRequest(latestForChat.requestId);
+    },
+    [clearPendingRequest, userHash]
+  );
+
+  const markPendingRequestFailed = useCallback(
+    async (requestId: string, error: string) => {
+      await patchPendingRequest(requestId, {
+        status: 'failed',
+        lastError: error,
+        retryCount:
+          (pendingRequestsRef.current.find((request) => request.requestId === requestId)
+            ?.retryCount || 0) + 1,
+      });
+    },
+    [patchPendingRequest]
+  );
+
+  const getPendingRequestForChat = useCallback(
+    (chatId: string, options?: { includeFailed?: boolean }) =>
+      getPendingPromptRequestForChat(
+        pendingRequestsRef.current,
+        userHash || undefined,
+        chatId,
+        options
+      ),
+    [userHash]
+  );
 
   const registerPendingTitle = useCallback((chatId: string, title: string) => {
     if (!chatId) return;
@@ -79,8 +245,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       if (assistantMessage?.metadata?.piiParameters) {
         cacheChatPiiParameters(finishedChatId, assistantMessage.metadata.piiParameters);
       }
+
+      void clearPendingRequestForChat(finishedChatId);
+      setInFlightRequestId(null);
+      setInFlightJobId(null);
     },
-    [cacheChatPiiParameters, cacheMessagePiiSegments, upsertLocalChat]
+    [cacheChatPiiParameters, cacheMessagePiiSegments, clearPendingRequestForChat, upsertLocalChat]
   );
 
   const signPromptMessage = useCallback(
@@ -98,19 +268,46 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     walletAddress: account?.address,
     signMessage: account?.signMessage ? signPromptMessage : undefined,
     onFinish: handleAssistantFinish,
-    onRequestMeta: ({ requestId }) => {
+    onRequestMeta: ({ requestId, chatId }) => {
       setInFlightRequestId(requestId);
       setInFlightJobId(null);
+      const existing = pendingRequestsRef.current.find(
+        (request) => request.requestId === requestId
+      );
+      if (existing) {
+        void patchPendingRequest(requestId, { status: 'submitted' });
+      } else if (userHash) {
+        void trackPendingRequest({
+          requestId,
+          userId: userHash,
+          chatId,
+          startedAt: Date.now(),
+          status: 'submitted',
+        });
+      }
     },
-    onJobMeta: ({ jobId }) => {
+    onJobMeta: ({ requestId, jobId, assistantMessageId }) => {
       if (jobId) {
         setInFlightJobId(jobId);
       }
+      void patchPendingRequest(requestId, {
+        status: 'streaming',
+        jobId,
+        assistantMessageId,
+      });
     },
   });
 
   const streamingChatId =
     chat.status === 'streaming' || chat.status === 'submitted' ? chat.chatId : null;
+
+  const latestPendingRequest = useMemo(
+    () =>
+      getLatestPendingPromptRequest(pendingRequests, userHash || undefined, {
+        includeFailed: true,
+      }) || null,
+    [pendingRequests, userHash]
+  );
 
   const value: ChatContextValue = useMemo(
     () => ({
@@ -119,8 +316,32 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       registerPendingTitle,
       inFlightRequestId,
       inFlightJobId,
+      pendingRequests,
+      pendingRequestsReady,
+      latestPendingRequest,
+      trackPendingRequest,
+      patchPendingRequest,
+      clearPendingRequest,
+      clearPendingRequestForChat,
+      getPendingRequestForChat,
+      markPendingRequestFailed,
     }),
-    [chat, inFlightJobId, inFlightRequestId, registerPendingTitle, streamingChatId]
+    [
+      chat,
+      clearPendingRequest,
+      clearPendingRequestForChat,
+      getPendingRequestForChat,
+      inFlightJobId,
+      inFlightRequestId,
+      latestPendingRequest,
+      markPendingRequestFailed,
+      patchPendingRequest,
+      pendingRequests,
+      pendingRequestsReady,
+      registerPendingTitle,
+      streamingChatId,
+      trackPendingRequest,
+    ]
   );
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
@@ -133,4 +354,3 @@ export function useChatContext() {
   }
   return ctx;
 }
-

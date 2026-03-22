@@ -33,6 +33,7 @@ android/
 ios/Pods/
 ios/build/
 ios/build-sim/
+ios/build-*/
 DerivedData/
 *.xcresult
 .tmp-cocoapods-home*
