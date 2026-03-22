@@ -1,14 +1,14 @@
 import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
 
 describe('shouldPreferAsyncPrompt', () => {
-  it('keeps foreground requests on the streaming path while active', () => {
+  it('prefers async for active production iOS sends', () => {
     expect(
       shouldPreferAsyncPrompt({
         appState: 'active',
         isDev: false,
         platformOs: 'ios',
       })
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('keeps streaming on active non-iOS builds and development', () => {
