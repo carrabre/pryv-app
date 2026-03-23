@@ -31,8 +31,9 @@ import {
   BillingApiError,
   createStripePortalSession,
   fetchSubscriptionStatus,
-  getOrCreateAppAccountToken,
   getAppleVerifyErrorMessage,
+  getStoredAppAccountToken,
+  persistAppAccountToken,
   parseAppleVerifyError,
   resolveAppleIapContext,
   type SubscriptionStatusResponse,
@@ -76,6 +77,8 @@ const APPLE_PRODUCTS_LOADING_MESSAGE =
   'App Store products are still loading. Please try again in a moment.';
 const APPLE_PLAN_UNAVAILABLE_MESSAGE =
   'This subscription plan is not currently available in the App Store.';
+const APPLE_CONTEXT_LOADING_MESSAGE =
+  'Apple billing is still syncing. Pull to refresh and try again in a moment.';
 const FALLBACK_APPLE_PRODUCT_IDS = Object.values(TIER_TO_PRODUCT_ID);
 
 const debugLog = (...args: unknown[]) => {
@@ -151,6 +154,7 @@ export function useAppleIapSubscription({
   const [storeKitReady, setStoreKitReady] = useState(false);
   const purchaseProcessingRef = useRef(false);
   const lastServerUpdateRef = useRef<number | null>(null);
+  const appAccountTokenRef = useRef<string | null>(null);
   const connectionStateRef = useRef<'idle' | 'connecting' | 'connected' | 'ended'>('idle');
   const shouldEnableRef = useRef(shouldEnable);
   const hasStripeEntitlementRef = useRef(false);
@@ -204,6 +208,20 @@ export function useAppleIapSubscription({
     shouldEnableRef.current = shouldEnable;
   }, [shouldEnable]);
 
+  const persistResolvedAppAccountToken = useCallback(
+    (token?: string | null) => {
+      const normalizedToken = token?.trim();
+      if (!userId || !normalizedToken) {
+        return;
+      }
+
+      void persistAppAccountToken(userId, normalizedToken).catch((err) => {
+        console.warn('[IAP] Failed to persist appAccountToken', err);
+      });
+    },
+    [userId]
+  );
+
   const applyFallbackAppleProductIds = useCallback(() => {
     if (!canUseApplePurchaseFlow) {
       return;
@@ -220,15 +238,19 @@ export function useAppleIapSubscription({
 
     let cancelled = false;
 
-    void getOrCreateAppAccountToken(userId)
+    void getStoredAppAccountToken(userId)
       .then((token) => {
-        if (cancelled) {
+        if (cancelled || !token) {
           return;
         }
-        setAppAccountToken((current) => current ?? token);
+        setAppAccountToken((current) => {
+          const resolvedToken = current ?? token;
+          appAccountTokenRef.current = resolvedToken;
+          return resolvedToken;
+        });
       })
       .catch((err) => {
-        console.warn('[IAP] Failed to load local appAccountToken', err);
+        console.warn('[IAP] Failed to load cached appAccountToken', err);
       });
 
     return () => {
@@ -241,7 +263,12 @@ export function useAppleIapSubscription({
       const appleIapContext = resolveAppleIapContext(entitlement);
       const nextApprovedProductIds = getApprovedAppleProductIds(entitlement);
       setSubscription(mapEntitlementToSubscriptionStatus(entitlement));
-      setAppAccountToken((current) => appleIapContext?.appAccountToken ?? current ?? null);
+      setAppAccountToken((current) => {
+        const resolvedToken = appleIapContext?.appAccountToken ?? current ?? null;
+        appAccountTokenRef.current = resolvedToken;
+        return resolvedToken;
+      });
+      persistResolvedAppAccountToken(appleIapContext?.appAccountToken);
       setApprovedProductIds(nextApprovedProductIds);
       setHasResolvedAppleProductIds(true);
       if (nextApprovedProductIds.length === 0) {
@@ -250,7 +277,7 @@ export function useAppleIapSubscription({
       lastServerUpdateRef.current = getEntitlementUpdatedAt(entitlement);
       return entitlement;
     },
-    []
+    [persistResolvedAppAccountToken]
   );
 
   const fetchBestServerEntitlement = useCallback(async (): Promise<ServerEntitlementPayload> => {
@@ -409,6 +436,7 @@ export function useAppleIapSubscription({
     if (!shouldEnable || !userId) {
       setSubscription(null);
       setAppAccountToken(null);
+      appAccountTokenRef.current = null;
       setApprovedProductIds([]);
       setHasResolvedAppleProductIds(false);
       setProductCatalog([]);
@@ -502,6 +530,7 @@ export function useAppleIapSubscription({
     if (!shouldEnable) {
       setSubscription(null);
       setAppAccountToken(null);
+      appAccountTokenRef.current = null;
       setApprovedProductIds([]);
       setHasResolvedAppleProductIds(false);
       setError(null);
@@ -693,7 +722,7 @@ export function useAppleIapSubscription({
           transactionId: purchase.transactionId,
           productId: purchase.productId,
         });
-        const token = appAccountToken ?? undefined;
+        const token = appAccountTokenRef.current ?? undefined;
 
         // The backend validates StoreKit 2 JWS blobs; `purchaseToken` on iOS is
         // the legacy Base64 receipt, so we always fetch the signed transaction by ID.
@@ -752,7 +781,40 @@ export function useAppleIapSubscription({
         debugLog('[IAP] Finished transaction for', purchase.transactionId);
         settlePendingPurchase('success');
       } catch (err: any) {
+        const parsedVerifyError =
+          err instanceof BillingApiError ? parseAppleVerifyError(err.body) : null;
+
         if (err instanceof BillingApiError && err.status === 409) {
+          if (parsedVerifyError?.expectedAppAccountToken) {
+            const refreshedToken = parsedVerifyError.expectedAppAccountToken.trim();
+            if (refreshedToken) {
+              setAppAccountToken(refreshedToken);
+              appAccountTokenRef.current = refreshedToken;
+              persistResolvedAppAccountToken(refreshedToken);
+              logWhenChanged(
+                'iap.verify_expected_token',
+                '[IAP] Apple verify returned a refreshed appAccountToken',
+                {
+                  productId: purchase.productId,
+                }
+              );
+            }
+
+            try {
+              const latestEntitlement = await fetchBestServerEntitlement();
+              applyEntitlementResponse(latestEntitlement);
+            } catch (refreshError) {
+              console.warn(
+                '[IAP] Failed to refresh Apple billing context after token mismatch',
+                refreshError
+              );
+            }
+
+            setError(APPLE_CONTEXT_LOADING_MESSAGE);
+            settlePendingPurchase('error');
+            return;
+          }
+
           logWhenChanged('iap.verify_409', '[IAP] Apple verify returned 409', {
             productId: purchase.productId,
           });
@@ -782,7 +844,6 @@ export function useAppleIapSubscription({
           return;
         }
         if (err instanceof BillingApiError) {
-          const parsedVerifyError = parseAppleVerifyError(err.body);
           if (parsedVerifyError?.retryable) {
             logWhenChanged('iap.verify_retryable', '[IAP] Apple verify returned retryable error', {
               productId: purchase.productId,
@@ -824,12 +885,14 @@ export function useAppleIapSubscription({
       userId,
       walletAddress,
       signMessage,
-      appAccountToken,
       settlePendingPurchase,
       hasStripeEntitlement,
       ensureServerUpdated,
       beginPendingPurchaseVerification,
+      applyEntitlementResponse,
+      fetchBestServerEntitlement,
       logWhenChanged,
+      persistResolvedAppAccountToken,
       refresh,
     ]
   );
@@ -927,7 +990,24 @@ export function useAppleIapSubscription({
         setError(APPLE_PLAN_UNAVAILABLE_MESSAGE);
         throw new Error(APPLE_PLAN_UNAVAILABLE_MESSAGE);
       }
-      const token = appAccountToken ?? undefined;
+
+      let token = appAccountTokenRef.current ?? undefined;
+      if (!token) {
+        try {
+          await refresh();
+        } catch (refreshError) {
+          console.warn(
+            '[IAP] Failed to refresh Apple billing context before purchase',
+            refreshError
+          );
+        }
+        token = appAccountTokenRef.current ?? undefined;
+      }
+
+      if (!token) {
+        setError(APPLE_CONTEXT_LOADING_MESSAGE);
+        return 'error';
+      }
 
       setLoading(true);
       setError(null);
@@ -974,11 +1054,11 @@ export function useAppleIapSubscription({
     [
       shouldEnable,
       userId,
-      appAccountToken,
       approvedProductIds,
       hasResolvedAppleProductIds,
       productCatalog,
       storeKitReady,
+      refresh,
       waitForPurchaseResult,
       settlePendingPurchase,
       hasStripeEntitlement,
