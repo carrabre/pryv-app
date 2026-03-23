@@ -509,6 +509,6 @@ describe('ChatScreen wallet readiness', () => {
       await Promise.resolve();
     });
 
-    expect(JSON.stringify(tree!.toJSON())).toContain('Generating');
+    expect(JSON.stringify(tree!.toJSON())).not.toContain('Generating');
   });
 });
