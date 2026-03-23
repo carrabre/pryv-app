@@ -792,11 +792,7 @@ export default function ChatScreen() {
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error submitting message:', error);
       const caughtError = error as { name?: string };
-      const recoverableTransportError =
-        isRecoverableNdjsonTransportError(error) &&
-        (appStateRef.current !== 'active' ||
-          shouldRefreshOnActiveRef.current ||
-          backgroundAbortedRef.current);
+      const recoverableTransportError = isRecoverableNdjsonTransportError(error);
       if (caughtError?.name === 'AbortError') {
         setAsyncPending(false);
         if (submittedRequestId) {
@@ -805,8 +801,10 @@ export default function ChatScreen() {
           await clearPendingRequestForChat(submittedChatId);
         }
       } else if (recoverableTransportError && submittedRequestId) {
-        backgroundAbortedRef.current = true;
-        shouldRefreshOnActiveRef.current = true;
+        shouldRefreshOnActiveRef.current =
+          shouldRefreshOnActiveRef.current || appStateRef.current !== 'active';
+        backgroundAbortedRef.current =
+          backgroundAbortedRef.current || appStateRef.current !== 'active';
         setAsyncPending(true);
         await patchPendingRequest(submittedRequestId, {
           status: 'reconnecting',
@@ -816,6 +814,7 @@ export default function ChatScreen() {
           type: 'info',
           message: 'Generating… you can background the app; we’ll sync when ready.',
         });
+        void reconcileChatAfterResume('async_accept');
       } else if (submittedRequestId) {
         setAsyncPending(false);
         await markPendingRequestFailed(
@@ -1028,17 +1027,15 @@ export default function ChatScreen() {
         }
       } catch (error) {
         const caughtError = error as { name?: string };
-        const recoverableTransportError =
-          isRecoverableNdjsonTransportError(error) &&
-          (appStateRef.current !== 'active' ||
-            shouldRefreshOnActiveRef.current ||
-            backgroundAbortedRef.current);
+        const recoverableTransportError = isRecoverableNdjsonTransportError(error);
         if (caughtError?.name === 'AbortError') {
           setAsyncPending(false);
           await clearPendingRequest(requestId);
         } else if (recoverableTransportError) {
-          backgroundAbortedRef.current = true;
-          shouldRefreshOnActiveRef.current = true;
+          shouldRefreshOnActiveRef.current =
+            shouldRefreshOnActiveRef.current || appStateRef.current !== 'active';
+          backgroundAbortedRef.current =
+            backgroundAbortedRef.current || appStateRef.current !== 'active';
           setAsyncPending(true);
           await patchPendingRequest(requestId, {
             status: 'reconnecting',
@@ -1048,6 +1045,7 @@ export default function ChatScreen() {
             type: 'info',
             message: 'Generating… you can background the app; we’ll sync when ready.',
           });
+          void reconcileChatAfterResume('async_accept');
         } else {
           setAsyncPending(false);
           await markPendingRequestFailed(

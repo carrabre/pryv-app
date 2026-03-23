@@ -52,6 +52,22 @@ export interface UseSubscriptionOptions {
   enabled?: boolean;
 }
 
+export type SubscriptionDiagnosticValue = string | number | boolean | null;
+
+export interface SubscriptionDiagnosticEntry {
+  id: string;
+  timestamp: number;
+  level: 'info' | 'warn' | 'error';
+  scope: string;
+  message: string;
+  details?: Record<string, SubscriptionDiagnosticValue>;
+}
+
+export interface SubscriptionDiagnostics {
+  summary: Record<string, SubscriptionDiagnosticValue>;
+  events: readonly SubscriptionDiagnosticEntry[];
+}
+
 export interface UseSubscriptionReturn {
   // State
   subscription: SubscriptionStatus | null;
@@ -61,6 +77,7 @@ export interface UseSubscriptionReturn {
   error: string | null;
   provider: 'stripe' | 'apple' | 'unknown';
   productCatalog: readonly SubscriptionProduct[];
+  diagnostics: SubscriptionDiagnostics | null;
   
   // Legacy compatibility (for existing code)
   status: SubscriptionStatus;
@@ -413,6 +430,7 @@ export function useStripeSubscription({
     error,
     provider: resolvedProvider,
     productCatalog: SUBSCRIPTION_PRODUCTS,
+    diagnostics: null,
     
     // Legacy compatibility
     status: legacyStatus,

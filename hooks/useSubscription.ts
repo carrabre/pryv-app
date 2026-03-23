@@ -58,6 +58,9 @@ export function useSubscription(
 }
 
 export type {
+  SubscriptionDiagnosticEntry,
+  SubscriptionDiagnostics,
+  SubscriptionDiagnosticValue,
   UseSubscriptionOptions,
   UseSubscriptionReturn,
 } from './useStripeSubscription';

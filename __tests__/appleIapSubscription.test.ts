@@ -309,6 +309,9 @@ describe('apple IAP subscription helpers', () => {
 
     expect(mockInitConnection).toHaveBeenCalledTimes(2);
     expect(latestHookState?.error).toBeNull();
+    expect(latestHookState?.diagnostics?.summary.storeKitConnection).toBe(
+      'connected'
+    );
     expect(latestHookState?.productCatalog).toEqual([
       expect.objectContaining({
         productId: 'pryv.basic',
@@ -341,6 +344,12 @@ describe('apple IAP subscription helpers', () => {
 
     await expect(subscribePromise).resolves.toBe('error');
     expect(latestHookState?.error).toBe('Purchase timed out. Please try again.');
+    expect(latestHookState?.diagnostics?.summary.purchasePhase).toBe('idle');
+    expect(
+      latestHookState?.diagnostics?.events.some((event) =>
+        event.message.includes('Purchase timed out waiting for a StoreKit purchase update')
+      )
+    ).toBe(true);
 
     act(() => {
       tree!.unmount();

@@ -53,11 +53,15 @@ import {
   getTierFromProductId,
 } from '@/subscriptions/presentation';
 import type {
+  SubscriptionDiagnosticEntry,
+  SubscriptionDiagnostics,
   UseSubscriptionOptions,
   UseSubscriptionReturn,
 } from './useStripeSubscription';
 
 type PurchaseResult = 'success' | 'cancelled' | 'error';
+type PurchasePhase = 'idle' | 'waiting_for_storekit' | 'verifying';
+type StoreKitConnectionState = 'idle' | 'connecting' | 'connected' | 'ended';
 
 const defaultStatus: SubscriptionStatus = {
   hasSubscription: false,
@@ -80,6 +84,7 @@ const APPLE_PLAN_UNAVAILABLE_MESSAGE =
 const APPLE_CONTEXT_LOADING_MESSAGE =
   'Apple billing is still syncing. Pull to refresh and try again in a moment.';
 const FALLBACK_APPLE_PRODUCT_IDS = Object.values(TIER_TO_PRODUCT_ID);
+const MAX_DIAGNOSTIC_EVENTS = 40;
 
 const debugLog = (...args: unknown[]) => {
   if (!__DEV__) {
@@ -105,6 +110,48 @@ const resolveEntitlementBranch = (entitlement?: ServerEntitlementPayload) => {
   }
 
   return 'free';
+};
+
+const sanitizeDiagnosticValue = (key: string, value: unknown) => {
+  const normalizedKey = key.toLowerCase();
+
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  if (
+    normalizedKey.includes('token') ||
+    normalizedKey.includes('signature') ||
+    normalizedKey.includes('wallet') ||
+    normalizedKey.includes('userid')
+  ) {
+    return Boolean(value) ? '[present]' : '[missing]';
+  }
+
+  if (typeof value === 'boolean' || typeof value === 'number') {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return '(none)';
+    }
+    return value.map((item) => String(item)).join(', ');
+  }
+
+  return String(value).slice(0, 160);
+};
+
+const sanitizeDiagnosticDetails = (details?: Record<string, unknown>) => {
+  if (!details) {
+    return undefined;
+  }
+
+  const entries = Object.entries(details)
+    .map(([key, value]) => [key, sanitizeDiagnosticValue(key, value)] as const)
+    .filter(([, value]) => value !== '');
+
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 };
 
 export const getApprovedAppleProductIds = (
@@ -152,10 +199,16 @@ export function useAppleIapSubscription({
   const [productCatalog, setProductCatalog] = useState<readonly SubscriptionProduct[]>([]);
   const [hasResolvedAppleProductIds, setHasResolvedAppleProductIds] = useState(false);
   const [storeKitReady, setStoreKitReady] = useState(false);
+  const [purchasePhase, setPurchasePhase] = useState<PurchasePhase>('idle');
+  const [storeKitConnectionState, setStoreKitConnectionState] =
+    useState<StoreKitConnectionState>('idle');
+  const [diagnosticEvents, setDiagnosticEvents] = useState<
+    readonly SubscriptionDiagnosticEntry[]
+  >([]);
   const purchaseProcessingRef = useRef(false);
   const lastServerUpdateRef = useRef<number | null>(null);
   const appAccountTokenRef = useRef<string | null>(null);
-  const connectionStateRef = useRef<'idle' | 'connecting' | 'connected' | 'ended'>('idle');
+  const connectionStateRef = useRef<StoreKitConnectionState>('idle');
   const shouldEnableRef = useRef(shouldEnable);
   const hasStripeEntitlementRef = useRef(false);
   const handlePurchaseVerificationRef = useRef<
@@ -168,6 +221,7 @@ export function useAppleIapSubscription({
     errorSub?: { remove: () => void };
   }>({ attached: false });
   const lastLogKeyRef = useRef<Record<string, string>>({});
+  const diagnosticSequenceRef = useRef(0);
 
   const logWhenChanged = useCallback((key: string, message: string, payload?: Record<string, unknown>) => {
     const next = payload ? JSON.stringify(payload) : message;
@@ -176,6 +230,30 @@ export function useAppleIapSubscription({
     }
     lastLogKeyRef.current[key] = next;
     debugLog(message, ...(payload ? [payload] : []));
+  }, []);
+  const pushDiagnostic = useCallback(
+    (
+      level: SubscriptionDiagnosticEntry['level'],
+      scope: string,
+      message: string,
+      details?: Record<string, unknown>
+    ) => {
+      const entry: SubscriptionDiagnosticEntry = {
+        id: `iap-${Date.now()}-${diagnosticSequenceRef.current}`,
+        timestamp: Date.now(),
+        level,
+        scope,
+        message,
+        details: sanitizeDiagnosticDetails(details),
+      };
+      diagnosticSequenceRef.current += 1;
+      setDiagnosticEvents((current) => [...current, entry].slice(-MAX_DIAGNOSTIC_EVENTS));
+    },
+    []
+  );
+  const setConnectionState = useCallback((nextState: StoreKitConnectionState) => {
+    connectionStateRef.current = nextState;
+    setStoreKitConnectionState(nextState);
   }, []);
   const pendingPurchaseRef = useRef<{
     phase: 'verifying' | 'waiting_for_storekit';
@@ -205,6 +283,26 @@ export function useAppleIapSubscription({
   ]);
 
   useEffect(() => {
+    pushDiagnostic('info', 'hook', 'Apple IAP prerequisites evaluated', {
+      enabled,
+      shouldEnable,
+      appleIapEnabled: APPLE_IAP_ENABLED,
+      canUseApplePurchaseFlow,
+      hasUserId: Boolean(userId),
+      hasWalletAddress: Boolean(walletAddress),
+      hasSignMessage: Boolean(signMessage),
+    });
+  }, [
+    canUseApplePurchaseFlow,
+    enabled,
+    pushDiagnostic,
+    shouldEnable,
+    signMessage,
+    userId,
+    walletAddress,
+  ]);
+
+  useEffect(() => {
     shouldEnableRef.current = shouldEnable;
   }, [shouldEnable]);
 
@@ -217,9 +315,12 @@ export function useAppleIapSubscription({
 
       void persistAppAccountToken(userId, normalizedToken).catch((err) => {
         console.warn('[IAP] Failed to persist appAccountToken', err);
+        pushDiagnostic('warn', 'token', 'Failed to persist Apple billing token', {
+          message: err?.message ?? String(err),
+        });
       });
     },
-    [userId]
+    [pushDiagnostic, userId]
   );
 
   const applyFallbackAppleProductIds = useCallback(() => {
@@ -229,7 +330,11 @@ export function useAppleIapSubscription({
 
     setApprovedProductIds(FALLBACK_APPLE_PRODUCT_IDS);
     setHasResolvedAppleProductIds(true);
-  }, [canUseApplePurchaseFlow]);
+    pushDiagnostic('warn', 'products', 'Using fallback Apple product IDs', {
+      approvedProductIds: FALLBACK_APPLE_PRODUCT_IDS,
+      count: FALLBACK_APPLE_PRODUCT_IDS.length,
+    });
+  }, [canUseApplePurchaseFlow, pushDiagnostic]);
 
   useEffect(() => {
     if (!canUseApplePurchaseFlow || !userId) {
@@ -243,6 +348,9 @@ export function useAppleIapSubscription({
         if (cancelled || !token) {
           return;
         }
+        pushDiagnostic('info', 'token', 'Loaded cached Apple billing token', {
+          hasToken: true,
+        });
         setAppAccountToken((current) => {
           const resolvedToken = current ?? token;
           appAccountTokenRef.current = resolvedToken;
@@ -251,12 +359,15 @@ export function useAppleIapSubscription({
       })
       .catch((err) => {
         console.warn('[IAP] Failed to load cached appAccountToken', err);
+        pushDiagnostic('warn', 'token', 'Failed to load cached Apple billing token', {
+          message: err?.message ?? String(err),
+        });
       });
 
     return () => {
       cancelled = true;
     };
-  }, [canUseApplePurchaseFlow, userId]);
+  }, [canUseApplePurchaseFlow, pushDiagnostic, userId]);
 
   const applyEntitlementResponse = useCallback(
     (entitlement?: ServerEntitlementPayload) => {
@@ -275,9 +386,17 @@ export function useAppleIapSubscription({
         setProductCatalog([]);
       }
       lastServerUpdateRef.current = getEntitlementUpdatedAt(entitlement);
+      pushDiagnostic('info', 'status', 'Applied subscription status from backend', {
+        hasSubscription: getEntitlementHasSubscription(entitlement),
+        provider: entitlement?.provider ?? null,
+        status: entitlement?.status ?? null,
+        approvedProductIds: nextApprovedProductIds,
+        approvedProductCount: nextApprovedProductIds.length,
+        hasAppAccountToken: Boolean(appleIapContext?.appAccountToken ?? appAccountTokenRef.current),
+      });
       return entitlement;
     },
-    [persistResolvedAppAccountToken]
+    [persistResolvedAppAccountToken, pushDiagnostic]
   );
 
   const fetchBestServerEntitlement = useCallback(async (): Promise<ServerEntitlementPayload> => {
@@ -285,6 +404,10 @@ export function useAppleIapSubscription({
       throw new Error('Apple subscriptions not available');
     }
 
+    pushDiagnostic('info', 'status', 'Requesting subscription status', {
+      hasUserId: Boolean(userId),
+      hasWalletAddress: Boolean(walletAddress),
+    });
     const entitlement = await fetchSubscriptionStatus(
       userId,
       walletAddress,
@@ -303,9 +426,16 @@ export function useAppleIapSubscription({
       status: entitlement?.status ?? null,
       uiState: entitlement?.ui_state ?? entitlement?.uiState ?? null,
     });
+    pushDiagnostic('info', 'status', 'Received subscription status', {
+      branch: resolveEntitlementBranch(entitlement),
+      hasSubscription: getEntitlementHasSubscription(entitlement),
+      provider: entitlement?.provider ?? null,
+      status: entitlement?.status ?? null,
+      updatedAt: getEntitlementUpdatedAt(entitlement),
+    });
 
     return entitlement;
-  }, [logWhenChanged, shouldEnable, signMessage, userId, walletAddress]);
+  }, [logWhenChanged, pushDiagnostic, shouldEnable, signMessage, userId, walletAddress]);
 
   const pollForUpdatedStatus = useCallback(
     async (previousUpdatedAt: number | null) => {
@@ -317,10 +447,20 @@ export function useAppleIapSubscription({
       let delayMs = 2000;
 
       for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        pushDiagnostic('info', 'status', 'Polling for backend subscription confirmation', {
+          attempt: attempt + 1,
+          maxAttempts,
+          delayMs,
+          previousUpdatedAt,
+        });
         const entitlement = await fetchBestServerEntitlement();
         const updatedAt = getEntitlementUpdatedAt(entitlement);
 
         if (previousUpdatedAt === null || (updatedAt && updatedAt > previousUpdatedAt)) {
+          pushDiagnostic('info', 'status', 'Backend subscription confirmation advanced', {
+            previousUpdatedAt,
+            updatedAt,
+          });
           return applyEntitlementResponse(entitlement);
         }
 
@@ -332,7 +472,7 @@ export function useAppleIapSubscription({
 
       throw new Error('Subscription update not detected');
     },
-    [applyEntitlementResponse, fetchBestServerEntitlement, shouldEnable, userId]
+    [applyEntitlementResponse, fetchBestServerEntitlement, pushDiagnostic, shouldEnable, userId]
   );
 
   const ensureServerUpdated = useCallback(
@@ -360,10 +500,28 @@ export function useAppleIapSubscription({
           '[IAP] Polling did not confirm subscription update, proceeding with optimistic state',
           pollError
         );
+        pushDiagnostic(
+          'warn',
+          'status',
+          'Backend confirmation did not advance; keeping optimistic subscription state',
+          {
+            message:
+              pollError instanceof Error
+                ? pollError.message
+                : String(pollError),
+          }
+        );
         return applyEntitlementResponse(entitlement);
       }
     },
-    [applyEntitlementResponse, logWhenChanged, pollForUpdatedStatus, shouldEnable, userId]
+    [
+      applyEntitlementResponse,
+      logWhenChanged,
+      pollForUpdatedStatus,
+      pushDiagnostic,
+      shouldEnable,
+      userId,
+    ]
   );
 
   const settlePendingPurchase = useCallback(
@@ -371,6 +529,7 @@ export function useAppleIapSubscription({
       if (!pendingPurchaseRef.current) {
         return;
       }
+      setPurchasePhase('idle');
       pendingPurchaseRef.current.resolve(result);
       if (pendingPurchaseRef.current.timeoutId) {
         clearTimeout(pendingPurchaseRef.current.timeoutId);
@@ -390,6 +549,7 @@ export function useAppleIapSubscription({
     }
 
     pendingPurchaseRef.current.phase = 'verifying';
+    setPurchasePhase('verifying');
     if (pendingPurchaseRef.current.timeoutId) {
       clearTimeout(pendingPurchaseRef.current.timeoutId);
       pendingPurchaseRef.current.timeoutId = undefined;
@@ -399,10 +559,21 @@ export function useAppleIapSubscription({
   const waitForPurchaseResult = useCallback(() => {
     if (pendingPurchaseRef.current) {
       console.warn('[IAP] Previous purchase promise still pending, forcing error');
+      pushDiagnostic(
+        'warn',
+        'purchase',
+        'A previous Apple purchase was still pending; forcing it to settle before starting another'
+      );
       settlePendingPurchase('error');
     }
 
     return new Promise<PurchaseResult>((resolve) => {
+      setPurchasePhase('waiting_for_storekit');
+      pushDiagnostic(
+        'info',
+        'purchase',
+        'Waiting for StoreKit purchase update after requestPurchase'
+      );
       const timeoutId = setTimeout(() => {
         if (
           pendingPurchaseRef.current?.resolve === resolve &&
@@ -410,6 +581,15 @@ export function useAppleIapSubscription({
         ) {
           console.warn('[IAP] Purchase flow timed out without StoreKit response');
           pendingPurchaseRef.current = null;
+          setPurchasePhase('idle');
+          pushDiagnostic(
+            'error',
+            'purchase',
+            'Purchase timed out waiting for a StoreKit purchase update',
+            {
+              timeoutMs: 60000,
+            }
+          );
           setError((prev) => prev ?? 'Purchase timed out. Please try again.');
           resolve('error');
         }
@@ -421,7 +601,7 @@ export function useAppleIapSubscription({
         phase: 'waiting_for_storekit',
       };
     });
-  }, [settlePendingPurchase, setError]);
+  }, [pushDiagnostic, settlePendingPurchase, setError]);
 
   useEffect(() => {
     return () => {
@@ -445,6 +625,7 @@ export function useAppleIapSubscription({
     }
 
     setChecking(true);
+    pushDiagnostic('info', 'status', 'Refreshing subscription state');
     try {
       debugLog('[IAP] Refreshing subscription status', { userId, shouldEnable });
       const entitlement = await fetchBestServerEntitlement();
@@ -458,6 +639,9 @@ export function useAppleIapSubscription({
     } catch (err: any) {
       console.error('[IAP] Failed to fetch subscription status', err);
       applyFallbackAppleProductIds();
+      pushDiagnostic('error', 'status', 'Failed to refresh subscription state', {
+        message: err?.message ?? String(err),
+      });
       setError(err?.message || 'Unable to load subscription status');
     } finally {
       setChecking(false);
@@ -469,6 +653,7 @@ export function useAppleIapSubscription({
     applyEntitlementResponse,
     applyFallbackAppleProductIds,
     logWhenChanged,
+    pushDiagnostic,
   ]);
 
   const openStripePortal = useCallback(async () => {
@@ -531,11 +716,15 @@ export function useAppleIapSubscription({
       setSubscription(null);
       setAppAccountToken(null);
       appAccountTokenRef.current = null;
+      connectionStateRef.current = 'idle';
       setApprovedProductIds([]);
       setHasResolvedAppleProductIds(false);
       setError(null);
       setProductCatalog([]);
       setStoreKitReady(false);
+      setPurchasePhase('idle');
+      setStoreKitConnectionState('idle');
+      setDiagnosticEvents([]);
       lastServerUpdateRef.current = null;
     }
   }, [shouldEnable]);
@@ -557,7 +746,18 @@ export function useAppleIapSubscription({
 
       for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
         try {
-          connectionStateRef.current = 'connecting';
+          setConnectionState('connecting');
+          pushDiagnostic(
+            attempt === 0 ? 'info' : 'warn',
+            'storekit',
+            attempt === 0
+              ? 'Initializing StoreKit connection'
+              : 'Retrying StoreKit connection after an earlier failure',
+            {
+              attempt: attempt + 1,
+              maxAttempts,
+            }
+          );
           logWhenChanged(
             attempt === 0 ? 'iap.init_connection' : 'iap.init_connection_retry',
             attempt === 0
@@ -567,21 +767,30 @@ export function useAppleIapSubscription({
           await initConnection();
 
           if (cancelled) {
-            connectionStateRef.current = 'ended';
+            setConnectionState('ended');
             await endConnection().catch((err) => {
               console.warn('[IAP] Failed to end StoreKit connection after cancelled init', err);
+              pushDiagnostic(
+                'warn',
+                'storekit',
+                'Failed to close StoreKit after a cancelled init',
+                {
+                  message: err?.message ?? String(err),
+                }
+              );
             });
             return;
           }
 
-          connectionStateRef.current = 'connected';
+          setConnectionState('connected');
           setStoreKitReady(true);
+          pushDiagnostic('info', 'storekit', 'StoreKit connection ready');
           setError((currentError) =>
             currentError === 'Failed to connect to App Store' ? null : currentError
           );
           return;
         } catch (err) {
-          connectionStateRef.current = 'idle';
+          setConnectionState('idle');
           setStoreKitReady(false);
 
           if (cancelled) {
@@ -590,10 +799,16 @@ export function useAppleIapSubscription({
 
           if (attempt < maxAttempts - 1) {
             console.warn('[IAP] StoreKit init failed, retrying once', err);
+            pushDiagnostic('warn', 'storekit', 'StoreKit init failed; retrying once', {
+              message: err instanceof Error ? err.message : String(err),
+            });
             continue;
           }
 
           console.error('[IAP] Failed to initialize StoreKit', err);
+          pushDiagnostic('error', 'storekit', 'Failed to initialize StoreKit', {
+            message: err instanceof Error ? err.message : String(err),
+          });
           if (!hasStripeEntitlementRef.current) {
             setError('Failed to connect to App Store');
           }
@@ -606,19 +821,22 @@ export function useAppleIapSubscription({
     return () => {
       cancelled = true;
       if (connectionStateRef.current === 'connected') {
-        connectionStateRef.current = 'ended';
+        setConnectionState('ended');
         setStoreKitReady(false);
         endConnection().catch((err) => {
           console.warn('[IAP] Failed to end StoreKit connection', err);
+          pushDiagnostic('warn', 'storekit', 'Failed to end StoreKit connection', {
+            message: err?.message ?? String(err),
+          });
         });
       } else {
         if (connectionStateRef.current === 'connecting') {
-          connectionStateRef.current = 'idle';
+          setConnectionState('idle');
         }
         logWhenChanged('iap.skip_end', '[IAP] Skipping endConnection (not connected)');
       }
     };
-  }, [canUseApplePurchaseFlow, logWhenChanged]);
+  }, [canUseApplePurchaseFlow, logWhenChanged, pushDiagnostic, setConnectionState]);
 
   useEffect(() => {
     if (!canUseApplePurchaseFlow || !storeKitReady) {
@@ -632,6 +850,9 @@ export function useAppleIapSubscription({
     const loadProducts = async () => {
       if (approvedProductIds.length === 0) {
         setProductCatalog([]);
+        pushDiagnostic('warn', 'products', 'No approved Apple product IDs available', {
+          approvedProductCount: 0,
+        });
         if (!hasStripeEntitlementRef.current) {
           setError(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
         }
@@ -639,6 +860,10 @@ export function useAppleIapSubscription({
       }
 
       try {
+        pushDiagnostic('info', 'products', 'Loading App Store subscription products', {
+          approvedProductIds,
+          approvedProductCount: approvedProductIds.length,
+        });
         const storeProducts = await fetchProducts({
           skus: [...approvedProductIds],
           type: 'subs',
@@ -658,10 +883,23 @@ export function useAppleIapSubscription({
           count: storeProducts?.length || 0,
           matchedCount: nextProductCatalog.length,
         });
+        pushDiagnostic('info', 'products', 'Loaded App Store subscription products', {
+          storeProductCount: storeProducts?.length || 0,
+          matchedCount: nextProductCatalog.length,
+          loadedProductIds: nextProductCatalog.map((product) => product.productId),
+        });
         if (nextProductCatalog.length === 0) {
           if (!hasStripeEntitlementRef.current) {
             setError(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
           }
+          pushDiagnostic(
+            'warn',
+            'products',
+            'App Store returned no backend-approved subscription products',
+            {
+              approvedProductIds,
+            }
+          );
           return;
         }
         setError((currentError) =>
@@ -669,6 +907,9 @@ export function useAppleIapSubscription({
         );
       } catch (err) {
         console.error('[IAP] Failed to fetch StoreKit products', err);
+        pushDiagnostic('error', 'products', 'Failed to load App Store subscription products', {
+          message: err instanceof Error ? err.message : String(err),
+        });
         if (!hasStripeEntitlementRef.current) {
           setError('Failed to load App Store products');
         }
@@ -681,18 +922,26 @@ export function useAppleIapSubscription({
     canUseApplePurchaseFlow,
     hasResolvedAppleProductIds,
     logWhenChanged,
+    pushDiagnostic,
     storeKitReady,
   ]);
 
   const handlePurchaseVerification = useCallback(
     async (purchase: Purchase) => {
-      if (
-        !shouldEnable ||
-        !userId ||
-        !walletAddress ||
-        !signMessage ||
-        purchaseProcessingRef.current
-      ) {
+      if (!shouldEnable || !userId || !walletAddress || !signMessage) {
+        pushDiagnostic('warn', 'purchase', 'Ignoring StoreKit purchase update because auth is unavailable', {
+          hasUserId: Boolean(userId),
+          hasWalletAddress: Boolean(walletAddress),
+          hasSignMessage: Boolean(signMessage),
+        });
+        return;
+      }
+
+      if (purchaseProcessingRef.current) {
+        pushDiagnostic('warn', 'purchase', 'Ignoring StoreKit purchase update while another verification is running', {
+          productId: purchase.productId,
+          transactionId: purchase.transactionId,
+        });
         return;
       }
 
@@ -702,6 +951,15 @@ export function useAppleIapSubscription({
         debugLog(
           '[IAP] Stripe subscription detected, ignoring StoreKit purchase update'
         );
+        pushDiagnostic(
+          'info',
+          'purchase',
+          'Ignoring StoreKit purchase update because Stripe already owns billing',
+          {
+            productId: purchase.productId,
+            transactionId: purchase.transactionId,
+          }
+        );
         settlePendingPurchase('success');
         try {
           await finishTransaction({ purchase, isConsumable: false });
@@ -709,6 +967,17 @@ export function useAppleIapSubscription({
           console.warn(
             '[IAP] Failed to finish ignored Apple purchase transaction',
             finishErr
+          );
+          pushDiagnostic(
+            'warn',
+            'purchase',
+            'Failed to finish ignored Apple purchase transaction',
+            {
+              message:
+                finishErr instanceof Error
+                  ? finishErr.message
+                  : String(finishErr),
+            }
           );
         }
         return;
@@ -718,6 +987,10 @@ export function useAppleIapSubscription({
       setLoading(true);
 
       try {
+        pushDiagnostic('info', 'purchase', 'Verifying Apple purchase with backend', {
+          productId: purchase.productId,
+          transactionId: purchase.transactionId,
+        });
         debugLog('[IAP] Verifying purchase with backend', {
           transactionId: purchase.transactionId,
           productId: purchase.productId,
@@ -745,8 +1018,20 @@ export function useAppleIapSubscription({
           console.warn(
             '[IAP] Purchase missing transaction identifier, proceeding with SKU only'
           );
+          pushDiagnostic(
+            'warn',
+            'purchase',
+            'Purchase update did not include a transaction identifier; proceeding with SKU only',
+            {
+              productId: purchase.productId,
+            }
+          );
         }
 
+        pushDiagnostic('info', 'purchase', 'Loading signed StoreKit transaction JWS', {
+          productId: storeKitSku,
+          transactionId: transactionIdentifier ?? null,
+        });
         debugLog('[IAP] Fetching StoreKit JWS', {
           sku: storeKitSku,
           transactionId: transactionIdentifier,
@@ -764,6 +1049,10 @@ export function useAppleIapSubscription({
           '[IAP] Received transaction JWS (length)',
           signedTransaction.length
         );
+        pushDiagnostic('info', 'purchase', 'Loaded signed StoreKit transaction JWS', {
+          productId: storeKitSku,
+          jwsLength: signedTransaction.length,
+        });
 
         const entitlement = await verifyApplePurchase({
           userId,
@@ -774,11 +1063,24 @@ export function useAppleIapSubscription({
           appAccountToken: token,
         });
         debugLog('[IAP] Backend verification response', entitlement);
+        pushDiagnostic('info', 'purchase', 'Backend verified Apple purchase', {
+          productId: purchase.productId,
+          provider: entitlement?.provider ?? null,
+          status: entitlement?.status ?? null,
+          tier: entitlement?.tier ?? null,
+        });
 
         await ensureServerUpdated(entitlement);
         setError(null);
+        pushDiagnostic('info', 'purchase', 'Backend subscription state refreshed after purchase', {
+          productId: purchase.productId,
+        });
         await finishTransaction({ purchase, isConsumable: false });
         debugLog('[IAP] Finished transaction for', purchase.transactionId);
+        pushDiagnostic('info', 'purchase', 'Finished StoreKit transaction', {
+          productId: purchase.productId,
+          transactionId: purchase.transactionId,
+        });
         settlePendingPurchase('success');
       } catch (err: any) {
         const parsedVerifyError =
@@ -794,6 +1096,14 @@ export function useAppleIapSubscription({
               logWhenChanged(
                 'iap.verify_expected_token',
                 '[IAP] Apple verify returned a refreshed appAccountToken',
+                {
+                  productId: purchase.productId,
+                }
+              );
+              pushDiagnostic(
+                'warn',
+                'purchase',
+                'Backend requested a refreshed Apple billing token before verification can continue',
                 {
                   productId: purchase.productId,
                 }
@@ -818,10 +1128,29 @@ export function useAppleIapSubscription({
           logWhenChanged('iap.verify_409', '[IAP] Apple verify returned 409', {
             productId: purchase.productId,
           });
+          pushDiagnostic(
+            'warn',
+            'purchase',
+            'Apple verification returned a conflict; refreshing subscription state',
+            {
+              productId: purchase.productId,
+            }
+          );
           try {
             await finishTransaction({ purchase, isConsumable: false });
           } catch (finishErr) {
             console.warn('[IAP] Failed to finish conflicted Apple purchase transaction', finishErr);
+            pushDiagnostic(
+              'warn',
+              'purchase',
+              'Failed to finish conflicted Apple purchase transaction',
+              {
+                message:
+                  finishErr instanceof Error
+                    ? finishErr.message
+                    : String(finishErr),
+              }
+            );
           }
           try {
             const latestEntitlement = await fetchBestServerEntitlement();
@@ -838,6 +1167,9 @@ export function useAppleIapSubscription({
             }
           } catch (refreshError: any) {
             console.error('[IAP] Failed to refresh subscription state after 409', refreshError);
+            pushDiagnostic('error', 'purchase', 'Failed to refresh subscription state after Apple conflict', {
+              message: refreshError?.message ?? String(refreshError),
+            });
             setError(refreshError?.message || 'Failed to refresh subscription state');
             settlePendingPurchase('error');
           }
@@ -850,12 +1182,34 @@ export function useAppleIapSubscription({
               verificationStatus: parsedVerifyError.verificationStatus ?? null,
               environment: parsedVerifyError.environment ?? null,
             });
+            pushDiagnostic(
+              'error',
+              'purchase',
+              'Apple verification is temporarily unavailable',
+              {
+                productId: purchase.productId,
+                verificationStatus:
+                  parsedVerifyError.verificationStatus ?? null,
+                environment: parsedVerifyError.environment ?? null,
+              }
+            );
             try {
               await refresh();
             } catch (refreshError) {
               console.warn(
                 '[IAP] Failed to refresh subscription state after retryable Apple verify error',
                 refreshError
+              );
+              pushDiagnostic(
+                'warn',
+                'purchase',
+                'Failed to refresh subscription state after a retryable Apple verify error',
+                {
+                  message:
+                    refreshError instanceof Error
+                      ? refreshError.message
+                      : String(refreshError),
+                }
               );
             }
             setError(
@@ -867,6 +1221,15 @@ export function useAppleIapSubscription({
           }
         }
         console.error('[IAP] Failed to verify purchase', err);
+        pushDiagnostic('error', 'purchase', 'Apple purchase verification failed', {
+          productId: purchase.productId,
+          message:
+            (err instanceof BillingApiError
+              ? getAppleVerifyErrorMessage(parseAppleVerifyError(err.body))
+              : null) ??
+            err?.message ??
+            'Purchase verification failed',
+        });
         setError(
           (err instanceof BillingApiError
             ? getAppleVerifyErrorMessage(parseAppleVerifyError(err.body))
@@ -893,6 +1256,7 @@ export function useAppleIapSubscription({
       fetchBestServerEntitlement,
       logWhenChanged,
       persistResolvedAppAccountToken,
+      pushDiagnostic,
       refresh,
     ]
   );
@@ -912,6 +1276,10 @@ export function useAppleIapSubscription({
         return;
       }
       debugLog('[IAP] Purchase updated event received', purchase);
+      pushDiagnostic('info', 'purchase', 'StoreKit purchase update event received', {
+        productId: purchase.productId,
+        transactionId: purchase.transactionId,
+      });
       await handlePurchaseVerificationRef.current(purchase);
     });
 
@@ -921,9 +1289,16 @@ export function useAppleIapSubscription({
       }
       console.error('[IAP] Purchase error', err);
       if (isUserCancelledError(err)) {
+        pushDiagnostic('info', 'purchase', 'User cancelled the Apple purchase sheet', {
+          code: err.code,
+        });
         settlePendingPurchaseRef.current('cancelled');
         return;
       }
+      pushDiagnostic('error', 'purchase', 'StoreKit reported a purchase error', {
+        code: err.code,
+        message: err.message,
+      });
       setError(err.message);
       settlePendingPurchaseRef.current('error');
     });
@@ -933,13 +1308,17 @@ export function useAppleIapSubscription({
       // Avoid removing IAP listeners during teardown; removePurchaseErrorListener
       // can crash in the simulator when the native module is already tearing down.
     };
-  }, [shouldEnable]);
+  }, [pushDiagnostic, shouldEnable]);
 
   const subscribe = useCallback<
     UseSubscriptionReturn['subscribe']
   >(
     async (params) => {
       if (!shouldEnable || !userId) {
+        pushDiagnostic('error', 'purchase', 'Apple purchase blocked because billing is unavailable', {
+          hasUserId: Boolean(userId),
+          shouldEnable,
+        });
         throw new Error('Apple subscriptions not available');
       }
 
@@ -948,6 +1327,11 @@ export function useAppleIapSubscription({
           debugLog(
             '[IAP] Stripe subscription detected – opening customer portal instead of Apple purchase'
           );
+          pushDiagnostic(
+            'info',
+            'purchase',
+            'Opening Stripe billing portal instead of Apple purchase because Stripe owns billing'
+          );
           await openStripePortal();
           return 'success';
         } catch (err: any) {
@@ -955,6 +1339,9 @@ export function useAppleIapSubscription({
             '[IAP] Failed to open Stripe customer portal from subscribe() guard',
             err
           );
+          pushDiagnostic('error', 'purchase', 'Failed to open Stripe billing portal', {
+            message: err?.message ?? String(err),
+          });
           setError(err?.message || 'Unable to open Stripe customer portal');
           Alert.alert(
             'Subscription Error',
@@ -966,17 +1353,30 @@ export function useAppleIapSubscription({
 
       if (!APPLE_IAP_ENABLED) {
         const message = 'Apple subscriptions are disabled in this build.';
+        pushDiagnostic('error', 'purchase', message);
         setError(message);
         throw new Error(message);
       }
 
       const tier = params?.tier ?? 'basic';
       if (!storeKitReady || !hasResolvedAppleProductIds) {
+        pushDiagnostic(
+          'warn',
+          'purchase',
+          'Apple purchase blocked while App Store products are still loading',
+          {
+            storeKitReady,
+            hasResolvedAppleProductIds,
+          }
+        );
         setError(APPLE_PRODUCTS_LOADING_MESSAGE);
         throw new Error(APPLE_PRODUCTS_LOADING_MESSAGE);
       }
 
       if (approvedProductIds.length === 0) {
+        pushDiagnostic('error', 'purchase', 'Apple purchase blocked because no approved products were resolved', {
+          approvedProductCount: 0,
+        });
         setError(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
         throw new Error(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
       }
@@ -987,12 +1387,26 @@ export function useAppleIapSubscription({
         tier,
       });
       if (!productId) {
+        pushDiagnostic(
+          'error',
+          'purchase',
+          'Apple purchase blocked because the selected plan is missing from the App Store catalog',
+          {
+            tier,
+            approvedProductIds,
+            loadedProductIds: productCatalog.map((product) => product.productId),
+          }
+        );
         setError(APPLE_PLAN_UNAVAILABLE_MESSAGE);
         throw new Error(APPLE_PLAN_UNAVAILABLE_MESSAGE);
       }
 
       let token = appAccountTokenRef.current ?? undefined;
       if (!token) {
+        pushDiagnostic('info', 'purchase', 'Refreshing Apple billing context before purchase', {
+          tier,
+          productId,
+        });
         try {
           await refresh();
         } catch (refreshError) {
@@ -1000,11 +1414,26 @@ export function useAppleIapSubscription({
             '[IAP] Failed to refresh Apple billing context before purchase',
             refreshError
           );
+          pushDiagnostic('warn', 'purchase', 'Failed to refresh Apple billing context before purchase', {
+            message:
+              refreshError instanceof Error
+                ? refreshError.message
+                : String(refreshError),
+          });
         }
         token = appAccountTokenRef.current ?? undefined;
       }
 
       if (!token) {
+        pushDiagnostic(
+          'error',
+          'purchase',
+          'Apple purchase blocked because appAccountToken is still missing',
+          {
+            tier,
+            productId,
+          }
+        );
         setError(APPLE_CONTEXT_LOADING_MESSAGE);
         return 'error';
       }
@@ -1014,6 +1443,11 @@ export function useAppleIapSubscription({
       const purchaseResultPromise = waitForPurchaseResult();
 
       try {
+        pushDiagnostic('info', 'purchase', 'Starting Apple purchase request', {
+          tier,
+          productId,
+          hasAppAccountToken: Boolean(token),
+        });
         debugLog('[IAP] Starting purchase', {
           tier,
           productId,
@@ -1034,16 +1468,29 @@ export function useAppleIapSubscription({
           },
         });
         debugLog('[IAP] requestPurchase invoked successfully');
+        pushDiagnostic('info', 'purchase', 'requestPurchase invoked successfully', {
+          tier,
+          productId,
+        });
         const outcome = await purchaseResultPromise;
         return outcome;
       } catch (err: any) {
         console.error('[IAP] Failed to start purchase', err);
         if (err?.code === 'E_USER_CANCELLED') {
+          pushDiagnostic('info', 'purchase', 'User cancelled Apple purchase before StoreKit update', {
+            tier,
+            productId,
+          });
           settlePendingPurchase('cancelled');
           await purchaseResultPromise;
           return 'cancelled';
         }
         settlePendingPurchase('error');
+        pushDiagnostic('error', 'purchase', 'Failed to start Apple purchase request', {
+          tier,
+          productId,
+          message: err?.message ?? String(err),
+        });
         setError(err?.message || 'Unable to start purchase');
         await purchaseResultPromise;
         return 'error';
@@ -1063,6 +1510,7 @@ export function useAppleIapSubscription({
       settlePendingPurchase,
       hasStripeEntitlement,
       openStripePortal,
+      pushDiagnostic,
     ]
   );
 
@@ -1094,16 +1542,26 @@ export function useAppleIapSubscription({
 
   const restorePurchases = useCallback(async () => {
     if (!shouldEnable || !userId) {
+      pushDiagnostic('error', 'restore', 'Restore blocked because Apple billing is unavailable', {
+        hasUserId: Boolean(userId),
+        shouldEnable,
+      });
       throw new Error('Apple subscriptions not available');
     }
 
     if (!APPLE_IAP_ENABLED) {
+      pushDiagnostic('error', 'restore', 'Restore blocked because Apple subscriptions are disabled');
       throw new Error('Apple subscriptions are disabled in this build.');
     }
 
     if (hasStripeEntitlement) {
       debugLog(
         '[IAP] Stripe subscription detected, skipping Apple purchase restore'
+      );
+      pushDiagnostic(
+        'info',
+        'restore',
+        'Skipping Apple restore because Stripe already owns billing'
       );
       return;
     }
@@ -1113,8 +1571,12 @@ export function useAppleIapSubscription({
 
     try {
       debugLog('[IAP] Restoring purchases…');
+      pushDiagnostic('info', 'restore', 'Loading available Apple purchases for restore');
       const purchases = await getAvailablePurchases();
       debugLog('[IAP] Available purchases from StoreKit:', purchases);
+      pushDiagnostic('info', 'restore', 'Loaded available Apple purchases', {
+        purchaseCount: purchases.length,
+      });
       const approvedProductIdSet = new Set(approvedProductIds);
       const matching = purchases.filter((purchase) =>
         approvedProductIdSet.has(purchase.productId)
@@ -1122,6 +1584,10 @@ export function useAppleIapSubscription({
 
       if (!matching.length) {
         debugLog('[IAP] No matching Apple subscriptions to restore, refreshing status');
+        pushDiagnostic('warn', 'restore', 'No matching approved Apple purchases were found to restore', {
+          approvedProductIds,
+          purchaseCount: purchases.length,
+        });
         await refresh();
         return;
       }
@@ -1141,11 +1607,24 @@ export function useAppleIapSubscription({
         debugLog(
           '[IAP] Apple subscription already recorded and no newer transaction found; refreshing status only'
         );
+        pushDiagnostic(
+          'info',
+          'restore',
+          'Skipping purchase replay because subscription state already looks current',
+          {
+            latestTransactionDate: latestTx,
+            lastSubscriptionUpdate: lastUpdate,
+          }
+        );
         await refresh();
         return;
       }
 
       debugLog('[IAP] Restoring matching purchases', matching);
+      pushDiagnostic('info', 'restore', 'Replaying restored Apple purchases', {
+        matchingCount: matching.length,
+        productIds: matching.map((purchase) => purchase.productId),
+      });
       const purchasesToReplay = [...matching].sort(
         (left, right) =>
           Number(left.transactionDate ?? 0) - Number(right.transactionDate ?? 0)
@@ -1156,8 +1635,12 @@ export function useAppleIapSubscription({
       }
 
       await refresh();
+      pushDiagnostic('info', 'restore', 'Restore purchases completed');
     } catch (err: any) {
       console.error('[IAP] Failed to restore purchases', err);
+      pushDiagnostic('error', 'restore', 'Restore purchases failed', {
+        message: err?.message ?? String(err),
+      });
       setError(err?.message || 'Restore failed');
       throw err;
     } finally {
@@ -1170,6 +1653,7 @@ export function useAppleIapSubscription({
     handlePurchaseVerification,
     hasStripeEntitlement,
     approvedProductIds,
+    pushDiagnostic,
     subscription,
   ]);
 
@@ -1186,6 +1670,59 @@ export function useAppleIapSubscription({
     };
   }, [subscription]);
 
+  const diagnostics: SubscriptionDiagnostics = useMemo(
+    () => ({
+      summary: {
+        hookEnabled: enabled,
+        shouldEnable,
+        canUseApplePurchaseFlow,
+        hasUserId: Boolean(userId),
+        hasWalletAddress: Boolean(walletAddress),
+        hasSignMessage: Boolean(signMessage),
+        storeKitConnection: storeKitConnectionState,
+        storeKitReady,
+        purchasePhase,
+        hasResolvedAppleProductIds,
+        approvedProductCount: approvedProductIds.length,
+        approvedProductIds:
+          approvedProductIds.length > 0 ? approvedProductIds.join(', ') : '(none)',
+        loadedProductCount: productCatalog.length,
+        loadedProductIds:
+          productCatalog.length > 0
+            ? productCatalog.map((product) => product.productId).join(', ')
+            : '(none)',
+        hasAppAccountToken: Boolean(appAccountToken),
+        loading,
+        checking,
+        hasSubscription: Boolean(subscription?.hasSubscription),
+        subscriptionProvider: subscription?.provider ?? null,
+        subscriptionStatus: subscription?.status ?? null,
+        lastError: error ?? null,
+      },
+      events: diagnosticEvents,
+    }),
+    [
+      enabled,
+      shouldEnable,
+      canUseApplePurchaseFlow,
+      userId,
+      walletAddress,
+      signMessage,
+      storeKitConnectionState,
+      storeKitReady,
+      purchasePhase,
+      hasResolvedAppleProductIds,
+      approvedProductIds,
+      productCatalog,
+      appAccountToken,
+      loading,
+      checking,
+      subscription,
+      error,
+      diagnosticEvents,
+    ]
+  );
+
   if (!shouldEnable) {
     return {
       subscription: null,
@@ -1196,6 +1733,7 @@ export function useAppleIapSubscription({
       provider: 'unknown',
       status: defaultStatus,
       isLoading: false,
+      diagnostics,
       subscribe: async () => 'error',
       manageSubscription: async () => undefined,
       refresh: async () => undefined,
@@ -1216,6 +1754,7 @@ export function useAppleIapSubscription({
       ? 'apple'
       : 'unknown',
     productCatalog,
+    diagnostics,
     status: legacyStatus,
     isLoading: loading || checking,
     subscribe,
