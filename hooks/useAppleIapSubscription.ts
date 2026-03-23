@@ -30,6 +30,8 @@ import {
   BillingApiError,
   createStripePortalSession,
   fetchSubscriptionStatus,
+  getAppleVerifyErrorMessage,
+  parseAppleVerifyError,
   resolveAppleIapContext,
   type SubscriptionStatusResponse,
   verifyApplePurchase,
@@ -668,8 +670,38 @@ export function useAppleIapSubscription({
           }
           return;
         }
+        if (err instanceof BillingApiError) {
+          const parsedVerifyError = parseAppleVerifyError(err.body);
+          if (parsedVerifyError?.retryable) {
+            logWhenChanged('iap.verify_retryable', '[IAP] Apple verify returned retryable error', {
+              productId: purchase.productId,
+              verificationStatus: parsedVerifyError.verificationStatus ?? null,
+              environment: parsedVerifyError.environment ?? null,
+            });
+            try {
+              await refresh();
+            } catch (refreshError) {
+              console.warn(
+                '[IAP] Failed to refresh subscription state after retryable Apple verify error',
+                refreshError
+              );
+            }
+            setError(
+              getAppleVerifyErrorMessage(parsedVerifyError) ??
+                'Apple server verification is temporarily unavailable. Please try again shortly.'
+            );
+            settlePendingPurchase('error');
+            return;
+          }
+        }
         console.error('[IAP] Failed to verify purchase', err);
-        setError(err?.message || 'Purchase verification failed');
+        setError(
+          (err instanceof BillingApiError
+            ? getAppleVerifyErrorMessage(parseAppleVerifyError(err.body))
+            : null) ??
+            err?.message ??
+            'Purchase verification failed'
+        );
         settlePendingPurchase('error');
       } finally {
         purchaseProcessingRef.current = false;

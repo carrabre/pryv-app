@@ -81,6 +81,26 @@ export interface ResolvedAppleIapContext {
   productIds: string[];
 }
 
+export interface AppleVerifyErrorResponse {
+  error?: string;
+  code?: 'APPLE_VERIFICATION_INVALID' | 'APPLE_VERIFICATION_RETRYABLE' | string;
+  retryable?: boolean;
+  verificationStatus?: string;
+  verification_status?: string;
+  environment?: AppleEnvironment | string;
+  expectedAppAccountToken?: string;
+  expected_app_account_token?: string;
+}
+
+export interface ParsedAppleVerifyError {
+  error?: string;
+  code?: AppleVerifyErrorResponse['code'];
+  retryable: boolean;
+  verificationStatus?: string;
+  environment?: AppleEnvironment | string;
+  expectedAppAccountToken?: string;
+}
+
 export class BillingApiError extends Error {
   status: number;
   body: unknown;
@@ -130,6 +150,9 @@ const normalizeProductIds = (value: unknown): string[] => {
   )];
 };
 
+const getOptionalString = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() ? value.trim() : undefined;
+
 export function resolveAppleIapContext(
   payload?: Pick<
     SubscriptionStatusResponse,
@@ -159,6 +182,56 @@ export function resolveAppleIapContext(
     appAccountToken,
     productIds,
   };
+}
+
+export function parseAppleVerifyError(
+  payload: unknown
+): ParsedAppleVerifyError | null {
+  if (!payload || typeof payload !== 'object') {
+    return null;
+  }
+
+  const record = payload as AppleVerifyErrorResponse;
+  const code = getOptionalString(record.code);
+  const error = getOptionalString(record.error);
+  const verificationStatus = getOptionalString(
+    record.verificationStatus ?? record.verification_status
+  );
+  const environment = getOptionalString(record.environment);
+  const expectedAppAccountToken = getOptionalString(
+    record.expectedAppAccountToken ?? record.expected_app_account_token
+  );
+  const retryable =
+    record.retryable === true ||
+    code === 'APPLE_VERIFICATION_RETRYABLE' ||
+    verificationStatus === 'retryable_verification_failure';
+
+  if (!code && !error && !verificationStatus && !environment && !expectedAppAccountToken) {
+    return null;
+  }
+
+  return {
+    error,
+    code,
+    retryable,
+    verificationStatus,
+    environment,
+    expectedAppAccountToken,
+  };
+}
+
+export function getAppleVerifyErrorMessage(
+  parsedError?: ParsedAppleVerifyError | null
+): string | null {
+  if (!parsedError) {
+    return null;
+  }
+
+  if (parsedError.code === 'APPLE_VERIFICATION_RETRYABLE' || parsedError.retryable) {
+    return 'Apple server verification is temporarily unavailable. Your purchase has not synced yet. Pull to refresh or use Restore Purchases in a moment.';
+  }
+
+  return parsedError.error ?? null;
 }
 
 export async function fetchSubscriptionStatus(
