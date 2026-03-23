@@ -134,6 +134,9 @@ export function SubscriptionScreen() {
     !checking &&
     !loading &&
     pricingPlans.length === 0;
+  const hasRetryableAppleVerificationError =
+    typeof error === 'string' &&
+    error.toLowerCase().includes('server verification is temporarily unavailable');
   const screenTitle = isSubscriptionStatePending
     ? 'Checking Your Subscription'
     : stripeManagedAccount
@@ -630,7 +633,9 @@ export function SubscriptionScreen() {
         {/* Help Text */}
         <View style={styles.helpContainer}>
           <Text style={[styles.helpText, { color: subtext }]}>
-            {isSubscriptionStatePending
+            {hasRetryableAppleVerificationError
+              ? 'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Refresh after a moment or use Restore Purchases to replay the transaction.'
+              : isSubscriptionStatePending
               ? 'We are refreshing your billing state before showing Apple purchase options.'
               : stripeManagedAccount
               ? 'Use the Stripe portal to manage billing for this account.'
