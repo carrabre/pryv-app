@@ -1666,7 +1666,8 @@ export default function ChatScreen() {
     }
 
     const pendingRequest =
-      getPendingRequestForChat(chatId, { includeFailed: true }) || latestPendingRequest;
+      getPendingRequestForChat(chatId, { includeFailed: true }) ||
+      (latestPendingRequest?.chatId === chatId ? latestPendingRequest : null);
     if (!pendingRequest) {
       return;
     }
@@ -1679,13 +1680,9 @@ export default function ChatScreen() {
       return;
     }
 
+    // Do not auto-select or auto-recover another chat on cold launch.
+    // Recovery begins only once the affected chat is actually open.
     if (pendingRequest.chatId !== chatId) {
-      const currentChatHasContent = messages.length > 0 || Boolean(dataStream?.content);
-      if (currentChatHasContent || status !== 'ready') {
-        return;
-      }
-
-      void selectChatById(pendingRequest.chatId, { respectStreamingGuard: false });
       return;
     }
 
@@ -1697,14 +1694,11 @@ export default function ChatScreen() {
     void reconcileChatAfterResume('resume');
   }, [
     chatId,
-    dataStream?.content,
     getPendingRequestForChat,
     latestPendingRequest,
-    messages.length,
     normalizedRouteChatId,
     pendingRequestsReady,
     reconcileChatAfterResume,
-    selectChatById,
     status,
     userHash,
     inFlightRequestId,
