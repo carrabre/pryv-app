@@ -63,6 +63,7 @@ import {
   fetchSubscriptionStatus,
   verifyApplePurchase,
 } from '@/subscriptions/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getApprovedAppleProductIds,
   getApplePurchaseProductId,
@@ -81,6 +82,10 @@ const mockFetchSubscriptionStatus =
   fetchSubscriptionStatus as jest.MockedFunction<typeof fetchSubscriptionStatus>;
 const mockVerifyApplePurchase =
   verifyApplePurchase as jest.MockedFunction<typeof verifyApplePurchase>;
+const mockAsyncStorage = AsyncStorage as {
+  getItem: jest.Mock;
+  setItem: jest.Mock;
+};
 
 const baseEntitlement = {
   has_subscription: false,
@@ -139,6 +144,8 @@ describe('apple IAP subscription helpers', () => {
     purchaseUpdatedCallback = null;
     purchaseErrorCallback = null;
 
+    mockAsyncStorage.getItem.mockResolvedValue(null);
+    mockAsyncStorage.setItem.mockResolvedValue(undefined);
     mockInitConnection.mockResolvedValue(undefined as never);
     mockEndConnection.mockResolvedValue(undefined as never);
     mockFetchSubscriptionStatus.mockResolvedValue(baseEntitlement as never);
@@ -258,6 +265,31 @@ describe('apple IAP subscription helpers', () => {
         productId: 'pryv.basic',
       }),
     ]);
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('blocks Apple checkout until a backend-issued appAccountToken is available', async () => {
+    mockFetchSubscriptionStatus.mockRejectedValue(new Error('status timeout'));
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let result: 'cancelled' | 'error' | 'success' = 'success';
+    await act(async () => {
+      result = await latestHookState!.subscribe({ tier: 'basic' });
+    });
+
+    expect(result).toBe('error');
+    expect(mockRequestPurchase).not.toHaveBeenCalled();
+    expect(latestHookState?.error).toBe(
+      'Apple billing is still syncing. Pull to refresh and try again in a moment.'
+    );
 
     act(() => {
       tree!.unmount();

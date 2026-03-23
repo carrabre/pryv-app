@@ -166,15 +166,38 @@ export interface VerifyApplePurchaseRequest {
 export const getAppAccountTokenStorageKey = (userId: string) =>
   `${APP_ACCOUNT_TOKEN_PREFIX}${userId}`;
 
-export async function getOrCreateAppAccountToken(userId: string): Promise<string> {
+export async function getStoredAppAccountToken(
+  userId: string
+): Promise<string | null> {
   const key = getAppAccountTokenStorageKey(userId);
   const existing = await AsyncStorage.getItem(key);
+  if (!existing || !existing.trim()) {
+    return null;
+  }
+  return existing.trim();
+}
+
+export async function persistAppAccountToken(
+  userId: string,
+  token: string
+): Promise<string> {
+  const normalizedToken = token.trim();
+  if (!normalizedToken) {
+    throw new Error('appAccountToken is required');
+  }
+
+  const key = getAppAccountTokenStorageKey(userId);
+  await AsyncStorage.setItem(key, normalizedToken);
+  return normalizedToken;
+}
+
+export async function getOrCreateAppAccountToken(userId: string): Promise<string> {
+  const existing = await getStoredAppAccountToken(userId);
   if (existing) {
     return existing;
   }
   const token = generateUuid();
-  await AsyncStorage.setItem(key, token);
-  return token;
+  return persistAppAccountToken(userId, token);
 }
 
 const normalizeProductIds = (value: unknown): string[] => {

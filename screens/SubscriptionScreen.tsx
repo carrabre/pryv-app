@@ -55,6 +55,7 @@ export function SubscriptionScreen() {
     isAuthenticated,
     canSignAuthenticatedRequests,
     isLoading: authLoading,
+    refreshUser,
   } = useAccount();
   const background = useThemeColor({}, 'background');
   const text = useThemeColor({}, 'text');
@@ -197,7 +198,7 @@ export function SubscriptionScreen() {
       const result = await subscribe({ tier, priceId });
       
       if (result === 'success') {
-        await refresh();
+        await Promise.all([refresh(), refreshUser()]);
         Alert.alert(
           'Subscription Updated',
           'Thank you for subscribing! Your subscription will be active shortly.',
@@ -251,7 +252,7 @@ export function SubscriptionScreen() {
     try {
       console.log('♻️ [SUBSCRIPTION_SCREEN] Restore purchases clicked');
       await restorePurchases();
-      await refresh();
+      await Promise.all([refresh(), refreshUser()]);
       console.log('✅ [SUBSCRIPTION_SCREEN] Restore complete, subscription refreshed');
     } catch (err: any) {
       console.error('❌ [SUBSCRIPTION_SCREEN] Restore error:', err);
