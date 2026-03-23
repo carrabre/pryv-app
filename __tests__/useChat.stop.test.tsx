@@ -22,12 +22,13 @@ jest.mock('@/utils/haptics', () => ({
 }));
 
 jest.mock('@/constants/api', () => ({
-  buildTeeEnclaveUrl: jest.fn(() => 'https://tee.test/prompt'),
+  buildTeeEnclaveUrl: jest.fn((path: string) => `https://tee.test${path}`),
   MAX_VIDEO_FILES: 1,
   MAX_VISION_IMAGES: 5,
 }));
 
 jest.mock('@/utils/api', () => ({
+  attachWalletQueryAuth: jest.fn(),
   buildApiHeaders: jest.fn(() => ({ 'Content-Type': 'application/json' })),
   buildAuthMessage: jest.fn((action: string) => `auth:${action}`),
   buildWalletAuthHeaders: jest.fn(() => ({ 'x-auth-sig': 'sig' })),
@@ -36,15 +37,19 @@ jest.mock('@/utils/api', () => ({
 }));
 
 describe('useChat stop behavior', () => {
+  let originalFetch: typeof global.fetch | undefined;
+
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     mockGeneratedIdCounter = 0;
     mockGeneratedUuidCounter = 0;
+    originalFetch = global.fetch;
   });
 
   afterEach(() => {
     jest.useRealTimers();
+    global.fetch = originalFetch;
   });
 
   it('keeps the streamed partial assistant text when the request is stopped', async () => {
@@ -119,6 +124,114 @@ describe('useChat stop behavior', () => {
       metadata: {
         stoppedEarly: true,
       },
+    });
+  });
+
+  it('resumes a recoverable pre-first-byte disconnect and keeps rendering tokens as they arrive', async () => {
+    const transportError = Object.assign(new Error('Network request failed'), {
+      name: 'NdjsonTransportError',
+      kind: 'network',
+      status: 0,
+      statusText: '',
+      responseTextLength: 0,
+      hadData: false,
+      recoverable: true,
+    });
+    let releaseCompletion: (() => void) | null = null;
+
+    mockStreamNdjson.mockImplementation((url: string) => {
+      if (url === 'https://tee.test/prompt') {
+        return (async function* () {
+          throw transportError;
+        })();
+      }
+
+      if (url === 'https://tee.test/prompt/jobs/job-1/stream?userId=' + 'a'.repeat(64)) {
+        return (async function* () {
+          yield { w: ['Hello'] };
+          await new Promise<void>((resolve) => {
+            releaseCompletion = resolve;
+          });
+          yield { w: ['world'] };
+          yield {
+            complete: true,
+            assistantMessage: {
+              id: 'assistant-1',
+              content: 'Hello world',
+              createdAt: 456,
+            },
+          };
+        })();
+      }
+
+      throw new Error(`Unexpected stream URL: ${url}`);
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          jobId: 'job-1',
+          requestId: 'generated-uuid-2',
+          userId: 'a'.repeat(64),
+          chatId: 'generated-id-1',
+          status: 'running',
+          assistantMessageId: 'assistant-1',
+          output: '',
+          createdAt: 123,
+          updatedAt: 234,
+        }),
+    } as Response);
+
+    let latest: UseChatReturn | null = null;
+
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    const prompt = latest!.buildPromptRequest('Test prompt');
+    let sendPromise: Promise<unknown>;
+
+    await act(async () => {
+      sendPromise = latest!.sendPromptRequest({
+        promptPayload: prompt.promptPayload,
+        userMessage: prompt.userMessage,
+      });
+
+      jest.advanceTimersByTime(100);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/prompt/requests/'),
+      expect.objectContaining({ method: 'GET' })
+    );
+    expect(latest!.status).toBe('streaming');
+    expect(latest!.dataStream?.content).toBe('Hello');
+
+    await act(async () => {
+      releaseCompletion?.();
+      await Promise.resolve();
+      await Promise.resolve();
+      await sendPromise!;
+    });
+
+    expect(latest!.status).toBe('ready');
+    expect(latest!.dataStream).toBeNull();
+    expect(latest!.messages.at(-1)).toMatchObject({
+      role: 'assistant',
+      content: 'Hello world',
     });
   });
 });
