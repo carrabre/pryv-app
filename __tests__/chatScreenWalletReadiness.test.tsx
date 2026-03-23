@@ -56,6 +56,11 @@ jest.mock('@/hooks/useThemeColor', () => ({
   useThemeColor: (...args: unknown[]) => mockUseThemeColor(...args),
 }));
 
+jest.mock('@/constants/api', () => ({
+  buildTeeEnclaveUrl: jest.fn((path: string) => `https://tee.test${path}`),
+  MAX_PDF_PAGES: 5,
+}));
+
 jest.mock('@/components/chat/MultimodalInput', () => ({
   MultimodalInput: (props: unknown) => mockMultimodalInput(props),
 }));
@@ -100,10 +105,12 @@ jest.mock('@/utils/diagnostics', () => ({
 
 describe('ChatScreen wallet readiness', () => {
   let appStateListener: ((state: string) => void) | null = null;
+  let originalFetch: typeof global.fetch | undefined;
 
   beforeEach(() => {
     jest.clearAllMocks();
     appStateListener = null;
+    originalFetch = global.fetch;
     jest.spyOn(AppState, 'addEventListener').mockImplementation(
       ((type: string, listener: (state: string) => void) => {
         if (type === 'change') {
@@ -173,6 +180,10 @@ describe('ChatScreen wallet readiness', () => {
       getPendingRequestForChat: jest.fn(),
       markPendingRequestFailed: jest.fn(),
     });
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
   });
 
   it('keeps the composer interactive while send stays disabled until wallet signing is ready', () => {
@@ -325,5 +336,179 @@ describe('ChatScreen wallet readiness', () => {
     expect(markPendingRequestFailed).not.toHaveBeenCalled();
     expect(JSON.stringify(tree!.toJSON())).toContain('Generating');
     expect(JSON.stringify(tree!.toJSON())).not.toContain('Reconnecting');
+  });
+
+  it('does not auto-select or auto-recover a different chat on cold launch', () => {
+    const fetchChat = jest.fn();
+    const pendingRequest = {
+      requestId: 'req-pending',
+      userId: 'a'.repeat(64),
+      chatId: 'chat-2',
+      startedAt: 123,
+      updatedAt: 456,
+      status: 'accepted' as const,
+      retryCount: 0,
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      isAuthenticated: true,
+      isWalletAutoConnecting: false,
+      userHash: 'a'.repeat(64),
+      canSignAuthenticatedRequests: true,
+    });
+    mockUseChatHistoryContext.mockReturnValue({
+      fetchChat,
+      refreshHistory: jest.fn(),
+      upsertLocalChat: jest.fn(),
+      updateLocalChatTitle: jest.fn(),
+      cacheChatPiiParameters: jest.fn(),
+      cacheMessagePiiSegments: jest.fn(),
+      getCachedChatPiiParameters: jest.fn(),
+      getCachedMessagePiiSegments: jest.fn(),
+    });
+    mockUseChatContext.mockReturnValue({
+      messages: [],
+      status: 'ready',
+      dataStream: null,
+      chatId: 'chat-1',
+      buildPromptRequest: jest.fn(),
+      sendPromptRequest: jest.fn(),
+      stop: jest.fn(),
+      loadChat: jest.fn(),
+      startNewChat: jest.fn(),
+      limitInfo: null,
+      entitlementState: null,
+      setMessages: jest.fn(),
+      streamingChatId: null,
+      registerPendingTitle: jest.fn(),
+      inFlightRequestId: null,
+      pendingRequestsReady: true,
+      latestPendingRequest: pendingRequest,
+      trackPendingRequest: jest.fn(),
+      patchPendingRequest: jest.fn(),
+      clearPendingRequest: jest.fn(),
+      clearPendingRequestForChat: jest.fn(),
+      getPendingRequestForChat: jest.fn().mockReturnValue(undefined),
+      markPendingRequestFailed: jest.fn(),
+    });
+
+    let tree: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(<ChatScreen />);
+    });
+
+    expect(fetchChat).not.toHaveBeenCalled();
+    expect(JSON.stringify(tree!.toJSON())).not.toContain('Generating');
+  });
+
+  it('starts recovery once the pending chat becomes active', async () => {
+    const pendingRequest = {
+      requestId: 'req-pending',
+      userId: 'a'.repeat(64),
+      chatId: 'chat-2',
+      startedAt: 123,
+      updatedAt: 456,
+      status: 'accepted' as const,
+      retryCount: 0,
+    };
+    const fetchChat = jest.fn();
+    global.fetch = jest.fn(
+      () =>
+        new Promise(() => {
+          return undefined;
+        })
+    ) as typeof global.fetch;
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn().mockResolvedValue('sig'),
+      },
+      isAuthenticated: true,
+      isWalletAutoConnecting: false,
+      userHash: 'a'.repeat(64),
+      canSignAuthenticatedRequests: true,
+    });
+    mockUseChatHistoryContext.mockReturnValue({
+      fetchChat,
+      refreshHistory: jest.fn(),
+      upsertLocalChat: jest.fn(),
+      updateLocalChatTitle: jest.fn(),
+      cacheChatPiiParameters: jest.fn(),
+      cacheMessagePiiSegments: jest.fn(),
+      getCachedChatPiiParameters: jest.fn(),
+      getCachedMessagePiiSegments: jest.fn(),
+    });
+    mockUseChatContext.mockReturnValue({
+      messages: [],
+      status: 'ready',
+      dataStream: null,
+      chatId: 'chat-1',
+      buildPromptRequest: jest.fn(),
+      sendPromptRequest: jest.fn(),
+      stop: jest.fn(),
+      loadChat: jest.fn(),
+      startNewChat: jest.fn(),
+      limitInfo: null,
+      entitlementState: null,
+      setMessages: jest.fn(),
+      streamingChatId: null,
+      registerPendingTitle: jest.fn(),
+      inFlightRequestId: null,
+      pendingRequestsReady: true,
+      latestPendingRequest: pendingRequest,
+      trackPendingRequest: jest.fn(),
+      patchPendingRequest: jest.fn().mockResolvedValue(undefined),
+      clearPendingRequest: jest.fn(),
+      clearPendingRequestForChat: jest.fn(),
+      getPendingRequestForChat: jest.fn().mockReturnValue(undefined),
+      markPendingRequestFailed: jest.fn(),
+    });
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<ChatScreen />);
+    });
+
+    expect(JSON.stringify(tree!.toJSON())).not.toContain('Generating');
+
+    mockUseChatContext.mockReturnValue({
+      messages: [],
+      status: 'ready',
+      dataStream: null,
+      chatId: 'chat-2',
+      buildPromptRequest: jest.fn(),
+      sendPromptRequest: jest.fn(),
+      stop: jest.fn(),
+      loadChat: jest.fn(),
+      startNewChat: jest.fn(),
+      limitInfo: null,
+      entitlementState: null,
+      setMessages: jest.fn(),
+      streamingChatId: null,
+      registerPendingTitle: jest.fn(),
+      inFlightRequestId: null,
+      pendingRequestsReady: true,
+      latestPendingRequest: pendingRequest,
+      trackPendingRequest: jest.fn(),
+      patchPendingRequest: jest.fn().mockResolvedValue(undefined),
+      clearPendingRequest: jest.fn(),
+      clearPendingRequestForChat: jest.fn(),
+      getPendingRequestForChat: jest.fn().mockImplementation((chatId: string) =>
+        chatId === 'chat-2' ? pendingRequest : undefined
+      ),
+      markPendingRequestFailed: jest.fn(),
+    });
+
+    await act(async () => {
+      tree!.update(<ChatScreen />);
+      await Promise.resolve();
+    });
+
+    expect(JSON.stringify(tree!.toJSON())).toContain('Generating');
   });
 });

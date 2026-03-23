@@ -164,6 +164,7 @@ export function useAppleIapSubscription({
     debugLog(message, ...(payload ? [payload] : []));
   }, []);
   const pendingPurchaseRef = useRef<{
+    phase: 'verifying' | 'waiting_for_storekit';
     resolve: (result: PurchaseResult) => void;
     timeoutId?: ReturnType<typeof setTimeout>;
   } | null>(null);
@@ -314,6 +315,18 @@ export function useAppleIapSubscription({
     settlePendingPurchaseRef.current = settlePendingPurchase;
   }, [settlePendingPurchase]);
 
+  const beginPendingPurchaseVerification = useCallback(() => {
+    if (!pendingPurchaseRef.current) {
+      return;
+    }
+
+    pendingPurchaseRef.current.phase = 'verifying';
+    if (pendingPurchaseRef.current.timeoutId) {
+      clearTimeout(pendingPurchaseRef.current.timeoutId);
+      pendingPurchaseRef.current.timeoutId = undefined;
+    }
+  }, []);
+
   const waitForPurchaseResult = useCallback(() => {
     if (pendingPurchaseRef.current) {
       console.warn('[IAP] Previous purchase promise still pending, forcing error');
@@ -322,7 +335,10 @@ export function useAppleIapSubscription({
 
     return new Promise<PurchaseResult>((resolve) => {
       const timeoutId = setTimeout(() => {
-        if (pendingPurchaseRef.current?.resolve === resolve) {
+        if (
+          pendingPurchaseRef.current?.resolve === resolve &&
+          pendingPurchaseRef.current.phase === 'waiting_for_storekit'
+        ) {
           console.warn('[IAP] Purchase flow timed out without StoreKit response');
           pendingPurchaseRef.current = null;
           setError((prev) => prev ?? 'Purchase timed out. Please try again.');
@@ -330,7 +346,11 @@ export function useAppleIapSubscription({
         }
       }, 60000);
 
-      pendingPurchaseRef.current = { resolve, timeoutId };
+      pendingPurchaseRef.current = {
+        resolve,
+        timeoutId,
+        phase: 'waiting_for_storekit',
+      };
     });
   }, [settlePendingPurchase, setError]);
 
@@ -558,6 +578,8 @@ export function useAppleIapSubscription({
         return;
       }
 
+      beginPendingPurchaseVerification();
+
       if (hasStripeEntitlement) {
         debugLog(
           '[IAP] Stripe subscription detected, ignoring StoreKit purchase update'
@@ -717,6 +739,7 @@ export function useAppleIapSubscription({
       settlePendingPurchase,
       hasStripeEntitlement,
       ensureServerUpdated,
+      beginPendingPurchaseVerification,
       logWhenChanged,
       refresh,
     ]
