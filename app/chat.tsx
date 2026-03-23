@@ -1423,7 +1423,10 @@ export default function ChatScreen() {
     void clearPendingRequestForChat(chatId);
   };
 
-  const reconcileChatAfterResume = useCallback(async (trigger: 'resume' | 'async_accept' = 'resume') => {
+  const reconcileChatAfterResume = useCallback(async (
+    trigger: 'resume' | 'async_accept' = 'resume',
+    options?: { silent?: boolean }
+  ) => {
     if (!userHash || !chatId) {
       return;
     }
@@ -1466,8 +1469,12 @@ export default function ChatScreen() {
       return;
     }
 
+    const silent = options?.silent === true;
+
     resumeReconcileInProgressRef.current = true;
-    setAsyncPending(true);
+    if (!silent) {
+      setAsyncPending(true);
+    }
     await patchPendingRequest(trackedRequest.requestId, {
       status: 'reconnecting',
       retryCount: (trackedRequest.retryCount || 0) + 1,
@@ -1510,10 +1517,12 @@ export default function ChatScreen() {
     };
 
     try {
-      setPromptStatus({
-        type: 'info',
-        message: 'Generating…',
-      });
+      if (!silent) {
+        setPromptStatus({
+          type: 'info',
+          message: 'Generating…',
+        });
+      }
 
       let resolvedTrackedRequest: PendingPromptRequest = trackedRequest;
       let jobSnapshot: PromptJobSnapshot | null = null;
@@ -1629,7 +1638,9 @@ export default function ChatScreen() {
         status: 'reconnecting',
         lastError: 'Timed out while waiting for the server response.',
       });
-      setPromptStatus({ type: 'info', message: 'Still generating — reopen the chat to retry sync.' });
+      if (!silent) {
+        setPromptStatus({ type: 'info', message: 'Still generating — reopen the chat to retry sync.' });
+      }
     } catch (error) {
       console.error('❌ [CHAT SCREEN] Error reconciling chat after resume:', error);
       setAsyncPending(false);
@@ -1637,10 +1648,12 @@ export default function ChatScreen() {
         status: 'reconnecting',
         lastError: error instanceof Error ? error.message : 'Resume failed',
       });
-      setPromptStatus({
-        type: 'info',
-        message: 'Connection interrupted — we’ll retry when you return.',
-      });
+      if (!silent) {
+        setPromptStatus({
+          type: 'info',
+          message: 'Connection interrupted — we’ll retry when you return.',
+        });
+      }
     } finally {
       resumeReconcileInProgressRef.current = false;
     }
@@ -1691,7 +1704,7 @@ export default function ChatScreen() {
     }
 
     autoRecoveredRequestIdRef.current = pendingRequest.requestId;
-    void reconcileChatAfterResume('resume');
+    void reconcileChatAfterResume('resume', { silent: true });
   }, [
     chatId,
     getPendingRequestForChat,

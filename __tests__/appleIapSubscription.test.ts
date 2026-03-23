@@ -160,7 +160,7 @@ describe('apple IAP subscription helpers', () => {
     jest.useRealTimers();
   });
 
-  it('prefers backend-approved Apple product IDs without falling back to static SKUs', () => {
+  it('prefers backend-approved Apple product IDs and falls back to static SKUs when the backend omits them', () => {
     expect(
       getApprovedAppleProductIds({
         has_subscription: false,
@@ -174,7 +174,7 @@ describe('apple IAP subscription helpers', () => {
       getApprovedAppleProductIds({
         has_subscription: false,
       })
-    ).toEqual([]);
+    ).toEqual(['pryv.basic', 'pryv.pro']);
   });
 
   it('selects the exact loaded StoreKit product ID for purchase', () => {
@@ -238,6 +238,54 @@ describe('apple IAP subscription helpers', () => {
         tier: 'basic',
       })
     ).toBeNull();
+  });
+
+  it('loads StoreKit products from fallback SKUs when subscription bootstrap fails', async () => {
+    mockFetchSubscriptionStatus.mockRejectedValueOnce(new Error('status timeout'));
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    expect(mockFetchProducts).toHaveBeenCalledWith({
+      skus: ['pryv.basic', 'pryv.pro'],
+      type: 'subs',
+    });
+    expect(latestHookState?.productCatalog).toEqual([
+      expect.objectContaining({
+        productId: 'pryv.basic',
+      }),
+    ]);
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('retries StoreKit init once before surfacing an App Store error', async () => {
+    mockInitConnection
+      .mockRejectedValueOnce(new Error('first init failed') as never)
+      .mockResolvedValueOnce(undefined as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    expect(mockInitConnection).toHaveBeenCalledTimes(2);
+    expect(latestHookState?.error).toBeNull();
+    expect(latestHookState?.productCatalog).toEqual([
+      expect.objectContaining({
+        productId: 'pryv.basic',
+      }),
+    ]);
+
+    act(() => {
+      tree!.unmount();
+    });
   });
 
   it('times out only while waiting for the StoreKit purchase update', async () => {

@@ -6,12 +6,18 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-import {
+process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.pryv.ai';
+
+import type { SubscriptionStatusResponse } from '@/subscriptions/api';
+
+const {
+  fetchSubscriptionStatus,
   getAppleVerifyErrorMessage,
   parseAppleVerifyError,
   resolveAppleIapContext,
-  type SubscriptionStatusResponse,
-} from '@/subscriptions/api';
+  SUBSCRIPTION_API_TIMEOUT_MS,
+  verifyApplePurchase,
+} = require('@/subscriptions/api');
 
 describe('subscription api helpers', () => {
   it('normalizes backend appleIapContext metadata', () => {
@@ -114,5 +120,78 @@ describe('subscription api helpers', () => {
     ).toBe(
       'Apple server verification is temporarily unavailable. Your purchase has not synced yet. Pull to refresh or use Restore Purchases in a moment.'
     );
+  });
+
+  it('times out subscription status requests with a BillingApiError', async () => {
+    jest.useFakeTimers();
+    const originalFetch = global.fetch;
+    const abortError = Object.assign(new Error('aborted'), { name: 'AbortError' });
+
+    global.fetch = jest.fn((_url, init?: RequestInit) => {
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(abortError));
+      });
+    }) as typeof global.fetch;
+
+    try {
+      const promise = fetchSubscriptionStatus(
+        'user-hash',
+        '0x1111111111111111111111111111111111111111',
+        jest.fn().mockResolvedValue('signature')
+      );
+
+      await Promise.resolve();
+      jest.advanceTimersByTime(SUBSCRIPTION_API_TIMEOUT_MS);
+      await Promise.resolve();
+
+      await expect(promise).rejects.toMatchObject({
+        message: 'Timed out while checking subscription status. Please try again.',
+        status: 408,
+        body: expect.objectContaining({
+          code: 'REQUEST_TIMEOUT',
+        }),
+      });
+    } finally {
+      jest.useRealTimers();
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('times out Apple verification requests with a BillingApiError', async () => {
+    jest.useFakeTimers();
+    const originalFetch = global.fetch;
+    const abortError = Object.assign(new Error('aborted'), { name: 'AbortError' });
+
+    global.fetch = jest.fn((_url, init?: RequestInit) => {
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(abortError));
+      });
+    }) as typeof global.fetch;
+
+    try {
+      const promise = verifyApplePurchase({
+        userId: 'user-hash',
+        walletAddress: '0x1111111111111111111111111111111111111111',
+        signMessage: jest.fn().mockResolvedValue('signature'),
+        signedTransaction: 'a.b.c',
+        productId: 'pryv.basic',
+      });
+
+      await Promise.resolve();
+      jest.advanceTimersByTime(SUBSCRIPTION_API_TIMEOUT_MS);
+      await Promise.resolve();
+
+      await expect(promise).rejects.toMatchObject({
+        message:
+          'Timed out while verifying your Apple purchase. Pull to refresh or try again in a moment.',
+        status: 408,
+        body: expect.objectContaining({
+          code: 'REQUEST_TIMEOUT',
+        }),
+      });
+    } finally {
+      jest.useRealTimers();
+      global.fetch = originalFetch;
+    }
   });
 });

@@ -14,6 +14,7 @@ import {
 const SUBSCRIPTION_STATUS_PATH = '/subscription-status';
 const APPLE_VERIFY_PATH = '/apple-iap/verify';
 const STRIPE_PORTAL_PATH = '/stripe/create-portal-session';
+export const SUBSCRIPTION_API_TIMEOUT_MS = 30000;
 
 const requireBaseUrl = () => {
   if (!SUBSCRIPTION_API_BASE) {
@@ -27,6 +28,9 @@ const buildUrl = (path: string) => {
   const normalized = path.startsWith('/') ? path : `/${path}`;
   return `${base}${normalized}`;
 };
+
+const isAbortError = (error: unknown): error is Error =>
+  error instanceof Error && error.name === 'AbortError';
 
 export interface SubscriptionStatusResponse {
   has_subscription?: boolean;
@@ -110,6 +114,41 @@ export class BillingApiError extends Error {
     this.name = 'BillingApiError';
     this.status = status;
     this.body = body;
+  }
+}
+
+async function fetchJsonWithTimeout<TPayload>({
+  init,
+  timeoutMessage,
+  url,
+}: {
+  init?: RequestInit;
+  timeoutMessage: string;
+  url: string;
+}): Promise<{ response: Response; payload: TPayload | null }> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, SUBSCRIPTION_API_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+    const payload = (await response.json().catch(() => null)) as TPayload | null;
+    return { response, payload };
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw new BillingApiError(timeoutMessage, 408, {
+        code: 'REQUEST_TIMEOUT',
+        error: timeoutMessage,
+        timeoutMs: SUBSCRIPTION_API_TIMEOUT_MS,
+      });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -256,12 +295,15 @@ export async function fetchSubscriptionStatus(
   url.searchParams.set('message', authMessage);
   url.searchParams.set('signature', signature);
 
-  const response = await fetch(url.toString(), {
-    headers: {
-      Accept: 'application/json',
+  const { response, payload } = await fetchJsonWithTimeout<SubscriptionStatusResponse>({
+    url: url.toString(),
+    init: {
+      headers: {
+        Accept: 'application/json',
+      },
     },
+    timeoutMessage: 'Timed out while checking subscription status. Please try again.',
   });
-  const payload = await response.json().catch(() => null);
 
   if (!response.ok) {
     const errorMessage =
@@ -347,15 +389,18 @@ export async function verifyApplePurchase(
     appAccountToken: payload.appAccountToken,
   };
 
-  const response = await fetch(buildUrl(APPLE_VERIFY_PATH), {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
+  const { response, payload: json } = await fetchJsonWithTimeout<SubscriptionStatusResponse>({
+    url: buildUrl(APPLE_VERIFY_PATH),
+    init: {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
+    timeoutMessage:
+      'Timed out while verifying your Apple purchase. Pull to refresh or try again in a moment.',
   });
-
-  const json = await response.json().catch(() => null);
 
   if (!response.ok) {
     const errorMessage =

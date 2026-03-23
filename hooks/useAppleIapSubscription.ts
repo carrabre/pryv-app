@@ -22,6 +22,7 @@ import { type SubscriptionStatus } from '@/services/stripeService';
 import {
   APPLE_IAP_ENABLED,
   SUBSCRIPTION_PRODUCTS,
+  TIER_TO_PRODUCT_ID,
   isIos,
   type SubscriptionProduct,
   type Tier,
@@ -30,6 +31,7 @@ import {
   BillingApiError,
   createStripePortalSession,
   fetchSubscriptionStatus,
+  getOrCreateAppAccountToken,
   getAppleVerifyErrorMessage,
   parseAppleVerifyError,
   resolveAppleIapContext,
@@ -74,6 +76,7 @@ const APPLE_PRODUCTS_LOADING_MESSAGE =
   'App Store products are still loading. Please try again in a moment.';
 const APPLE_PLAN_UNAVAILABLE_MESSAGE =
   'This subscription plan is not currently available in the App Store.';
+const FALLBACK_APPLE_PRODUCT_IDS = Object.values(TIER_TO_PRODUCT_ID);
 
 const debugLog = (...args: unknown[]) => {
   if (!__DEV__) {
@@ -103,7 +106,14 @@ const resolveEntitlementBranch = (entitlement?: ServerEntitlementPayload) => {
 
 export const getApprovedAppleProductIds = (
   entitlement?: ServerEntitlementPayload
-) => resolveAppleIapContext(entitlement)?.productIds ?? [];
+) => {
+  const productIds = resolveAppleIapContext(entitlement)?.productIds ?? [];
+  if (productIds.length > 0) {
+    return productIds;
+  }
+
+  return APPLE_IAP_ENABLED ? FALLBACK_APPLE_PRODUCT_IDS : [];
+};
 
 export const getApplePurchaseProductId = (params: {
   approvedProductIds: readonly string[];
@@ -194,12 +204,44 @@ export function useAppleIapSubscription({
     shouldEnableRef.current = shouldEnable;
   }, [shouldEnable]);
 
+  const applyFallbackAppleProductIds = useCallback(() => {
+    if (!canUseApplePurchaseFlow) {
+      return;
+    }
+
+    setApprovedProductIds(FALLBACK_APPLE_PRODUCT_IDS);
+    setHasResolvedAppleProductIds(true);
+  }, [canUseApplePurchaseFlow]);
+
+  useEffect(() => {
+    if (!canUseApplePurchaseFlow || !userId) {
+      return;
+    }
+
+    let cancelled = false;
+
+    void getOrCreateAppAccountToken(userId)
+      .then((token) => {
+        if (cancelled) {
+          return;
+        }
+        setAppAccountToken((current) => current ?? token);
+      })
+      .catch((err) => {
+        console.warn('[IAP] Failed to load local appAccountToken', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canUseApplePurchaseFlow, userId]);
+
   const applyEntitlementResponse = useCallback(
     (entitlement?: ServerEntitlementPayload) => {
       const appleIapContext = resolveAppleIapContext(entitlement);
       const nextApprovedProductIds = getApprovedAppleProductIds(entitlement);
       setSubscription(mapEntitlementToSubscriptionStatus(entitlement));
-      setAppAccountToken(appleIapContext?.appAccountToken ?? null);
+      setAppAccountToken((current) => appleIapContext?.appAccountToken ?? current ?? null);
       setApprovedProductIds(nextApprovedProductIds);
       setHasResolvedAppleProductIds(true);
       if (nextApprovedProductIds.length === 0) {
@@ -387,11 +429,19 @@ export function useAppleIapSubscription({
       setError(null);
     } catch (err: any) {
       console.error('[IAP] Failed to fetch subscription status', err);
+      applyFallbackAppleProductIds();
       setError(err?.message || 'Unable to load subscription status');
     } finally {
       setChecking(false);
     }
-  }, [shouldEnable, userId, fetchBestServerEntitlement, applyEntitlementResponse, logWhenChanged]);
+  }, [
+    shouldEnable,
+    userId,
+    fetchBestServerEntitlement,
+    applyEntitlementResponse,
+    applyFallbackAppleProductIds,
+    logWhenChanged,
+  ]);
 
   const openStripePortal = useCallback(async () => {
     if (!userId || !walletAddress || !signMessage) {
@@ -466,30 +516,66 @@ export function useAppleIapSubscription({
       return;
     }
 
+    let cancelled = false;
+
     const connect = async () => {
-      try {
-        if (connectionStateRef.current === 'connected' || connectionStateRef.current === 'connecting') {
-          logWhenChanged('iap.skip_init', '[IAP] Skipping initConnection: already in progress/connected');
+      if (connectionStateRef.current === 'connected' || connectionStateRef.current === 'connecting') {
+        logWhenChanged('iap.skip_init', '[IAP] Skipping initConnection: already in progress/connected');
+        return;
+      }
+
+      const maxAttempts = 2;
+
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        try {
+          connectionStateRef.current = 'connecting';
+          logWhenChanged(
+            attempt === 0 ? 'iap.init_connection' : 'iap.init_connection_retry',
+            attempt === 0
+              ? '[IAP] Initializing StoreKit connection…'
+              : '[IAP] Retrying StoreKit connection…'
+          );
+          await initConnection();
+
+          if (cancelled) {
+            connectionStateRef.current = 'ended';
+            await endConnection().catch((err) => {
+              console.warn('[IAP] Failed to end StoreKit connection after cancelled init', err);
+            });
+            return;
+          }
+
+          connectionStateRef.current = 'connected';
+          setStoreKitReady(true);
+          setError((currentError) =>
+            currentError === 'Failed to connect to App Store' ? null : currentError
+          );
           return;
-        }
-        connectionStateRef.current = 'connecting';
-        logWhenChanged('iap.init_connection', '[IAP] Initializing StoreKit connection…');
-        await initConnection();
-        connectionStateRef.current = 'connected';
-        setStoreKitReady(true);
-      } catch (err) {
-        connectionStateRef.current = 'idle';
-        setStoreKitReady(false);
-        console.error('[IAP] Failed to initialize StoreKit', err);
-        if (!hasStripeEntitlementRef.current) {
-          setError('Failed to connect to App Store');
+        } catch (err) {
+          connectionStateRef.current = 'idle';
+          setStoreKitReady(false);
+
+          if (cancelled) {
+            return;
+          }
+
+          if (attempt < maxAttempts - 1) {
+            console.warn('[IAP] StoreKit init failed, retrying once', err);
+            continue;
+          }
+
+          console.error('[IAP] Failed to initialize StoreKit', err);
+          if (!hasStripeEntitlementRef.current) {
+            setError('Failed to connect to App Store');
+          }
         }
       }
     };
 
-    connect();
+    void connect();
 
     return () => {
+      cancelled = true;
       if (connectionStateRef.current === 'connected') {
         connectionStateRef.current = 'ended';
         setStoreKitReady(false);
@@ -497,6 +583,9 @@ export function useAppleIapSubscription({
           console.warn('[IAP] Failed to end StoreKit connection', err);
         });
       } else {
+        if (connectionStateRef.current === 'connecting') {
+          connectionStateRef.current = 'idle';
+        }
         logWhenChanged('iap.skip_end', '[IAP] Skipping endConnection (not connected)');
       }
     };
