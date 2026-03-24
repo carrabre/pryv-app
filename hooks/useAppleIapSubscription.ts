@@ -84,6 +84,10 @@ const APPLE_PLAN_UNAVAILABLE_MESSAGE =
   'This subscription plan is not currently available in the App Store.';
 const APPLE_CONTEXT_LOADING_MESSAGE =
   'Apple billing is still syncing. Pull to refresh and try again in a moment.';
+const APPLE_PURCHASE_LISTENERS_NOT_READY_MESSAGE =
+  'App Store purchase updates are not ready yet. Please try again in a moment.';
+const APPLE_PURCHASE_UPDATE_MISSING_MESSAGE =
+  'We did not receive a purchase update from the App Store. Please try again.';
 const APPLE_BACKEND_URL_MISSING_MESSAGE =
   'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.';
 const APPLE_BACKEND_URL_LOCAL_MESSAGE =
@@ -214,6 +218,7 @@ export function useAppleIapSubscription({
   const [productCatalog, setProductCatalog] = useState<readonly SubscriptionProduct[]>([]);
   const [hasResolvedAppleProductIds, setHasResolvedAppleProductIds] = useState(false);
   const [storeKitReady, setStoreKitReady] = useState(false);
+  const [purchaseListenersReady, setPurchaseListenersReady] = useState(false);
   const [purchasePhase, setPurchasePhase] = useState<PurchasePhase>('idle');
   const [storeKitConnectionState, setStoreKitConnectionState] =
     useState<StoreKitConnectionState>('idle');
@@ -284,6 +289,75 @@ export function useAppleIapSubscription({
       subscriptionApiTarget.target,
     ]
   );
+  const resetPurchaseListenerState = useCallback(() => {
+    listenerStateRef.current = {
+      attached: false,
+      purchaseSub: undefined,
+      errorSub: undefined,
+    };
+    setPurchaseListenersReady(false);
+  }, []);
+  const attachPurchaseListeners = useCallback(() => {
+    if (listenerStateRef.current.attached) {
+      return true;
+    }
+
+    try {
+      const purchaseSub = purchaseUpdatedListener(async (purchase) => {
+        if (!shouldEnableRef.current) {
+          return;
+        }
+        debugLog('[IAP] Purchase updated event received', purchase);
+        pushDiagnostic('info', 'purchase', 'StoreKit purchase update event received', {
+          productId: purchase.productId,
+          transactionId: purchase.transactionId,
+        });
+        await handlePurchaseVerificationRef.current(purchase);
+      });
+
+      const errorSub = purchaseErrorListener((err: PurchaseError) => {
+        if (!shouldEnableRef.current) {
+          return;
+        }
+        console.error('[IAP] Purchase error', err);
+        if (isUserCancelledError(err)) {
+          pushDiagnostic('info', 'purchase', 'User cancelled the Apple purchase sheet', {
+            code: err.code,
+          });
+          settlePendingPurchaseRef.current('cancelled');
+          return;
+        }
+        pushDiagnostic('error', 'purchase', 'StoreKit reported a purchase error', {
+          code: err.code,
+          message: err.message,
+        });
+        setError(err.message);
+        settlePendingPurchaseRef.current('error');
+      });
+
+      listenerStateRef.current = {
+        attached: true,
+        purchaseSub,
+        errorSub,
+      };
+      setPurchaseListenersReady(true);
+      pushDiagnostic('info', 'storekit', 'Attached StoreKit purchase listeners');
+      setError((currentError) =>
+        currentError === APPLE_PURCHASE_LISTENERS_NOT_READY_MESSAGE ? null : currentError
+      );
+      return true;
+    } catch (err) {
+      console.error('[IAP] Failed to attach StoreKit purchase listeners', err);
+      resetPurchaseListenerState();
+      pushDiagnostic('error', 'storekit', 'Failed to attach StoreKit purchase listeners', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+      if (!hasStripeEntitlementRef.current) {
+        setError(APPLE_PURCHASE_LISTENERS_NOT_READY_MESSAGE);
+      }
+      return false;
+    }
+  }, [pushDiagnostic, resetPurchaseListenerState]);
   const pendingPurchaseRef = useRef<{
     phase: 'verifying' | 'waiting_for_storekit';
     resolve: (result: PurchaseResult) => void;
@@ -679,7 +753,7 @@ export function useAppleIapSubscription({
               timeoutMs: 60000,
             }
           );
-          setError((prev) => prev ?? 'Purchase timed out. Please try again.');
+          setError((prev) => prev ?? APPLE_PURCHASE_UPDATE_MISSING_MESSAGE);
           resolve('error');
         }
       }, 60000);
@@ -811,9 +885,11 @@ export function useAppleIapSubscription({
       setError(null);
       setProductCatalog([]);
       setStoreKitReady(false);
+      setPurchaseListenersReady(false);
       setPurchasePhase('idle');
       setStoreKitConnectionState('idle');
       setDiagnosticEvents([]);
+      listenerStateRef.current = { attached: false };
       lastServerUpdateRef.current = null;
     }
   }, [shouldEnable]);
@@ -872,6 +948,7 @@ export function useAppleIapSubscription({
           }
 
           setConnectionState('connected');
+          attachPurchaseListeners();
           setStoreKitReady(true);
           pushDiagnostic('info', 'storekit', 'StoreKit connection ready');
           setError((currentError) =>
@@ -886,6 +963,7 @@ export function useAppleIapSubscription({
             return;
           }
 
+          resetPurchaseListenerState();
           if (attempt < maxAttempts - 1) {
             console.warn('[IAP] StoreKit init failed, retrying once', err);
             pushDiagnostic('warn', 'storekit', 'StoreKit init failed; retrying once', {
@@ -909,6 +987,7 @@ export function useAppleIapSubscription({
 
     return () => {
       cancelled = true;
+      resetPurchaseListenerState();
       if (connectionStateRef.current === 'connected') {
         setConnectionState('ended');
         setStoreKitReady(false);
@@ -925,7 +1004,14 @@ export function useAppleIapSubscription({
         logWhenChanged('iap.skip_end', '[IAP] Skipping endConnection (not connected)');
       }
     };
-  }, [canUseApplePurchaseFlow, logWhenChanged, pushDiagnostic, setConnectionState]);
+  }, [
+    attachPurchaseListeners,
+    canUseApplePurchaseFlow,
+    logWhenChanged,
+    pushDiagnostic,
+    resetPurchaseListenerState,
+    setConnectionState,
+  ]);
 
   useEffect(() => {
     if (!canUseApplePurchaseFlow || !storeKitReady) {
@@ -1384,51 +1470,6 @@ export function useAppleIapSubscription({
     handlePurchaseVerificationRef.current = handlePurchaseVerification;
   }, [handlePurchaseVerification]);
 
-  useEffect(() => {
-    if (!shouldEnable || listenerStateRef.current.attached) {
-      return;
-    }
-
-    listenerStateRef.current.attached = true;
-    listenerStateRef.current.purchaseSub = purchaseUpdatedListener(async (purchase) => {
-      if (!shouldEnableRef.current) {
-        return;
-      }
-      debugLog('[IAP] Purchase updated event received', purchase);
-      pushDiagnostic('info', 'purchase', 'StoreKit purchase update event received', {
-        productId: purchase.productId,
-        transactionId: purchase.transactionId,
-      });
-      await handlePurchaseVerificationRef.current(purchase);
-    });
-
-    listenerStateRef.current.errorSub = purchaseErrorListener((err: PurchaseError) => {
-      if (!shouldEnableRef.current) {
-        return;
-      }
-      console.error('[IAP] Purchase error', err);
-      if (isUserCancelledError(err)) {
-        pushDiagnostic('info', 'purchase', 'User cancelled the Apple purchase sheet', {
-          code: err.code,
-        });
-        settlePendingPurchaseRef.current('cancelled');
-        return;
-      }
-      pushDiagnostic('error', 'purchase', 'StoreKit reported a purchase error', {
-        code: err.code,
-        message: err.message,
-      });
-      setError(err.message);
-      settlePendingPurchaseRef.current('error');
-    });
-
-    return () => {
-      shouldEnableRef.current = false;
-      // Avoid removing IAP listeners during teardown; removePurchaseErrorListener
-      // can crash in the simulator when the native module is already tearing down.
-    };
-  }, [pushDiagnostic, shouldEnable]);
-
   const subscribe = useCallback<
     UseSubscriptionReturn['subscribe']
   >(
@@ -1501,6 +1542,20 @@ export function useAppleIapSubscription({
         );
         setError(APPLE_PRODUCTS_LOADING_MESSAGE);
         throw new Error(APPLE_PRODUCTS_LOADING_MESSAGE);
+      }
+
+      if (!purchaseListenersReady) {
+        pushDiagnostic(
+          'error',
+          'purchase',
+          'Apple purchase blocked because StoreKit purchase listeners are not ready',
+          {
+            storeKitReady,
+            storeKitConnection: connectionStateRef.current,
+          }
+        );
+        setError(APPLE_PURCHASE_LISTENERS_NOT_READY_MESSAGE);
+        throw new Error(APPLE_PURCHASE_LISTENERS_NOT_READY_MESSAGE);
       }
 
       if (approvedProductIds.length === 0) {
@@ -1590,7 +1645,7 @@ export function useAppleIapSubscription({
         await requestPurchase({
           type: 'subs',
           request: {
-            ios: {
+            apple: {
               sku: productId,
               appAccountToken: token,
               andDangerouslyFinishTransactionAutomatically: false,
@@ -1635,6 +1690,7 @@ export function useAppleIapSubscription({
       approvedProductIds,
       buildBackendDiagnosticDetails,
       hasResolvedAppleProductIds,
+      purchaseListenersReady,
       productCatalog,
       storeKitReady,
       refresh,
@@ -1830,6 +1886,7 @@ export function useAppleIapSubscription({
         hasSignMessage: Boolean(signMessage),
         storeKitConnection: storeKitConnectionState,
         storeKitReady,
+        purchaseListenersReady,
         purchasePhase,
         hasResolvedAppleProductIds,
         approvedProductCount: approvedProductIds.length,
@@ -1864,6 +1921,7 @@ export function useAppleIapSubscription({
       signMessage,
       storeKitConnectionState,
       storeKitReady,
+      purchaseListenersReady,
       purchasePhase,
       hasResolvedAppleProductIds,
       approvedProductIds,

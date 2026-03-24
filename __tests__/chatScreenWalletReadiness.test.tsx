@@ -457,6 +457,80 @@ describe('ChatScreen wallet readiness', () => {
     expect(JSON.stringify(tree!.toJSON())).not.toContain('Connection interrupted. Please retry.');
   });
 
+  it('does not surface the interrupted retry text for a previously failed pending request', async () => {
+    const pendingRequest = {
+      requestId: 'req-pending',
+      userId: 'a'.repeat(64),
+      chatId: 'chat-1',
+      userMessageId: 'msg-user-1',
+      startedAt: 123,
+      updatedAt: 456,
+      status: 'failed' as const,
+      requestMode: 'stream' as const,
+      retryCount: 1,
+      lastError: 'Connection interrupted. Please retry.',
+      errorInfo: {
+        userMessage: 'Connection interrupted. Please retry.',
+      },
+    };
+    const resumePendingRequest = jest.fn().mockResolvedValue({
+      kind: 'resumed_stream',
+      requestId: 'req-pending',
+      chatId: 'chat-1',
+      jobId: 'job-1',
+    });
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      isAuthenticated: true,
+      isWalletAutoConnecting: false,
+      userHash: 'a'.repeat(64),
+      canSignAuthenticatedRequests: true,
+    });
+    mockUseChatContext.mockReturnValue({
+      messages: [{ id: 'msg-user-1', role: 'user', content: 'hello', createdAt: 123 }],
+      status: 'ready',
+      dataStream: null,
+      chatId: 'chat-1',
+      buildPromptRequest: jest.fn(),
+      sendPromptRequest: jest.fn(),
+      stop: jest.fn(),
+      loadChat: jest.fn(),
+      startNewChat: jest.fn(),
+      limitInfo: null,
+      entitlementState: null,
+      setMessages: jest.fn(),
+      streamingChatId: null,
+      registerPendingTitle: jest.fn(),
+      pendingRequestsReady: true,
+      latestPendingRequest: pendingRequest,
+      trackPendingRequest: jest.fn(),
+      patchPendingRequest: jest.fn().mockResolvedValue(undefined),
+      clearPendingRequest: jest.fn(),
+      clearPendingRequestForChat: jest.fn(),
+      getPendingRequestForChat: jest.fn().mockReturnValue(pendingRequest),
+      markPendingRequestFailed: jest.fn(),
+      resumePendingRequest,
+    });
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<ChatScreen />);
+      await Promise.resolve();
+    });
+
+    expect(resumePendingRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestId: 'req-pending',
+        chatId: 'chat-1',
+      })
+    );
+    expect(JSON.stringify(tree!.toJSON())).not.toContain('Connection interrupted. Please retry.');
+  });
+
   it('does not auto-select or auto-recover a different chat on cold launch', () => {
     const fetchChat = jest.fn();
     const pendingRequest = {
