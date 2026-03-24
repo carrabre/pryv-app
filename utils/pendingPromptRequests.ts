@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { PromptFailureInfo } from '@/utils/promptFailure';
 
 const STORAGE_KEY = 'pending_prompt_requests:v1';
 
@@ -23,6 +24,7 @@ export interface PendingPromptRequest {
   title?: string;
   retryCount?: number;
   lastError?: string;
+  errorInfo?: PromptFailureInfo;
 }
 
 const toFiniteNumber = (value: unknown, fallback: number): number => {
@@ -103,6 +105,35 @@ export const normalizePendingPromptRequest = (
   }
   if (typeof record.lastError === 'string' && record.lastError.trim()) {
     normalized.lastError = record.lastError.trim();
+  }
+  if (record.errorInfo && typeof record.errorInfo === 'object') {
+    const errorInfo = record.errorInfo as Record<string, unknown>;
+    const normalizedErrorInfo: PromptFailureInfo = {
+      userMessage:
+        typeof errorInfo.userMessage === 'string' && errorInfo.userMessage.trim()
+          ? errorInfo.userMessage.trim()
+          : typeof record.lastError === 'string' && record.lastError.trim()
+          ? record.lastError.trim()
+          : 'Generation failed. Please retry.',
+    };
+
+    if (typeof errorInfo.rawMessage === 'string' && errorInfo.rawMessage.trim()) {
+      normalizedErrorInfo.rawMessage = errorInfo.rawMessage.trim();
+    }
+    if (typeof errorInfo.code === 'string' && errorInfo.code.trim()) {
+      normalizedErrorInfo.code = errorInfo.code.trim();
+    }
+    if (typeof errorInfo.requestId === 'string' && errorInfo.requestId.trim()) {
+      normalizedErrorInfo.requestId = errorInfo.requestId.trim();
+    }
+    if (typeof errorInfo.jobId === 'string' && errorInfo.jobId.trim()) {
+      normalizedErrorInfo.jobId = errorInfo.jobId.trim();
+    }
+    if (typeof errorInfo.statusCode === 'number' && Number.isFinite(errorInfo.statusCode)) {
+      normalizedErrorInfo.statusCode = errorInfo.statusCode;
+    }
+
+    normalized.errorInfo = normalizedErrorInfo;
   }
 
   return normalized;

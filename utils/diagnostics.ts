@@ -9,7 +9,11 @@ type DiagEvent = {
 const KEY = 'pryv:diagnostics:v1';
 const SETTINGS_KEY = 'pryv:diagnostics:settings:v1';
 const MAX_EVENTS = 200;
-export const DIAGNOSTICS_ENABLED = false;
+const rawDiagnosticsFlag =
+  process.env.EXPO_PUBLIC_ENABLE_DIAGNOSTICS ||
+  process.env.EXPO_PUBLIC_DIAGNOSTICS_ENABLED;
+export const DIAGNOSTICS_ENABLED =
+  rawDiagnosticsFlag === '1' || rawDiagnosticsFlag === 'true';
 
 let cache: DiagEvent[] | null = null;
 let loadInFlight: Promise<DiagEvent[]> | null = null;

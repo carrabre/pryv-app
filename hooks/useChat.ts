@@ -4,7 +4,6 @@
  */
 
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Platform } from 'react-native';
 import {
   streamNdjson,
   type NdjsonHttpError,
@@ -39,7 +38,6 @@ import type { PiiSettings } from '@/constants/pii';
 import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
 import type { PromptRequest, PromptRequestBase } from '@/lib/pii/types';
 import { dedupeMessagesById } from '@/utils/chatHydration';
-import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
 import {
   hydrateContentWithPii,
   summarizePiiPlaceholders,
@@ -47,6 +45,12 @@ import {
   type DetectedPiiEntity,
 } from '@/utils/piiSegments';
 import { hapticError, hapticHeavy, hapticLight, hapticMedium } from '@/utils/haptics';
+import {
+  createPromptFailureError,
+  isPromptFailureError,
+  normalizePromptFailure,
+  toPromptFailureError,
+} from '@/utils/promptFailure';
 
 export type { PiiSegment, DetectedPiiEntity } from '@/utils/piiSegments';
 
@@ -230,27 +234,6 @@ interface PromptJobSnapshot {
     | string
     | null;
 }
-
-const resolvePromptJobErrorMessage = (snapshot: PromptJobSnapshot | null): string | null => {
-  if (!snapshot) {
-    return null;
-  }
-
-  if (typeof snapshot.error === 'string' && snapshot.error.trim()) {
-    return snapshot.error;
-  }
-
-  if (
-    snapshot.error &&
-    typeof snapshot.error === 'object' &&
-    typeof snapshot.error.message === 'string' &&
-    snapshot.error.message.trim()
-  ) {
-    return snapshot.error.message;
-  }
-
-  return null;
-};
 
 export interface PromptEntitlementState {
   state: 'subscription_required' | 'subscription_check_failed';
@@ -769,13 +752,7 @@ export function useChat({
         onRequestMeta?.({ requestId: resolvedRequestId, chatId: requestChatId });
 
         const preferAsync =
-          typeof preferAsyncOverride === 'boolean'
-            ? preferAsyncOverride
-            : shouldPreferAsyncPrompt({
-                appState: 'active',
-                isDev: __DEV__,
-                platformOs: Platform.OS,
-              });
+          typeof preferAsyncOverride === 'boolean' ? preferAsyncOverride : false;
         const expectAsyncAcceptance = preferAsync;
 
         void diagLog('chat.request.headers', {
@@ -1113,7 +1090,17 @@ export function useChat({
                 jobId,
                 error: typeof obj.error === 'string' ? obj.error : 'stream_error',
               });
-              throw new Error(typeof obj.error === 'string' ? obj.error : 'stream_error');
+              throw createPromptFailureError(
+                normalizePromptFailure({
+                  error: {
+                    name: 'PromptStreamError',
+                    message: typeof obj.error === 'string' ? obj.error : 'stream_error',
+                    code: typeof obj.code === 'string' ? obj.code : undefined,
+                  },
+                  requestId: resolvedRequestId,
+                  jobId,
+                })
+              );
             }
           }
 
@@ -1208,7 +1195,11 @@ export function useChat({
           });
 
           if (snapshot.status === 'failed') {
-            throw new Error(resolvePromptJobErrorMessage(snapshot) || 'Request failed on the server.');
+            throw toPromptFailureError({
+              snapshot,
+              requestId: resolvedRequestId,
+              jobId: snapshot.jobId,
+            });
           }
 
           if (snapshot.status === 'completed') {
@@ -1334,18 +1325,37 @@ export function useChat({
               recoverable: error.recoverable,
             });
 
-            const resumed = await resumeInterruptedRequest?.();
-            if (resumed) {
-              return resumed;
+            try {
+              const resumed = await resumeInterruptedRequest?.();
+              if (resumed) {
+                return resumed;
+              }
+            } catch (resumeError) {
+              setStatusIfActive('error');
+              setDataStreamIfActive(null);
+              throw resumeError;
             }
 
-            setStatusIfActive(streamContent ? 'streaming' : 'submitted');
-            setDataStreamIfActive(streamContent ? {
-              messageId: resolveAssistantId(),
-              content: streamContent,
-            } : null);
+            setStatusIfActive('error');
+            setDataStreamIfActive(
+              streamContent
+                ? {
+                    messageId: resolveAssistantId(),
+                    content: streamContent,
+                  }
+                : null
+            );
             throw error;
           }
+
+          const promptFailure = normalizePromptFailure({
+            error,
+            requestId: resolvedRequestId,
+            jobId,
+          });
+          const normalizedError = isPromptFailureError(error)
+            ? error
+            : createPromptFailureError(promptFailure);
 
           console.error('Chat error:', error);
           hapticErrorOnce();
@@ -1353,10 +1363,14 @@ export function useChat({
           void diagLog('chat.request.exception', {
             chatId: requestChatId,
             requestId: resolvedRequestId,
-            jobId,
-            errorName: error?.name,
-            errorMessage: error?.message,
+            jobId: promptFailure.jobId || jobId,
+            errorName: normalizedError.name,
+            errorMessage: promptFailure.userMessage,
+            rawErrorMessage: promptFailure.rawMessage,
+            statusCode: promptFailure.statusCode,
+            code: promptFailure.code,
           });
+          error = normalizedError;
         }
         setDataStreamIfActive(null);
         throw error;

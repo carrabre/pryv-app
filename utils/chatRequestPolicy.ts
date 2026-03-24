@@ -8,18 +8,8 @@ export interface PromptAsyncPreferenceOptions {
 
 export function shouldPreferAsyncPrompt({
   appState,
-  isDev,
-  platformOs,
+  isDev: _isDev,
+  platformOs: _platformOs,
 }: PromptAsyncPreferenceOptions): boolean {
-  if (appState !== 'active') {
-    return true;
-  }
-
-  // Production iOS should prefer async acceptance because backgrounding often
-  // kills long-lived XHR streams before the first byte arrives.
-  if (!isDev && platformOs === 'ios') {
-    return true;
-  }
-
-  return false;
+  return appState !== 'active';
 }

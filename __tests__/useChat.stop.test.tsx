@@ -8,6 +8,13 @@ let mockGeneratedUuidCounter = 0;
 
 jest.mock('@/utils/ndjson', () => ({
   streamNdjson: (...args: unknown[]) => mockStreamNdjson(...args),
+  isRecoverableNdjsonTransportError: (error: unknown) =>
+    Boolean(
+      error &&
+        typeof error === 'object' &&
+        (error as { name?: string }).name === 'NdjsonTransportError' &&
+        (error as { recoverable?: boolean }).recoverable === true
+    ),
 }));
 
 jest.mock('@/utils/diagnostics', () => ({
@@ -49,7 +56,11 @@ describe('useChat stop behavior', () => {
 
   afterEach(() => {
     jest.useRealTimers();
-    global.fetch = originalFetch;
+    if (originalFetch) {
+      global.fetch = originalFetch;
+    } else {
+      delete (global as { fetch?: typeof global.fetch }).fetch;
+    }
   });
 
   it('keeps the streamed partial assistant text when the request is stopped', async () => {
@@ -233,5 +244,92 @@ describe('useChat stop behavior', () => {
       role: 'assistant',
       content: 'Hello world',
     });
+  });
+
+  it('turns a failed recovered job snapshot into a normalized prompt failure', async () => {
+    const transportError = Object.assign(new Error('Network request failed'), {
+      name: 'NdjsonTransportError',
+      kind: 'network',
+      status: 0,
+      statusText: '',
+      responseTextLength: 0,
+      hadData: false,
+      recoverable: true,
+    });
+
+    mockStreamNdjson.mockImplementation((url: string) => {
+      if (url === 'https://tee.test/prompt') {
+        return (async function* () {
+          throw transportError;
+        })();
+      }
+
+      throw new Error(`Unexpected stream URL: ${url}`);
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          jobId: 'job-1',
+          requestId: 'generated-uuid-2',
+          userId: 'a'.repeat(64),
+          chatId: 'generated-id-1',
+          status: 'failed',
+          assistantMessageId: 'assistant-1',
+          error: {
+            code: 'UPSTREAM_GENERATION_FAILED',
+            message: 'generation failed',
+          },
+          output: '',
+          createdAt: 123,
+          updatedAt: 234,
+        }),
+    } as Response);
+
+    let latest: UseChatReturn | null = null;
+
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    const prompt = latest!.buildPromptRequest('Test prompt');
+    let rejection: unknown;
+
+    await act(async () => {
+      try {
+        const sendPromise = latest!.sendPromptRequest({
+          promptPayload: prompt.promptPayload,
+          userMessage: prompt.userMessage,
+        });
+
+        jest.advanceTimersByTime(100);
+        await Promise.resolve();
+        await Promise.resolve();
+        await sendPromise;
+      } catch (error) {
+        rejection = error;
+      }
+    });
+
+    expect(rejection).toMatchObject({
+      name: 'PromptFailureError',
+      userMessage: 'Generation failed. Please retry.',
+      rawMessage: 'generation failed',
+      code: 'UPSTREAM_GENERATION_FAILED',
+      jobId: 'job-1',
+    });
+    expect(latest!.status).toBe('error');
+    expect(latest!.dataStream).toBeNull();
   });
 });
