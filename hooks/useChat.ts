@@ -49,7 +49,7 @@ import {
   createPromptFailureError,
   isPromptFailureError,
   normalizePromptFailure,
-  toPromptFailureError,
+  type PromptFailureInfo,
 } from '@/utils/promptFailure';
 
 export type { PiiSegment, DetectedPiiEntity } from '@/utils/piiSegments';
@@ -282,6 +282,43 @@ export type SendPromptResult =
   | { mode: 'stream'; requestId: string; chatId: string; jobId?: string }
   | { mode: 'async'; requestId: string; chatId: string; jobId?: string };
 
+export interface ResumePendingRequestOptions {
+  requestId: string;
+  chatId: string;
+  jobId?: string;
+  assistantMessageId?: string;
+  userMessageId?: string;
+  startedAt?: number;
+}
+
+export type ResumePendingRequestResult =
+  | {
+      kind: 'resumed_stream';
+      requestId: string;
+      chatId: string;
+      jobId?: string;
+    }
+  | {
+      kind: 'completed';
+      requestId: string;
+      chatId: string;
+      jobId?: string;
+      message?: ChatMessage;
+    }
+  | {
+      kind: 'needs_reconcile';
+      requestId: string;
+      chatId: string;
+      jobId?: string;
+    }
+  | {
+      kind: 'failed';
+      requestId: string;
+      chatId: string;
+      jobId?: string;
+      failure: PromptFailureInfo;
+    };
+
 export interface UseChatReturn {
   messages: ChatMessage[];
   status: ChatStatus;
@@ -292,6 +329,9 @@ export interface UseChatReturn {
   askAi: (prompt: string, options?: AskAiOptions) => Promise<void>;
   buildPromptRequest: (prompt: string, options?: AskAiOptions) => BuildPromptResult;
   sendPromptRequest: (options: SendPromptOptions) => Promise<SendPromptResult | void>;
+  resumePendingRequest: (
+    options: ResumePendingRequestOptions
+  ) => Promise<ResumePendingRequestResult>;
   stop: () => void;
   reload: () => void;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -491,6 +531,533 @@ export function useChat({
       };
     },
     [chatId, messages, userId]
+  );
+
+  const buildPromptReadRequest = useCallback(
+    async (path: string, searchParams?: Record<string, string | undefined>) => {
+      const url = buildTeeEnclaveUrl(path);
+      if (!url) {
+        throw new Error('TEE enclave URL not configured');
+      }
+
+      const resolvedWalletAddress = walletAddress?.trim();
+      if (!resolvedWalletAddress) {
+        throw new Error('Cannot read prompt job: walletAddress not ready');
+      }
+      if (!signMessage) {
+        throw new Error('Cannot read prompt job: signMessage not available');
+      }
+
+      const requestUrl = new URL(url);
+      Object.entries(searchParams || {}).forEach(([key, value]) => {
+        if (typeof value === 'string' && value.trim()) {
+          requestUrl.searchParams.set(key, value);
+        }
+      });
+
+      const readAuthMessage = buildAuthMessage('prompt_job_read');
+      const readSignature = await signMessage(readAuthMessage);
+      attachWalletQueryAuth(
+        requestUrl,
+        resolvedWalletAddress,
+        readAuthMessage,
+        readSignature
+      );
+
+      return {
+        url: requestUrl.toString(),
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Request-Id': generateUuid(),
+          ...(buildWalletAuthHeaders(
+            resolvedWalletAddress,
+            readAuthMessage,
+            readSignature
+          ) as Record<string, string>),
+        },
+      };
+    },
+    [signMessage, walletAddress]
+  );
+
+  const fetchPromptJobSnapshot = useCallback(
+    async (
+      path: string,
+      searchParams?: Record<string, string | undefined>,
+      signal?: AbortSignal
+    ): Promise<PromptJobSnapshot | null> => {
+      const { url, headers } = await buildPromptReadRequest(path, searchParams);
+      const res = await fetch(url, {
+        method: 'GET',
+        headers,
+        signal,
+      });
+
+      if (res.status === 404) {
+        return null;
+      }
+
+      const text = await res.text();
+      if (!res.ok) {
+        throw new Error(`Failed to load prompt job (${res.status})`);
+      }
+
+      return JSON.parse(text) as PromptJobSnapshot;
+    },
+    [buildPromptReadRequest]
+  );
+
+  type ResumePendingRequestRuntime = {
+    controller: AbortController;
+    isChatActive: () => boolean;
+    isRequestActive: () => boolean;
+    setStatusIfActive: (nextStatus: ChatStatus) => void;
+    consumeNdjsonStream: (
+      ndjsonStream: AsyncGenerator<{ [key: string]: any }>
+    ) => Promise<void>;
+    onSnapshotCompleted: (snapshot: PromptJobSnapshot) => ChatMessage | null | void;
+  };
+
+  const resumePendingRequestInternal = useCallback(
+    async (
+      options: ResumePendingRequestOptions,
+      runtime: ResumePendingRequestRuntime
+    ): Promise<ResumePendingRequestResult> => {
+      const resolvedRequestId = String(options.requestId || '').trim();
+      const requestChatId = String(options.chatId || '').trim();
+      const resolvedUserId = String(userId || '').trim();
+      let resumedJobId = String(options.jobId || '').trim() || undefined;
+
+      if (!resolvedRequestId || !requestChatId || !resolvedUserId) {
+        return {
+          kind: 'needs_reconcile',
+          requestId: resolvedRequestId,
+          chatId: requestChatId,
+          jobId: resumedJobId,
+        };
+      }
+
+      runtime.setStatusIfActive('submitted');
+      void diagLog('chat.request.resume_lookup_start', {
+        chatId: requestChatId,
+        requestId: resolvedRequestId,
+        jobId: resumedJobId,
+      });
+
+      const lookupStartAt = Date.now();
+      const lookupDelayMs = [150, 250, 500, 750, 1000, 1500, 2000, 2500];
+      let snapshot: PromptJobSnapshot | null = null;
+
+      for (const delayMs of lookupDelayMs) {
+        if (
+          !runtime.isChatActive() ||
+          !runtime.isRequestActive() ||
+          runtime.controller.signal.aborted
+        ) {
+          return {
+            kind: 'needs_reconcile',
+            requestId: resolvedRequestId,
+            chatId: requestChatId,
+            jobId: resumedJobId,
+          };
+        }
+
+        try {
+          snapshot = resumedJobId
+            ? await fetchPromptJobSnapshot(
+                `/prompt/jobs/${encodeURIComponent(resumedJobId)}`,
+                { userId: resolvedUserId },
+                runtime.controller.signal
+              )
+            : await fetchPromptJobSnapshot(
+                `/prompt/requests/${encodeURIComponent(resolvedRequestId)}`,
+                { userId: resolvedUserId },
+                runtime.controller.signal
+              );
+        } catch (error) {
+          const errorName =
+            error && typeof error === 'object'
+              ? String((error as { name?: string }).name || '')
+              : '';
+
+          if (errorName === 'AbortError') {
+            return {
+              kind: 'needs_reconcile',
+              requestId: resolvedRequestId,
+              chatId: requestChatId,
+              jobId: resumedJobId,
+            };
+          }
+
+          void diagLog('chat.request.resume_lookup_error', {
+            chatId: requestChatId,
+            requestId: resolvedRequestId,
+            jobId: resumedJobId,
+            errorMessage:
+              error instanceof Error ? error.message : 'resume_lookup_failed',
+          });
+          return {
+            kind: 'needs_reconcile',
+            requestId: resolvedRequestId,
+            chatId: requestChatId,
+            jobId: resumedJobId,
+          };
+        }
+
+        if (snapshot) {
+          break;
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+
+      if (!snapshot) {
+        void diagLog('chat.request.resume_lookup_missing', {
+          chatId: requestChatId,
+          requestId: resolvedRequestId,
+          jobId: resumedJobId,
+          msSinceStart: Date.now() - lookupStartAt,
+        });
+        return {
+          kind: 'needs_reconcile',
+          requestId: resolvedRequestId,
+          chatId: requestChatId,
+          jobId: resumedJobId,
+        };
+      }
+
+      resumedJobId = snapshot.jobId || resumedJobId;
+      onJobMeta?.({
+        requestId: resolvedRequestId,
+        chatId: requestChatId,
+        jobId: snapshot.jobId,
+        assistantMessageId: snapshot.assistantMessageId,
+      });
+
+      void diagLog('chat.request.resume_lookup_hit', {
+        chatId: requestChatId,
+        requestId: resolvedRequestId,
+        jobId: resumedJobId,
+        status: snapshot.status,
+        outputLength: snapshot.output?.length ?? 0,
+        msSinceStart: Date.now() - lookupStartAt,
+      });
+
+      if (snapshot.status === 'failed') {
+        return {
+          kind: 'failed',
+          requestId: resolvedRequestId,
+          chatId: requestChatId,
+          jobId: resumedJobId,
+          failure: normalizePromptFailure({
+            snapshot,
+            requestId: resolvedRequestId,
+            jobId: resumedJobId,
+          }),
+        };
+      }
+
+      if (snapshot.status === 'completed') {
+        const completedMessage = runtime.onSnapshotCompleted(snapshot) || undefined;
+        return {
+          kind: 'completed',
+          requestId: resolvedRequestId,
+          chatId: requestChatId,
+          jobId: resumedJobId,
+          message: completedMessage || undefined,
+        };
+      }
+
+      let readRequest: Awaited<ReturnType<typeof buildPromptReadRequest>>;
+      try {
+        readRequest = await buildPromptReadRequest(
+          `/prompt/jobs/${encodeURIComponent(snapshot.jobId)}/stream`,
+          { userId: resolvedUserId }
+        );
+      } catch (error) {
+        void diagLog('chat.request.resume_stream_unavailable', {
+          chatId: requestChatId,
+          requestId: resolvedRequestId,
+          jobId: resumedJobId,
+          errorMessage:
+            error instanceof Error ? error.message : 'resume_stream_unavailable',
+        });
+        return {
+          kind: 'needs_reconcile',
+          requestId: resolvedRequestId,
+          chatId: requestChatId,
+          jobId: resumedJobId,
+        };
+      }
+
+      runtime.setStatusIfActive('streaming');
+      void diagLog('chat.request.resume_stream_start', {
+        chatId: requestChatId,
+        requestId: resolvedRequestId,
+        jobId: snapshot.jobId,
+        outputLength: snapshot.output?.length ?? 0,
+      });
+
+      try {
+        await runtime.consumeNdjsonStream(
+          streamNdjson(
+            readRequest.url,
+            {
+              method: 'GET',
+              headers: readRequest.headers,
+              signal: runtime.controller.signal,
+            },
+            { requestId: resolvedRequestId }
+          )
+        );
+      } catch (error) {
+        const aborted =
+          error &&
+          typeof error === 'object' &&
+          String((error as { name?: string }).name || '') === 'AbortError';
+        if (aborted || isRecoverableNdjsonTransportError(error)) {
+          return {
+            kind: 'needs_reconcile',
+            requestId: resolvedRequestId,
+            chatId: requestChatId,
+            jobId: resumedJobId,
+          };
+        }
+
+        return {
+          kind: 'failed',
+          requestId: resolvedRequestId,
+          chatId: requestChatId,
+          jobId: resumedJobId,
+          failure: normalizePromptFailure({
+            error,
+            requestId: resolvedRequestId,
+            jobId: resumedJobId,
+          }),
+        };
+      }
+
+      return {
+        kind: 'resumed_stream',
+        requestId: resolvedRequestId,
+        chatId: requestChatId,
+        jobId: resumedJobId,
+      };
+    },
+    [buildPromptReadRequest, fetchPromptJobSnapshot, onJobMeta, userId]
+  );
+
+  const resumePendingRequest = useCallback(
+    async (options: ResumePendingRequestOptions): Promise<ResumePendingRequestResult> => {
+      const resolvedRequestId = String(options.requestId || '').trim();
+      const requestChatId = String(options.chatId || '').trim();
+      const requestToken = requestTokenRef.current + 1;
+      requestTokenRef.current = requestToken;
+      controllerRef.current?.abort();
+
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const isChatActive = () => activeChatIdRef.current === requestChatId;
+      const isRequestActive = () => requestTokenRef.current === requestToken;
+      const setStatusIfActive = (nextStatus: ChatStatus) => {
+        setStatus((current) => (isChatActive() && isRequestActive() ? nextStatus : current));
+      };
+      const setDataStreamIfActive = (nextData: StreamData | null) => {
+        setDataStream((current) => (isChatActive() && isRequestActive() ? nextData : current));
+      };
+      const updateMessagesIfActive = (updater: (prev: ChatMessage[]) => ChatMessage[]) => {
+        setMessages((prev) => (isChatActive() && isRequestActive() ? updater(prev) : prev));
+      };
+
+      let streamContent = '';
+      let resumedJobId = String(options.jobId || '').trim() || undefined;
+      let assistantMessageId = String(options.assistantMessageId || '').trim() || null;
+      const fallbackStreamId = generateId();
+      let requestStoppedByUser = false;
+
+      const resolveAssistantId = (incomingId?: string) => {
+        if (incomingId) {
+          assistantMessageId = incomingId;
+        }
+        return assistantMessageId || fallbackStreamId;
+      };
+
+      const renderStreamDisplay = () => {
+        setDataStreamIfActive({
+          messageId: resolveAssistantId(),
+          content: unwrapLinkOnlyCodeFences(streamContent),
+        });
+      };
+
+      const markRequestDone = () => {
+        streamContent = '';
+        setDataStreamIfActive(null);
+        setStatusIfActive('ready');
+        if (!controller.signal.aborted) {
+          controller.abort();
+        }
+      };
+
+      const buildFinalAssistantMessage = (
+        assistant?: { id?: string; content: string; createdAt?: number },
+        resumeOptions?: { forcedStop?: boolean }
+      ): ChatMessage | null => {
+        if (!assistant && !streamContent) {
+          return null;
+        }
+
+        const resolvedAssistantId = resolveAssistantId(assistant?.id);
+        return {
+          id: resolvedAssistantId,
+          role: 'assistant',
+          content: unwrapLinkOnlyCodeFences(assistant?.content ?? streamContent),
+          createdAt: assistant?.createdAt || Date.now(),
+          metadata: {
+            assistantMessageId: resolvedAssistantId,
+            stoppedEarly: resumeOptions?.forcedStop,
+          },
+        };
+      };
+
+      const finalizeAssistantMessage = (
+        assistant?: { id?: string; content: string; createdAt?: number },
+        resumeOptions?: { forcedStop?: boolean }
+      ) => {
+        const finalMessage = buildFinalAssistantMessage(assistant, resumeOptions);
+        if (!finalMessage) {
+          return null;
+        }
+
+        updateMessagesIfActive((prev) => dedupeMessagesById([...prev, finalMessage]));
+        markRequestDone();
+        onFinish?.(finalMessage, { chatId: requestChatId });
+        return finalMessage;
+      };
+
+      const stopCurrentRequest = () => {
+        if (requestStoppedByUser) {
+          return;
+        }
+
+        requestStoppedByUser = true;
+        stopActiveRequestRef.current = null;
+
+        if (streamContent) {
+          const finalMessage = finalizeAssistantMessage(
+            {
+              id: resolveAssistantId(),
+              content: streamContent,
+              createdAt: Date.now(),
+            },
+            { forcedStop: true }
+          );
+          if (finalMessage) {
+            return;
+          }
+        }
+
+        markRequestDone();
+      };
+
+      stopActiveRequestRef.current = stopCurrentRequest;
+      let consumeNdjsonStream:
+        | ((
+            ndjsonStream: AsyncGenerator<{ [key: string]: any }>,
+            options?: { expectAsyncAcceptance?: boolean }
+          ) => Promise<SendPromptResult | void>)
+        | null = null;
+
+      try {
+        const result = await resumePendingRequestInternal(options, {
+          controller,
+          isChatActive,
+          isRequestActive,
+          setStatusIfActive,
+          consumeNdjsonStream: async (ndjsonStream) => {
+            for await (const obj of ndjsonStream) {
+              if (!isChatActive() || !isRequestActive()) {
+                if (!controller.signal.aborted) {
+                  controller.abort();
+                }
+                return;
+              }
+
+              if (obj?.jobId && typeof obj.jobId === 'string') {
+                resumedJobId = obj.jobId;
+                onJobMeta?.({
+                  requestId: resolvedRequestId,
+                  chatId: requestChatId,
+                  jobId: resumedJobId,
+                  assistantMessageId: obj.assistantMessageId,
+                });
+              }
+              if (obj?.assistantMessageId) {
+                resolveAssistantId(obj.assistantMessageId);
+              }
+
+              if (obj?.w) {
+                const tokens = Array.isArray(obj.w)
+                  ? obj.w.map((token: any) => String(token ?? ''))
+                  : [String(obj.w ?? '')];
+                streamContent = appendStreamTokens(streamContent, tokens);
+                renderStreamDisplay();
+                continue;
+              }
+
+              if (obj?.complete) {
+                finalizeAssistantMessage(obj.assistantMessage);
+                return;
+              }
+
+              if (obj?.error) {
+                setStatusIfActive('error');
+                setDataStreamIfActive(null);
+                throw createPromptFailureError(
+                  normalizePromptFailure({
+                    error: {
+                      name: 'PromptResumeStreamError',
+                      message:
+                        typeof obj.error === 'string' ? obj.error : 'resume_stream_error',
+                      code: typeof obj.code === 'string' ? obj.code : undefined,
+                    },
+                    requestId: resolvedRequestId,
+                    jobId: resumedJobId,
+                  })
+                );
+              }
+            }
+
+            if (streamContent) {
+              finalizeAssistantMessage();
+              return;
+            }
+
+            setStatusIfActive('ready');
+            setDataStreamIfActive(null);
+          },
+          onSnapshotCompleted: (snapshot) =>
+            finalizeAssistantMessage({
+              id: snapshot.assistantMessageId,
+              content: snapshot.output ?? '',
+              createdAt: snapshot.updatedAt || Date.now(),
+            }),
+        });
+
+        if (result.kind === 'failed') {
+          setStatusIfActive('error');
+          setDataStreamIfActive(null);
+        }
+        return result;
+      } finally {
+        if (stopActiveRequestRef.current === stopCurrentRequest) {
+          stopActiveRequestRef.current = null;
+        }
+        if (controllerRef.current === controller) {
+          controllerRef.current = null;
+        }
+      }
+    },
+    [onFinish, onJobMeta, resumePendingRequestInternal]
   );
 
   const sendPromptRequest = useCallback(
@@ -740,7 +1307,12 @@ export function useChat({
       };
 
       stopActiveRequestRef.current = stopCurrentRequest;
-      let resumeInterruptedRequest: (() => Promise<SendPromptResult | void>) | null = null;
+      let consumeNdjsonStream:
+        | ((
+            ndjsonStream: AsyncGenerator<{ [key: string]: any }>,
+            options?: { expectAsyncAcceptance?: boolean }
+          ) => Promise<SendPromptResult | void>)
+        | null = null;
 
       try {
         const promptUrl = buildTeeEnclaveUrl('/prompt');
@@ -844,69 +1416,7 @@ export function useChat({
           delete headers['Content-Type'];
         }
 
-        const buildPromptReadRequest = async (
-          path: string,
-          searchParams?: Record<string, string | undefined>
-        ) => {
-          const url = buildTeeEnclaveUrl(path);
-          if (!url) {
-            throw new Error('TEE enclave URL not configured');
-          }
-
-          const requestUrl = new URL(url);
-          Object.entries(searchParams || {}).forEach(([key, value]) => {
-            if (typeof value === 'string' && value.trim()) {
-              requestUrl.searchParams.set(key, value);
-            }
-          });
-
-          const readAuthMessage = buildAuthMessage('prompt_job_read');
-          const readSignature = await signMessage(readAuthMessage);
-          attachWalletQueryAuth(
-            requestUrl,
-            resolvedWalletAddress,
-            readAuthMessage,
-            readSignature
-          );
-
-          return {
-            url: requestUrl.toString(),
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Request-Id': generateUuid(),
-              ...(buildWalletAuthHeaders(
-                resolvedWalletAddress,
-                readAuthMessage,
-                readSignature
-              ) as Record<string, string>),
-            },
-          };
-        };
-
-        const fetchPromptJobSnapshot = async (
-          path: string,
-          searchParams?: Record<string, string | undefined>
-        ): Promise<PromptJobSnapshot | null> => {
-          const { url, headers } = await buildPromptReadRequest(path, searchParams);
-          const res = await fetch(url, {
-            method: 'GET',
-            headers,
-            signal: controller.signal,
-          });
-
-          if (res.status === 404) {
-            return null;
-          }
-
-          const text = await res.text();
-          if (!res.ok) {
-            throw new Error(`Failed to load prompt job (${res.status})`);
-          }
-
-          return JSON.parse(text) as PromptJobSnapshot;
-        };
-
-        const consumeNdjsonStream = async (
+        consumeNdjsonStream = async (
           ndjsonStream: AsyncGenerator<{ [key: string]: any }>,
           options?: { expectAsyncAcceptance?: boolean }
         ): Promise<SendPromptResult | void> => {
@@ -1130,113 +1640,6 @@ export function useChat({
           return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
         };
 
-        resumeInterruptedRequest = async (): Promise<SendPromptResult | void> => {
-          void diagLog('chat.request.resume_lookup_start', {
-            chatId: requestChatId,
-            requestId: resolvedRequestId,
-            jobId,
-          });
-
-          setStatusIfActive(streamContent ? 'streaming' : 'submitted');
-
-          const lookupStartAt = Date.now();
-          let snapshot: PromptJobSnapshot | null = null;
-          const lookupDelayMs = [150, 250, 500, 750, 1000, 1500, 2000, 2500];
-
-          for (const delayMs of lookupDelayMs) {
-            if (!isChatActive() || !isRequestActive() || controller.signal.aborted) {
-              return;
-            }
-
-            snapshot = jobId
-              ? await fetchPromptJobSnapshot(
-                  `/prompt/jobs/${encodeURIComponent(jobId)}`,
-                  { userId: resolvedUserId }
-                )
-              : await fetchPromptJobSnapshot(
-                  `/prompt/requests/${encodeURIComponent(resolvedRequestId)}`,
-                  { userId: resolvedUserId }
-                );
-
-            if (snapshot) {
-              break;
-            }
-
-            await new Promise((resolve) => setTimeout(resolve, delayMs));
-          }
-
-          if (!snapshot) {
-            void diagLog('chat.request.resume_lookup_missing', {
-              chatId: requestChatId,
-              requestId: resolvedRequestId,
-              msSinceStart: Date.now() - lookupStartAt,
-            });
-            return;
-          }
-
-          jobId = snapshot.jobId;
-          if (snapshot.assistantMessageId) {
-            resolveAssistantId(snapshot.assistantMessageId);
-          }
-          onJobMeta?.({
-            requestId: resolvedRequestId,
-            chatId: requestChatId,
-            jobId,
-            assistantMessageId: snapshot.assistantMessageId,
-          });
-
-          void diagLog('chat.request.resume_lookup_hit', {
-            chatId: requestChatId,
-            requestId: resolvedRequestId,
-            jobId,
-            status: snapshot.status,
-            outputLength: snapshot.output?.length ?? 0,
-            msSinceStart: Date.now() - lookupStartAt,
-          });
-
-          if (snapshot.status === 'failed') {
-            throw toPromptFailureError({
-              snapshot,
-              requestId: resolvedRequestId,
-              jobId: snapshot.jobId,
-            });
-          }
-
-          if (snapshot.status === 'completed') {
-            handleStreamComplete({
-              id: snapshot.assistantMessageId,
-              content: snapshot.output ?? streamContent,
-              createdAt: snapshot.updatedAt || Date.now(),
-            });
-            return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
-          }
-
-          const { url, headers: resumeHeaders } = await buildPromptReadRequest(
-            `/prompt/jobs/${encodeURIComponent(snapshot.jobId)}/stream`,
-            { userId: resolvedUserId }
-          );
-
-          setStatusIfActive('streaming');
-          void diagLog('chat.request.resume_stream_start', {
-            chatId: requestChatId,
-            requestId: resolvedRequestId,
-            jobId: snapshot.jobId,
-            outputLength: snapshot.output?.length ?? 0,
-          });
-
-          return consumeNdjsonStream(
-            streamNdjson(
-              url,
-              {
-                method: 'GET',
-                headers: resumeHeaders,
-                signal: controller.signal,
-              },
-              { requestId: resolvedRequestId }
-            )
-          );
-        };
-
         return await consumeNdjsonStream(
           streamNdjson(
             promptUrl,
@@ -1325,15 +1728,54 @@ export function useChat({
               recoverable: error.recoverable,
             });
 
-            try {
-              const resumed = await resumeInterruptedRequest?.();
-              if (resumed) {
-                return resumed;
+            const resumed = await resumePendingRequestInternal(
+              {
+                requestId: resolvedRequestId,
+                chatId: requestChatId,
+                jobId,
+                assistantMessageId: assistantMessageId || undefined,
+                userMessageId: userMessage.id,
+                startedAt: requestStartedAt,
+              },
+              {
+                controller,
+                isChatActive,
+                isRequestActive,
+                setStatusIfActive: (nextStatus) =>
+                  setStatusIfActive(streamContent ? 'streaming' : nextStatus),
+                consumeNdjsonStream: async (ndjsonStream) => {
+                  const result = await consumeNdjsonStream?.(ndjsonStream);
+                  if (result?.jobId) {
+                    jobId = result.jobId;
+                  }
+                },
+                onSnapshotCompleted: (snapshot) => {
+                  handleStreamComplete({
+                    id: snapshot.assistantMessageId,
+                    content: snapshot.output ?? streamContent,
+                    createdAt: snapshot.updatedAt || Date.now(),
+                  });
+                  return null;
+                },
               }
-            } catch (resumeError) {
+            );
+
+            if (resumed.kind === 'resumed_stream' || resumed.kind === 'completed') {
+              if (resumed.jobId) {
+                jobId = resumed.jobId;
+              }
+              return {
+                mode: 'stream',
+                requestId: resolvedRequestId,
+                chatId: requestChatId,
+                jobId: resumed.jobId || jobId,
+              };
+            }
+
+            if (resumed.kind === 'failed') {
               setStatusIfActive('error');
               setDataStreamIfActive(null);
-              throw resumeError;
+              throw createPromptFailureError(resumed.failure);
             }
 
             setStatusIfActive('error');
@@ -1381,7 +1823,16 @@ export function useChat({
         controllerRef.current = null;
       }
     },
-    [limitInfo, onFinish, onJobMeta, onRequestMeta, signMessage, userId, walletAddress]
+    [
+      limitInfo,
+      onFinish,
+      onJobMeta,
+      onRequestMeta,
+      resumePendingRequestInternal,
+      signMessage,
+      userId,
+      walletAddress,
+    ]
   );
 
   const askAi = useCallback(
@@ -1478,6 +1929,7 @@ export function useChat({
     askAi,
     buildPromptRequest,
     sendPromptRequest,
+    resumePendingRequest,
     stop,
     reload,
     setMessages,

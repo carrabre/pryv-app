@@ -194,6 +194,7 @@ export function RootLayoutNav() {
 				<Stack.Screen name="chat" />
 				<Stack.Screen name="manage" />
 				<Stack.Screen name="subscription" />
+				<Stack.Screen name="smoke" />
 				<Stack.Screen name="+not-found" />
 			</Stack>
 		</NavigationThemeProvider>

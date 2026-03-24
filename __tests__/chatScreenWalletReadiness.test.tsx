@@ -179,6 +179,11 @@ describe('ChatScreen wallet readiness', () => {
       clearPendingRequestForChat: jest.fn(),
       getPendingRequestForChat: jest.fn(),
       markPendingRequestFailed: jest.fn(),
+      resumePendingRequest: jest.fn().mockResolvedValue({
+        kind: 'needs_reconcile',
+        requestId: 'req-pending',
+        chatId: 'chat-2',
+      }),
     });
   });
 
@@ -313,6 +318,11 @@ describe('ChatScreen wallet readiness', () => {
       clearPendingRequestForChat: jest.fn(),
       getPendingRequestForChat: jest.fn(),
       markPendingRequestFailed,
+      resumePendingRequest: jest.fn().mockResolvedValue({
+        kind: 'resumed_stream',
+        requestId: 'req-pending',
+        chatId: 'chat-2',
+      }),
     });
 
     let tree: renderer.ReactTestRenderer;
@@ -422,6 +432,11 @@ describe('ChatScreen wallet readiness', () => {
       clearPendingRequestForChat: jest.fn(),
       getPendingRequestForChat: jest.fn(),
       markPendingRequestFailed,
+      resumePendingRequest: jest.fn().mockResolvedValue({
+        kind: 'needs_reconcile',
+        requestId: 'req-pending',
+        chatId: 'chat-2',
+      }),
     });
 
     let tree: renderer.ReactTestRenderer;
@@ -512,6 +527,11 @@ describe('ChatScreen wallet readiness', () => {
       clearPendingRequestForChat: jest.fn(),
       getPendingRequestForChat: jest.fn().mockReturnValue(undefined),
       markPendingRequestFailed: jest.fn(),
+      resumePendingRequest: jest.fn().mockResolvedValue({
+        kind: 'resumed_stream',
+        requestId: 'req-pending',
+        chatId: 'chat-2',
+      }),
     });
 
     let tree: renderer.ReactTestRenderer;
@@ -585,6 +605,11 @@ describe('ChatScreen wallet readiness', () => {
       clearPendingRequestForChat: jest.fn(),
       getPendingRequestForChat: jest.fn().mockReturnValue(undefined),
       markPendingRequestFailed: jest.fn(),
+      resumePendingRequest: jest.fn().mockResolvedValue({
+        kind: 'needs_reconcile',
+        requestId: 'req-pending',
+        chatId: 'chat-2',
+      }),
     });
 
     let tree: renderer.ReactTestRenderer;
@@ -620,6 +645,11 @@ describe('ChatScreen wallet readiness', () => {
         chatId === 'chat-2' ? pendingRequest : undefined
       ),
       markPendingRequestFailed: jest.fn(),
+      resumePendingRequest: jest.fn().mockResolvedValue({
+        kind: 'resumed_stream',
+        requestId: 'req-pending',
+        chatId: 'chat-2',
+      }),
     });
 
     await act(async () => {
@@ -628,5 +658,275 @@ describe('ChatScreen wallet readiness', () => {
     });
 
     expect(JSON.stringify(tree!.toJSON())).not.toContain('Generating');
+  });
+
+  it('does not fail a lingering pending stream when the assistant message already exists', async () => {
+    const clearPendingRequest = jest.fn().mockResolvedValue(undefined);
+    const markPendingRequestFailed = jest.fn().mockResolvedValue(undefined);
+    const resumePendingRequest = jest.fn();
+    const pendingRequest = {
+      requestId: 'req-pending',
+      userId: 'a'.repeat(64),
+      chatId: 'chat-1',
+      userMessageId: 'msg-user-1',
+      startedAt: 123,
+      updatedAt: 456,
+      status: 'submitted' as const,
+      requestMode: 'stream' as const,
+      retryCount: 0,
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      isAuthenticated: true,
+      isWalletAutoConnecting: false,
+      userHash: 'a'.repeat(64),
+      canSignAuthenticatedRequests: true,
+    });
+    mockUseChatContext.mockReturnValue({
+      messages: [
+        {
+          id: 'msg-user-1',
+          role: 'user',
+          content: 'hello',
+          createdAt: 123,
+        },
+        {
+          id: 'assistant-1',
+          role: 'assistant',
+          content: 'done',
+          createdAt: 456,
+        },
+      ],
+      status: 'ready',
+      dataStream: null,
+      chatId: 'chat-1',
+      buildPromptRequest: jest.fn(),
+      sendPromptRequest: jest.fn(),
+      stop: jest.fn(),
+      loadChat: jest.fn(),
+      startNewChat: jest.fn(),
+      limitInfo: null,
+      entitlementState: null,
+      setMessages: jest.fn(),
+      streamingChatId: null,
+      registerPendingTitle: jest.fn(),
+      pendingRequestsReady: true,
+      latestPendingRequest: pendingRequest,
+      trackPendingRequest: jest.fn(),
+      patchPendingRequest: jest.fn(),
+      clearPendingRequest,
+      clearPendingRequestForChat: jest.fn(),
+      getPendingRequestForChat: jest.fn().mockReturnValue(pendingRequest),
+      markPendingRequestFailed,
+      resumePendingRequest,
+    });
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<ChatScreen />);
+      await Promise.resolve();
+    });
+
+    expect(clearPendingRequest).toHaveBeenCalledWith('req-pending');
+    expect(markPendingRequestFailed).not.toHaveBeenCalled();
+    expect(resumePendingRequest).not.toHaveBeenCalled();
+    expect(JSON.stringify(tree!.toJSON())).not.toContain('Generation failed');
+  });
+
+  it('waits for the resume grace window before attempting background recovery', async () => {
+    jest.useFakeTimers();
+    const resumePendingRequest = jest.fn().mockResolvedValue({
+      kind: 'resumed_stream',
+      requestId: 'req-pending',
+      chatId: 'chat-1',
+      jobId: 'job-1',
+    });
+    const markPendingRequestFailed = jest.fn().mockResolvedValue(undefined);
+    const pendingRequest = {
+      requestId: 'req-pending',
+      userId: 'a'.repeat(64),
+      chatId: 'chat-1',
+      userMessageId: 'msg-user-1',
+      startedAt: 123,
+      updatedAt: 456,
+      status: 'submitted' as const,
+      requestMode: 'stream' as const,
+      retryCount: 0,
+    };
+
+    try {
+      mockUseAccount.mockReturnValue({
+        account: {
+          address: '0xabc',
+          signMessage: jest.fn(),
+        },
+        isAuthenticated: true,
+        isWalletAutoConnecting: false,
+        userHash: 'a'.repeat(64),
+        canSignAuthenticatedRequests: true,
+      });
+      mockUseChatContext.mockReturnValue({
+        messages: [{ id: 'msg-user-1', role: 'user', content: 'hello', createdAt: 123 }],
+        status: 'streaming',
+        dataStream: null,
+        chatId: 'chat-1',
+        buildPromptRequest: jest.fn(),
+        sendPromptRequest: jest.fn(),
+        stop: jest.fn(),
+        loadChat: jest.fn(),
+        startNewChat: jest.fn(),
+        limitInfo: null,
+        entitlementState: null,
+        setMessages: jest.fn(),
+        streamingChatId: 'chat-1',
+        registerPendingTitle: jest.fn(),
+        pendingRequestsReady: true,
+        latestPendingRequest: pendingRequest,
+        trackPendingRequest: jest.fn(),
+        patchPendingRequest: jest.fn(),
+        clearPendingRequest: jest.fn(),
+        clearPendingRequestForChat: jest.fn(),
+        getPendingRequestForChat: jest.fn().mockReturnValue(pendingRequest),
+        markPendingRequestFailed,
+        resumePendingRequest,
+      });
+
+      await act(async () => {
+        renderer.create(<ChatScreen />);
+      });
+
+      await act(async () => {
+        appStateListener?.('background');
+        jest.advanceTimersByTime(2000);
+        appStateListener?.('active');
+      });
+
+      expect(resumePendingRequest).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(1200);
+        await Promise.resolve();
+      });
+
+      expect(resumePendingRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestId: 'req-pending',
+          chatId: 'chat-1',
+        })
+      );
+      expect(markPendingRequestFailed).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('falls back to chat reconcile when resume requests need reconcile', async () => {
+    const clearPendingRequest = jest.fn().mockResolvedValue(undefined);
+    const fetchChat = jest.fn().mockResolvedValue({
+      messages: [
+        {
+          id: 'msg-user-1',
+          role: 'user',
+          content: 'hello',
+          createdAt: 123,
+        },
+        {
+          id: 'assistant-1',
+          role: 'assistant',
+          content: 'done',
+          createdAt: 456,
+        },
+      ],
+      piiParameters: {},
+      title: 'Recovered chat',
+    });
+    const resumePendingRequest = jest.fn().mockResolvedValue({
+      kind: 'needs_reconcile',
+      requestId: 'req-pending',
+      chatId: 'chat-1',
+      jobId: 'job-1',
+    });
+    const patchPendingRequest = jest.fn().mockResolvedValue(undefined);
+    const pendingRequest = {
+      requestId: 'req-pending',
+      userId: 'a'.repeat(64),
+      chatId: 'chat-1',
+      userMessageId: 'msg-user-1',
+      startedAt: 123,
+      updatedAt: 456,
+      status: 'submitted' as const,
+      requestMode: 'stream' as const,
+      retryCount: 0,
+      jobId: 'job-1',
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      isAuthenticated: true,
+      isWalletAutoConnecting: false,
+      userHash: 'a'.repeat(64),
+      canSignAuthenticatedRequests: true,
+    });
+    mockUseChatHistoryContext.mockReturnValue({
+      fetchChat,
+      refreshHistory: jest.fn().mockResolvedValue(undefined),
+      upsertLocalChat: jest.fn(),
+      updateLocalChatTitle: jest.fn(),
+      cacheChatPiiParameters: jest.fn(),
+      cacheMessagePiiSegments: jest.fn(),
+      getCachedChatPiiParameters: jest.fn(),
+      getCachedMessagePiiSegments: jest.fn(),
+    });
+    mockUseChatContext.mockReturnValue({
+      messages: [{ id: 'msg-user-1', role: 'user', content: 'hello', createdAt: 123 }],
+      status: 'ready',
+      dataStream: null,
+      chatId: 'chat-1',
+      buildPromptRequest: jest.fn(),
+      sendPromptRequest: jest.fn(),
+      stop: jest.fn(),
+      loadChat: jest.fn(),
+      startNewChat: jest.fn(),
+      limitInfo: null,
+      entitlementState: null,
+      setMessages: jest.fn(),
+      streamingChatId: null,
+      registerPendingTitle: jest.fn(),
+      pendingRequestsReady: true,
+      latestPendingRequest: pendingRequest,
+      trackPendingRequest: jest.fn(),
+      patchPendingRequest,
+      clearPendingRequest,
+      clearPendingRequestForChat: jest.fn(),
+      getPendingRequestForChat: jest.fn().mockReturnValue(pendingRequest),
+      markPendingRequestFailed: jest.fn(),
+      resumePendingRequest,
+    });
+
+    await act(async () => {
+      renderer.create(<ChatScreen />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(resumePendingRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestId: 'req-pending',
+        chatId: 'chat-1',
+      })
+    );
+    expect(fetchChat).toHaveBeenCalledWith('a'.repeat(64), 'chat-1');
+    expect(patchPendingRequest).toHaveBeenCalledWith(
+      'req-pending',
+      expect.objectContaining({ status: 'reconnecting' })
+    );
+    expect(clearPendingRequest).toHaveBeenCalledWith('req-pending');
   });
 });
