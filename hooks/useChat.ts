@@ -280,7 +280,8 @@ export interface SendPromptOptions {
 
 export type SendPromptResult =
   | { mode: 'stream'; requestId: string; chatId: string; jobId?: string }
-  | { mode: 'async'; requestId: string; chatId: string; jobId?: string };
+  | { mode: 'async'; requestId: string; chatId: string; jobId?: string }
+  | { mode: 'pending_recovery'; requestId: string; chatId: string; jobId?: string };
 
 export interface ResumePendingRequestOptions {
   requestId: string;
@@ -1314,6 +1315,74 @@ export function useChat({
           ) => Promise<SendPromptResult | void>)
         | null = null;
 
+      const finalizePendingRecovery = (
+        recoveryJobId?: string
+      ): SendPromptResult => {
+        streamContent = '';
+        setDataStreamIfActive(null);
+        setStatusIfActive('ready');
+        return {
+          mode: 'pending_recovery',
+          requestId: resolvedRequestId,
+          chatId: requestChatId,
+          jobId: recoveryJobId || jobId,
+        };
+      };
+
+      const attemptInterruptedRecovery = async (): Promise<SendPromptResult | void> => {
+        const resumed = await resumePendingRequestInternal(
+          {
+            requestId: resolvedRequestId,
+            chatId: requestChatId,
+            jobId,
+            assistantMessageId: assistantMessageId || undefined,
+            userMessageId: userMessage.id,
+            startedAt: requestStartedAt,
+          },
+          {
+            controller,
+            isChatActive,
+            isRequestActive,
+            setStatusIfActive: (nextStatus) =>
+              setStatusIfActive(streamContent ? 'streaming' : nextStatus),
+            consumeNdjsonStream: async (ndjsonStream) => {
+              const result = await consumeNdjsonStream?.(ndjsonStream);
+              if (result?.jobId) {
+                jobId = result.jobId;
+              }
+            },
+            onSnapshotCompleted: (snapshot) => {
+              handleStreamComplete({
+                id: snapshot.assistantMessageId,
+                content: snapshot.output ?? streamContent,
+                createdAt: snapshot.updatedAt || Date.now(),
+              });
+              return null;
+            },
+          }
+        );
+
+        if (resumed.kind === 'resumed_stream' || resumed.kind === 'completed') {
+          if (resumed.jobId) {
+            jobId = resumed.jobId;
+          }
+          return {
+            mode: 'stream',
+            requestId: resolvedRequestId,
+            chatId: requestChatId,
+            jobId: resumed.jobId || jobId,
+          };
+        }
+
+        if (resumed.kind === 'failed') {
+          setStatusIfActive('error');
+          setDataStreamIfActive(null);
+          throw createPromptFailureError(resumed.failure);
+        }
+
+        return finalizePendingRecovery(resumed.jobId);
+      };
+
       try {
         const promptUrl = buildTeeEnclaveUrl('/prompt');
         if (!promptUrl) {
@@ -1703,18 +1772,13 @@ export function useChat({
           }
 
           console.log('Request aborted');
-          streamContent = '';
           void diagLog('chat.request.aborted', {
             chatId: requestChatId,
             requestId: resolvedRequestId,
             jobId,
             msSinceStart: Date.now() - requestStartedAt,
           });
-          // Stop should be instant and should not be overridden by late updates.
-          if (isChatActive() && isRequestActive()) {
-            setStatusIfActive('ready');
-          }
-          return;
+          return await attemptInterruptedRecovery();
         } else {
           if (isRecoverableNdjsonTransportError(error)) {
             console.warn('⚠️ [CHAT] Recoverable transport interruption while awaiting prompt response');
@@ -1728,66 +1792,7 @@ export function useChat({
               recoverable: error.recoverable,
             });
 
-            const resumed = await resumePendingRequestInternal(
-              {
-                requestId: resolvedRequestId,
-                chatId: requestChatId,
-                jobId,
-                assistantMessageId: assistantMessageId || undefined,
-                userMessageId: userMessage.id,
-                startedAt: requestStartedAt,
-              },
-              {
-                controller,
-                isChatActive,
-                isRequestActive,
-                setStatusIfActive: (nextStatus) =>
-                  setStatusIfActive(streamContent ? 'streaming' : nextStatus),
-                consumeNdjsonStream: async (ndjsonStream) => {
-                  const result = await consumeNdjsonStream?.(ndjsonStream);
-                  if (result?.jobId) {
-                    jobId = result.jobId;
-                  }
-                },
-                onSnapshotCompleted: (snapshot) => {
-                  handleStreamComplete({
-                    id: snapshot.assistantMessageId,
-                    content: snapshot.output ?? streamContent,
-                    createdAt: snapshot.updatedAt || Date.now(),
-                  });
-                  return null;
-                },
-              }
-            );
-
-            if (resumed.kind === 'resumed_stream' || resumed.kind === 'completed') {
-              if (resumed.jobId) {
-                jobId = resumed.jobId;
-              }
-              return {
-                mode: 'stream',
-                requestId: resolvedRequestId,
-                chatId: requestChatId,
-                jobId: resumed.jobId || jobId,
-              };
-            }
-
-            if (resumed.kind === 'failed') {
-              setStatusIfActive('error');
-              setDataStreamIfActive(null);
-              throw createPromptFailureError(resumed.failure);
-            }
-
-            setStatusIfActive('error');
-            setDataStreamIfActive(
-              streamContent
-                ? {
-                    messageId: resolveAssistantId(),
-                    content: streamContent,
-                  }
-                : null
-            );
-            throw error;
+            return await attemptInterruptedRecovery();
           }
 
           const promptFailure = normalizePromptFailure({

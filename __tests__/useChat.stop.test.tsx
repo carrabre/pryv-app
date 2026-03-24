@@ -138,6 +138,142 @@ describe('useChat stop behavior', () => {
     });
   });
 
+  it('returns pending_recovery for a non-user abort that still needs reconcile', async () => {
+    const abortError = Object.assign(new Error('Request aborted'), {
+      name: 'AbortError',
+    });
+
+    mockStreamNdjson.mockImplementation((url: string) => {
+      if (url === 'https://tee.test/prompt') {
+        return (async function* () {
+          throw abortError;
+        })();
+      }
+
+      throw new Error(`Unexpected stream URL: ${url}`);
+    });
+
+    global.fetch = jest.fn().mockRejectedValue(new Error('lookup failed')) as typeof global.fetch;
+
+    let latest: UseChatReturn | null = null;
+
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    const prompt = latest!.buildPromptRequest('Test prompt');
+    let result: Awaited<ReturnType<UseChatReturn['sendPromptRequest']>> | undefined;
+
+    await act(async () => {
+      const sendPromise = latest!.sendPromptRequest({
+        promptPayload: prompt.promptPayload,
+        userMessage: prompt.userMessage,
+      });
+
+      jest.advanceTimersByTime(100);
+      await Promise.resolve();
+      await Promise.resolve();
+      result = await sendPromise;
+    });
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/prompt/requests/'),
+      expect.objectContaining({ method: 'GET' })
+    );
+    expect(result).toMatchObject({
+      mode: 'pending_recovery',
+      requestId: 'generated-uuid-2',
+      chatId: 'generated-id-1',
+    });
+    expect(latest!.status).toBe('ready');
+    expect(latest!.dataStream).toBeNull();
+    expect(latest!.messages).toHaveLength(1);
+    expect(latest!.messages[0]).toMatchObject({
+      role: 'user',
+      content: 'Test prompt',
+    });
+  });
+
+  it('returns pending_recovery for a recoverable transport drop that still needs reconcile', async () => {
+    const transportError = Object.assign(new Error('Network request failed'), {
+      name: 'NdjsonTransportError',
+      kind: 'network',
+      status: 0,
+      statusText: '',
+      responseTextLength: 0,
+      hadData: false,
+      recoverable: true,
+    });
+
+    mockStreamNdjson.mockImplementation((url: string) => {
+      if (url === 'https://tee.test/prompt') {
+        return (async function* () {
+          throw transportError;
+        })();
+      }
+
+      throw new Error(`Unexpected stream URL: ${url}`);
+    });
+
+    global.fetch = jest.fn().mockRejectedValue(new Error('lookup failed')) as typeof global.fetch;
+
+    let latest: UseChatReturn | null = null;
+
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    const prompt = latest!.buildPromptRequest('Test prompt');
+    let result: Awaited<ReturnType<UseChatReturn['sendPromptRequest']>> | undefined;
+
+    await act(async () => {
+      const sendPromise = latest!.sendPromptRequest({
+        promptPayload: prompt.promptPayload,
+        userMessage: prompt.userMessage,
+      });
+
+      jest.advanceTimersByTime(100);
+      await Promise.resolve();
+      await Promise.resolve();
+      result = await sendPromise;
+    });
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/prompt/requests/'),
+      expect.objectContaining({ method: 'GET' })
+    );
+    expect(result).toMatchObject({
+      mode: 'pending_recovery',
+      requestId: 'generated-uuid-2',
+      chatId: 'generated-id-1',
+    });
+    expect(latest!.status).toBe('ready');
+    expect(latest!.dataStream).toBeNull();
+    expect(latest!.messages).toHaveLength(1);
+    expect(latest!.messages[0]).toMatchObject({
+      role: 'user',
+      content: 'Test prompt',
+    });
+  });
+
   it('resumes a recoverable pre-first-byte disconnect and keeps rendering tokens as they arrive', async () => {
     const transportError = Object.assign(new Error('Network request failed'), {
       name: 'NdjsonTransportError',

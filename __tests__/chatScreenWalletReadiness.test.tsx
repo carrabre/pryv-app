@@ -241,7 +241,7 @@ describe('ChatScreen wallet readiness', () => {
     expect(JSON.stringify(tree!.toJSON())).not.toContain('Wallet reconnecting');
   });
 
-  it('converts recoverable transport interruptions into a clear retryable error on send', async () => {
+  it('keeps recoverable transport interruptions pending instead of failing immediately', async () => {
     const transportError: NdjsonTransportError = {
       name: 'NdjsonTransportError',
       message: 'Network request failed',
@@ -343,32 +343,21 @@ describe('ChatScreen wallet readiness', () => {
     });
 
     expect(trackPendingRequest).toHaveBeenCalled();
-    expect(patchPendingRequest).not.toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ status: 'reconnecting' })
-    );
-    expect(markPendingRequestFailed).toHaveBeenCalledWith(
+    expect(patchPendingRequest).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        userMessage: 'Connection interrupted. Please retry.',
-        rawMessage: 'Network request failed',
+        status: 'reconnecting',
       })
     );
-    expect(JSON.stringify(tree!.toJSON())).toContain('Connection interrupted. Please retry.');
-    expect(JSON.stringify(tree!.toJSON())).not.toContain('Generating');
+    expect(markPendingRequestFailed).not.toHaveBeenCalled();
+    expect(JSON.stringify(tree!.toJSON())).toContain('Generating');
+    expect(JSON.stringify(tree!.toJSON())).not.toContain('Connection interrupted. Please retry.');
   });
 
-  it('shows a normalized retryable error instead of the raw network error text', async () => {
-    const transportError: NdjsonTransportError = {
-      name: 'NdjsonTransportError',
-      message: 'Network request failed',
-      kind: 'network',
-      status: 0,
-      statusText: '',
-      responseTextLength: 0,
-      hadData: false,
-      recoverable: true,
-    };
+  it('keeps a background abort pending instead of surfacing the retry banner immediately', async () => {
+    const abortError = Object.assign(new Error('Request aborted'), {
+      name: 'AbortError',
+    });
     const trackPendingRequest = jest.fn().mockResolvedValue(undefined);
     const patchPendingRequest = jest.fn().mockResolvedValue(undefined);
     const markPendingRequestFailed = jest.fn().mockResolvedValue(undefined);
@@ -396,7 +385,7 @@ describe('ChatScreen wallet readiness', () => {
         requireApproval: false,
       },
     });
-    const sendPromptRequest = jest.fn().mockRejectedValue(transportError);
+    const sendPromptRequest = jest.fn().mockRejectedValue(abortError);
 
     mockUseAccount.mockReturnValue({
       account: {
@@ -452,23 +441,20 @@ describe('ChatScreen wallet readiness', () => {
     const updatedInputProps = mockMultimodalInput.mock.lastCall?.[0] as MockMultimodalInputProps;
 
     await act(async () => {
+      appStateListener?.('background');
       await updatedInputProps.onSubmit([], false);
     });
 
     expect(trackPendingRequest).toHaveBeenCalled();
-    expect(patchPendingRequest).not.toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ status: 'reconnecting' })
-    );
-    expect(markPendingRequestFailed).toHaveBeenCalledWith(
+    expect(patchPendingRequest).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        userMessage: 'Connection interrupted. Please retry.',
-        rawMessage: 'Network request failed',
+        status: 'reconnecting',
       })
     );
-    expect(JSON.stringify(tree!.toJSON())).toContain('Connection interrupted. Please retry.');
-    expect(JSON.stringify(tree!.toJSON())).not.toContain('Error: Network request failed');
+    expect(markPendingRequestFailed).not.toHaveBeenCalled();
+    expect(JSON.stringify(tree!.toJSON())).toContain('Generating');
+    expect(JSON.stringify(tree!.toJSON())).not.toContain('Connection interrupted. Please retry.');
   });
 
   it('does not auto-select or auto-recover a different chat on cold launch', () => {
@@ -819,6 +805,93 @@ describe('ChatScreen wallet readiness', () => {
         })
       );
       expect(markPendingRequestFailed).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('clears the pending request when background recovery completes after resume', async () => {
+    jest.useFakeTimers();
+    const clearPendingRequest = jest.fn().mockResolvedValue(undefined);
+    const resumePendingRequest = jest.fn().mockResolvedValue({
+      kind: 'completed',
+      requestId: 'req-pending',
+      chatId: 'chat-1',
+      jobId: 'job-1',
+    });
+    const pendingRequest = {
+      requestId: 'req-pending',
+      userId: 'a'.repeat(64),
+      chatId: 'chat-1',
+      userMessageId: 'msg-user-1',
+      startedAt: 123,
+      updatedAt: 456,
+      status: 'submitted' as const,
+      requestMode: 'stream' as const,
+      retryCount: 0,
+    };
+
+    try {
+      mockUseAccount.mockReturnValue({
+        account: {
+          address: '0xabc',
+          signMessage: jest.fn(),
+        },
+        isAuthenticated: true,
+        isWalletAutoConnecting: false,
+        userHash: 'a'.repeat(64),
+        canSignAuthenticatedRequests: true,
+      });
+      mockUseChatContext.mockReturnValue({
+        messages: [{ id: 'msg-user-1', role: 'user', content: 'hello', createdAt: 123 }],
+        status: 'streaming',
+        dataStream: null,
+        chatId: 'chat-1',
+        buildPromptRequest: jest.fn(),
+        sendPromptRequest: jest.fn(),
+        stop: jest.fn(),
+        loadChat: jest.fn(),
+        startNewChat: jest.fn(),
+        limitInfo: null,
+        entitlementState: null,
+        setMessages: jest.fn(),
+        streamingChatId: 'chat-1',
+        registerPendingTitle: jest.fn(),
+        pendingRequestsReady: true,
+        latestPendingRequest: pendingRequest,
+        trackPendingRequest: jest.fn(),
+        patchPendingRequest: jest.fn().mockResolvedValue(undefined),
+        clearPendingRequest,
+        clearPendingRequestForChat: jest.fn(),
+        getPendingRequestForChat: jest.fn().mockReturnValue(pendingRequest),
+        markPendingRequestFailed: jest.fn(),
+        resumePendingRequest,
+      });
+
+      await act(async () => {
+        renderer.create(<ChatScreen />);
+      });
+
+      await act(async () => {
+        appStateListener?.('background');
+        jest.advanceTimersByTime(2000);
+        appStateListener?.('active');
+      });
+
+      expect(resumePendingRequest).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(1200);
+        await Promise.resolve();
+      });
+
+      expect(resumePendingRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestId: 'req-pending',
+          chatId: 'chat-1',
+        })
+      );
+      expect(clearPendingRequest).toHaveBeenCalledWith('req-pending');
     } finally {
       jest.useRealTimers();
     }

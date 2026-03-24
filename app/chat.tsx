@@ -538,6 +538,26 @@ export default function ChatScreen() {
     [trackPendingRequest, userHash]
   );
 
+  const markPendingRequestRecovering = useCallback(
+    async (requestId: string, options?: { jobId?: string }) => {
+      setAsyncPending(true);
+      setPromptStatus({
+        type: 'info',
+        message: 'Generating…',
+      });
+
+      const patch: Partial<PendingPromptRequest> = {
+        status: 'reconnecting',
+      };
+      if (options?.jobId) {
+        patch.jobId = options.jobId;
+      }
+
+      await patchPendingRequest(requestId, patch);
+    },
+    [patchPendingRequest]
+  );
+
   useEffect(() => {
     if (
       isWalletReadyForChat &&
@@ -743,7 +763,11 @@ export default function ChatScreen() {
         setEditingMessageId(null);
         setEditingMessagePreview(null);
       }
-      if (result?.mode === 'async') {
+      if (result?.mode === 'pending_recovery') {
+        await markPendingRequestRecovering(requestId, {
+          jobId: result.jobId,
+        });
+      } else if (result?.mode === 'async') {
         await failPendingPrompt(requestId, {
           error: new Error('Foreground prompt unexpectedly switched to async mode.'),
           jobId: result.jobId,
@@ -758,11 +782,23 @@ export default function ChatScreen() {
     } catch (error) {
       const caughtError = error as { name?: string };
       const recoverableTransportError = isRecoverableNdjsonTransportError(error);
+      const shouldRecoverPendingAbort =
+        caughtError?.name === 'AbortError' &&
+        Boolean(submittedRequestId) &&
+        (appStateRef.current !== 'active' || backgroundAbortedRef.current);
       if (recoverableTransportError) {
         console.warn('⚠️ [CHAT SCREEN] Recoverable submit interruption:', error);
+      } else if (shouldRecoverPendingAbort) {
+        console.log('⏯️ [CHAT SCREEN] Background submit interruption will recover after resume');
       } else {
         console.error('❌ [CHAT SCREEN] Error submitting message:', error);
       }
+
+      if ((recoverableTransportError || shouldRecoverPendingAbort) && submittedRequestId) {
+        await markPendingRequestRecovering(submittedRequestId);
+        return;
+      }
+
       if (caughtError?.name === 'AbortError') {
         setAsyncPending(false);
         if (submittedRequestId) {
@@ -949,7 +985,11 @@ export default function ChatScreen() {
         });
 
         resetApprovalState();
-        if (result?.mode === 'async') {
+        if (result?.mode === 'pending_recovery') {
+          await markPendingRequestRecovering(requestId, {
+            jobId: result.jobId,
+          });
+        } else if (result?.mode === 'async') {
           await failPendingPrompt(requestId, {
             error: new Error('Foreground approved prompt unexpectedly switched to async mode.'),
             jobId: result.jobId,
@@ -964,9 +1004,21 @@ export default function ChatScreen() {
       } catch (error) {
         const caughtError = error as { name?: string };
         const recoverableTransportError = isRecoverableNdjsonTransportError(error);
+        const shouldRecoverPendingAbort =
+          caughtError?.name === 'AbortError' &&
+          (appStateRef.current !== 'active' || backgroundAbortedRef.current);
         if (recoverableTransportError) {
           console.warn('⚠️ [CHAT SCREEN] Recoverable approved-send interruption:', error);
+        } else if (shouldRecoverPendingAbort) {
+          console.log('⏯️ [CHAT SCREEN] Background approved-send interruption will recover after resume');
         }
+
+        if (recoverableTransportError || shouldRecoverPendingAbort) {
+          resetApprovalState();
+          await markPendingRequestRecovering(requestId);
+          return;
+        }
+
         if (caughtError?.name === 'AbortError') {
           setAsyncPending(false);
           await clearPendingRequest(requestId);
@@ -995,6 +1047,7 @@ export default function ChatScreen() {
       sendPromptRequest,
       clearPendingRequest,
       clearPendingRequestForChat,
+      markPendingRequestRecovering,
     ]
   );
 
