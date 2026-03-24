@@ -1,4 +1,7 @@
-import { resolveSubscriptionPurchasePlatform } from '@/subscriptions/constants';
+import {
+  resolveSubscriptionApiTarget,
+  resolveSubscriptionPurchasePlatform,
+} from '@/subscriptions/constants';
 
 describe('subscription purchase platform', () => {
   it('prefers Apple IAP on iOS when Apple billing is enabled', () => {
@@ -39,5 +42,39 @@ describe('subscription purchase platform', () => {
         stripeCheckoutEnabled: false,
       })
     ).toBe('none');
+  });
+
+  it('normalizes the subscription API target and flags missing values', () => {
+    expect(resolveSubscriptionApiTarget('')).toEqual({
+      baseUrl: '',
+      host: null,
+      target: '(missing)',
+      isMissing: true,
+      isLoopback: false,
+    });
+
+    expect(resolveSubscriptionApiTarget('https://api.pryv.ai/')).toEqual({
+      baseUrl: 'https://api.pryv.ai',
+      host: 'api.pryv.ai',
+      target: 'api.pryv.ai',
+      isMissing: false,
+      isLoopback: false,
+    });
+  });
+
+  it('flags loopback and local network subscription API targets', () => {
+    expect(resolveSubscriptionApiTarget('http://127.0.0.1:5002')).toMatchObject({
+      host: '127.0.0.1',
+      target: '127.0.0.1',
+      isMissing: false,
+      isLoopback: true,
+    });
+
+    expect(resolveSubscriptionApiTarget('http://192.168.1.44:5002')).toMatchObject({
+      host: '192.168.1.44',
+      target: '192.168.1.44',
+      isMissing: false,
+      isLoopback: true,
+    });
   });
 });

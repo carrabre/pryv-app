@@ -2,6 +2,13 @@ import { Platform } from 'react-native';
 
 export type Tier = 'basic' | 'pro';
 export type SubscriptionPurchasePlatform = 'apple' | 'none' | 'stripe';
+export interface SubscriptionApiTarget {
+  baseUrl: string;
+  host: string | null;
+  target: string;
+  isMissing: boolean;
+  isLoopback: boolean;
+}
 
 export interface SubscriptionProduct {
   tier: Tier;
@@ -65,8 +72,72 @@ export const APPLE_IAP_ENABLED =
 export const STRIPE_CHECKOUT_ENABLED =
   process.env.EXPO_PUBLIC_STRIPE_CHECKOUT_ENABLED !== 'false';
 
-export const SUBSCRIPTION_API_BASE =
-  (process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '').replace(/\/+$/, '');
+const normalizeSubscriptionApiBase = (value?: string | null) =>
+  (value || '').trim().replace(/\/+$/, '');
+
+const isPrivateIpv4Host = (host: string) => {
+  const octets = host.split('.').map((part) => Number(part));
+  if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part))) {
+    return false;
+  }
+
+  if (octets[0] === 10) {
+    return true;
+  }
+
+  if (octets[0] === 127) {
+    return true;
+  }
+
+  if (octets[0] === 192 && octets[1] === 168) {
+    return true;
+  }
+
+  return octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31;
+};
+
+export function resolveSubscriptionApiTarget(
+  rawBaseUrl = process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL
+): SubscriptionApiTarget {
+  const baseUrl = normalizeSubscriptionApiBase(rawBaseUrl);
+  if (!baseUrl) {
+    return {
+      baseUrl: '',
+      host: null,
+      target: '(missing)',
+      isMissing: true,
+      isLoopback: false,
+    };
+  }
+
+  let host: string | null = null;
+
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    host = null;
+  }
+
+  const normalizedHost = host?.replace(/^\[|\]$/g, '') ?? null;
+  const isLoopbackHost = Boolean(
+    normalizedHost &&
+      (normalizedHost === 'localhost' ||
+        normalizedHost === '0.0.0.0' ||
+        normalizedHost === '::1' ||
+        normalizedHost.endsWith('.local') ||
+        isPrivateIpv4Host(normalizedHost))
+  );
+
+  return {
+    baseUrl,
+    host: normalizedHost,
+    target: normalizedHost || baseUrl,
+    isMissing: false,
+    isLoopback: isLoopbackHost,
+  };
+}
+
+export const SUBSCRIPTION_API_BASE = resolveSubscriptionApiTarget().baseUrl;
 
 export const APP_ACCOUNT_TOKEN_PREFIX = 'pryv_app_account_token_';
 

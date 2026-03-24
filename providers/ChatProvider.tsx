@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useAccount } from '@/providers/AccountProvider';
 import { useChat, type ChatMessage, type UseChatReturn } from '@/hooks/useChat';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
+import type { PromptFailureInfo } from '@/utils/promptFailure';
 import {
   getLatestPendingPromptRequest,
   getPendingPromptRequestForChat,
@@ -43,7 +44,10 @@ export interface ChatContextValue extends UseChatReturn {
     chatId: string,
     options?: { includeFailed?: boolean }
   ) => PendingPromptRequest | undefined;
-  markPendingRequestFailed: (requestId: string, error: string) => Promise<void>;
+  markPendingRequestFailed: (
+    requestId: string,
+    failure: string | PromptFailureInfo
+  ) => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -191,10 +195,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   );
 
   const markPendingRequestFailed = useCallback(
-    async (requestId: string, error: string) => {
+    async (requestId: string, failure: string | PromptFailureInfo) => {
+      const normalizedFailure =
+        typeof failure === 'string'
+          ? { userMessage: failure, rawMessage: failure }
+          : failure;
       await patchPendingRequest(requestId, {
         status: 'failed',
-        lastError: error,
+        lastError: normalizedFailure.userMessage,
+        errorInfo: normalizedFailure,
         retryCount:
           (pendingRequestsRef.current.find((request) => request.requestId === requestId)
             ?.retryCount || 0) + 1,

@@ -24,6 +24,7 @@ import {
   SUBSCRIPTION_PRODUCTS,
   TIER_TO_PRODUCT_ID,
   isIos,
+  resolveSubscriptionApiTarget,
   type SubscriptionProduct,
   type Tier,
 } from '@/subscriptions/constants';
@@ -83,6 +84,10 @@ const APPLE_PLAN_UNAVAILABLE_MESSAGE =
   'This subscription plan is not currently available in the App Store.';
 const APPLE_CONTEXT_LOADING_MESSAGE =
   'Apple billing is still syncing. Pull to refresh and try again in a moment.';
+const APPLE_BACKEND_URL_MISSING_MESSAGE =
+  'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.';
+const APPLE_BACKEND_URL_LOCAL_MESSAGE =
+  'Apple IAP sync must use https://api.pryv.ai. This build is pointing to a local backend.';
 const FALLBACK_APPLE_PRODUCT_IDS = Object.values(TIER_TO_PRODUCT_ID);
 const MAX_DIAGNOSTIC_EVENTS = 40;
 
@@ -186,8 +191,18 @@ export function useAppleIapSubscription({
   signMessage,
   enabled = true,
 }: UseSubscriptionOptions = {}): UseSubscriptionReturn {
+  const subscriptionApiTarget = useMemo(() => resolveSubscriptionApiTarget(), []);
   const shouldEnable = enabled && isIos && Boolean(userId && walletAddress && signMessage);
   const canUseApplePurchaseFlow = shouldEnable && APPLE_IAP_ENABLED;
+  const appleBillingBackendError = useMemo(() => {
+    if (subscriptionApiTarget.isMissing) {
+      return APPLE_BACKEND_URL_MISSING_MESSAGE;
+    }
+    if (subscriptionApiTarget.isLoopback) {
+      return APPLE_BACKEND_URL_LOCAL_MESSAGE;
+    }
+    return null;
+  }, [subscriptionApiTarget]);
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(
     null
   );
@@ -255,6 +270,20 @@ export function useAppleIapSubscription({
     connectionStateRef.current = nextState;
     setStoreKitConnectionState(nextState);
   }, []);
+  const buildBackendDiagnosticDetails = useCallback(
+    () => ({
+      subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
+      subscriptionApiTarget: subscriptionApiTarget.target,
+      isLoopbackBackend: subscriptionApiTarget.isLoopback,
+      isMissingBackend: subscriptionApiTarget.isMissing,
+    }),
+    [
+      subscriptionApiTarget.baseUrl,
+      subscriptionApiTarget.isLoopback,
+      subscriptionApiTarget.isMissing,
+      subscriptionApiTarget.target,
+    ]
+  );
   const pendingPurchaseRef = useRef<{
     phase: 'verifying' | 'waiting_for_storekit';
     resolve: (result: PurchaseResult) => void;
@@ -291,15 +320,64 @@ export function useAppleIapSubscription({
       hasUserId: Boolean(userId),
       hasWalletAddress: Boolean(walletAddress),
       hasSignMessage: Boolean(signMessage),
+      subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
+      subscriptionApiTarget: subscriptionApiTarget.target,
+      isLoopbackBackend: subscriptionApiTarget.isLoopback,
+      isMissingBackend: subscriptionApiTarget.isMissing,
     });
   }, [
     canUseApplePurchaseFlow,
     enabled,
     pushDiagnostic,
+    subscriptionApiTarget.baseUrl,
+    subscriptionApiTarget.isLoopback,
+    subscriptionApiTarget.isMissing,
+    subscriptionApiTarget.target,
     shouldEnable,
     signMessage,
     userId,
     walletAddress,
+  ]);
+
+  useEffect(() => {
+    pushDiagnostic('info', 'backend', 'Resolved Apple billing backend target', {
+      subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
+      subscriptionApiTarget: subscriptionApiTarget.target,
+      isLoopbackBackend: subscriptionApiTarget.isLoopback,
+      isMissingBackend: subscriptionApiTarget.isMissing,
+    });
+  }, [
+    pushDiagnostic,
+    subscriptionApiTarget.baseUrl,
+    subscriptionApiTarget.isLoopback,
+    subscriptionApiTarget.isMissing,
+    subscriptionApiTarget.target,
+  ]);
+
+  useEffect(() => {
+    if (!shouldEnable || !appleBillingBackendError) {
+      return;
+    }
+
+    pushDiagnostic(
+      'error',
+      'backend',
+      'Apple billing backend target is invalid for subscription sync',
+      {
+        subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
+        subscriptionApiTarget: subscriptionApiTarget.target,
+        isLoopbackBackend: subscriptionApiTarget.isLoopback,
+        isMissingBackend: subscriptionApiTarget.isMissing,
+      }
+    );
+  }, [
+    appleBillingBackendError,
+    pushDiagnostic,
+    shouldEnable,
+    subscriptionApiTarget.baseUrl,
+    subscriptionApiTarget.isLoopback,
+    subscriptionApiTarget.isMissing,
+    subscriptionApiTarget.target,
   ]);
 
   useEffect(() => {
@@ -403,6 +481,9 @@ export function useAppleIapSubscription({
     if (!shouldEnable || !userId || !walletAddress || !signMessage) {
       throw new Error('Apple subscriptions not available');
     }
+    if (appleBillingBackendError) {
+      throw new Error(appleBillingBackendError);
+    }
 
     pushDiagnostic('info', 'status', 'Requesting subscription status', {
       hasUserId: Boolean(userId),
@@ -435,7 +516,15 @@ export function useAppleIapSubscription({
     });
 
     return entitlement;
-  }, [logWhenChanged, pushDiagnostic, shouldEnable, signMessage, userId, walletAddress]);
+  }, [
+    appleBillingBackendError,
+    logWhenChanged,
+    pushDiagnostic,
+    shouldEnable,
+    signMessage,
+    userId,
+    walletAddress,
+  ]);
 
   const pollForUpdatedStatus = useCallback(
     async (previousUpdatedAt: number | null) => {
@@ -848,6 +937,20 @@ export function useAppleIapSubscription({
     }
 
     const loadProducts = async () => {
+      if (appleBillingBackendError) {
+        setProductCatalog([]);
+        pushDiagnostic(
+          'error',
+          'products',
+          'Blocked loading App Store subscription products because the billing backend target is invalid',
+          buildBackendDiagnosticDetails()
+        );
+        if (!hasStripeEntitlementRef.current) {
+          setError(appleBillingBackendError);
+        }
+        return;
+      }
+
       if (approvedProductIds.length === 0) {
         setProductCatalog([]);
         pushDiagnostic('warn', 'products', 'No approved Apple product IDs available', {
@@ -918,7 +1021,9 @@ export function useAppleIapSubscription({
 
     void loadProducts();
   }, [
+    appleBillingBackendError,
     approvedProductIds,
+    buildBackendDiagnosticDetails,
     canUseApplePurchaseFlow,
     hasResolvedAppleProductIds,
     logWhenChanged,
@@ -980,6 +1085,18 @@ export function useAppleIapSubscription({
             }
           );
         }
+        return;
+      }
+
+      if (appleBillingBackendError) {
+        pushDiagnostic(
+          'error',
+          'purchase',
+          'Ignoring StoreKit purchase update because the billing backend target is invalid',
+          buildBackendDiagnosticDetails()
+        );
+        setError(appleBillingBackendError);
+        settlePendingPurchase('error');
         return;
       }
 
@@ -1244,6 +1361,7 @@ export function useAppleIapSubscription({
       }
     },
     [
+      appleBillingBackendError,
       shouldEnable,
       userId,
       walletAddress,
@@ -1253,6 +1371,7 @@ export function useAppleIapSubscription({
       ensureServerUpdated,
       beginPendingPurchaseVerification,
       applyEntitlementResponse,
+      buildBackendDiagnosticDetails,
       fetchBestServerEntitlement,
       logWhenChanged,
       persistResolvedAppAccountToken,
@@ -1356,6 +1475,17 @@ export function useAppleIapSubscription({
         pushDiagnostic('error', 'purchase', message);
         setError(message);
         throw new Error(message);
+      }
+
+      if (appleBillingBackendError) {
+        pushDiagnostic(
+          'error',
+          'purchase',
+          'Apple purchase blocked because the billing backend target is invalid',
+          buildBackendDiagnosticDetails()
+        );
+        setError(appleBillingBackendError);
+        throw new Error(appleBillingBackendError);
       }
 
       const tier = params?.tier ?? 'basic';
@@ -1499,9 +1629,11 @@ export function useAppleIapSubscription({
       }
     },
     [
+      appleBillingBackendError,
       shouldEnable,
       userId,
       approvedProductIds,
+      buildBackendDiagnosticDetails,
       hasResolvedAppleProductIds,
       productCatalog,
       storeKitReady,
@@ -1564,6 +1696,17 @@ export function useAppleIapSubscription({
         'Skipping Apple restore because Stripe already owns billing'
       );
       return;
+    }
+
+    if (appleBillingBackendError) {
+      pushDiagnostic(
+        'error',
+        'restore',
+        'Restore blocked because the billing backend target is invalid',
+        buildBackendDiagnosticDetails()
+      );
+      setError(appleBillingBackendError);
+      throw new Error(appleBillingBackendError);
     }
 
     setLoading(true);
@@ -1647,9 +1790,11 @@ export function useAppleIapSubscription({
       setLoading(false);
     }
   }, [
+    appleBillingBackendError,
     shouldEnable,
     userId,
     refresh,
+    buildBackendDiagnosticDetails,
     handlePurchaseVerification,
     hasStripeEntitlement,
     approvedProductIds,
@@ -1676,6 +1821,10 @@ export function useAppleIapSubscription({
         hookEnabled: enabled,
         shouldEnable,
         canUseApplePurchaseFlow,
+        subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
+        subscriptionApiTarget: subscriptionApiTarget.target,
+        isLoopbackBackend: subscriptionApiTarget.isLoopback,
+        isMissingBackend: subscriptionApiTarget.isMissing,
         hasUserId: Boolean(userId),
         hasWalletAddress: Boolean(walletAddress),
         hasSignMessage: Boolean(signMessage),
@@ -1697,6 +1846,7 @@ export function useAppleIapSubscription({
         hasSubscription: Boolean(subscription?.hasSubscription),
         subscriptionProvider: subscription?.provider ?? null,
         subscriptionStatus: subscription?.status ?? null,
+        backendTargetError: appleBillingBackendError ?? null,
         lastError: error ?? null,
       },
       events: diagnosticEvents,
@@ -1705,6 +1855,10 @@ export function useAppleIapSubscription({
       enabled,
       shouldEnable,
       canUseApplePurchaseFlow,
+      subscriptionApiTarget.baseUrl,
+      subscriptionApiTarget.isLoopback,
+      subscriptionApiTarget.isMissing,
+      subscriptionApiTarget.target,
       userId,
       walletAddress,
       signMessage,
@@ -1718,6 +1872,7 @@ export function useAppleIapSubscription({
       loading,
       checking,
       subscription,
+      appleBillingBackendError,
       error,
       diagnosticEvents,
     ]

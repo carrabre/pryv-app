@@ -54,6 +54,7 @@ import {
   endConnection,
   fetchProducts,
   finishTransaction,
+  getAvailablePurchases,
   getTransactionJwsIOS,
   initConnection,
   requestPurchase,
@@ -75,6 +76,8 @@ const mockInitConnection = initConnection as jest.MockedFunction<typeof initConn
 const mockEndConnection = endConnection as jest.MockedFunction<typeof endConnection>;
 const mockFetchProducts = fetchProducts as jest.MockedFunction<typeof fetchProducts>;
 const mockFinishTransaction = finishTransaction as jest.MockedFunction<typeof finishTransaction>;
+const mockGetAvailablePurchases =
+  getAvailablePurchases as jest.MockedFunction<typeof getAvailablePurchases>;
 const mockGetTransactionJwsIOS =
   getTransactionJwsIOS as jest.MockedFunction<typeof getTransactionJwsIOS>;
 const mockRequestPurchase = requestPurchase as jest.MockedFunction<typeof requestPurchase>;
@@ -139,6 +142,7 @@ describe('apple IAP subscription helpers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
+    process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.pryv.ai';
     latestHookState = null;
     signMessageMock = jest.fn().mockResolvedValue('signature');
     purchaseUpdatedCallback = null;
@@ -148,6 +152,7 @@ describe('apple IAP subscription helpers', () => {
     mockAsyncStorage.setItem.mockResolvedValue(undefined);
     mockInitConnection.mockResolvedValue(undefined as never);
     mockEndConnection.mockResolvedValue(undefined as never);
+    mockGetAvailablePurchases.mockResolvedValue([] as never);
     mockFetchSubscriptionStatus.mockResolvedValue(baseEntitlement as never);
     mockFetchProducts.mockResolvedValue([storeProduct] as never);
     mockGetTransactionJwsIOS.mockResolvedValue('a.b.c' as never);
@@ -290,6 +295,62 @@ describe('apple IAP subscription helpers', () => {
     expect(latestHookState?.error).toBe(
       'Apple billing is still syncing. Pull to refresh and try again in a moment.'
     );
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('blocks Apple purchase when the billing backend target is missing', async () => {
+    process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = '';
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    await expect(latestHookState!.subscribe({ tier: 'basic' })).rejects.toThrow(
+      'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.'
+    );
+
+    expect(mockRequestPurchase).not.toHaveBeenCalled();
+    expect(latestHookState?.error).toBe(
+      'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.'
+    );
+    expect(latestHookState?.diagnostics?.summary.subscriptionApiBase).toBeNull();
+    expect(latestHookState?.diagnostics?.summary.subscriptionApiTarget).toBe('(missing)');
+    expect(latestHookState?.diagnostics?.summary.isLoopbackBackend).toBe(false);
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('blocks Apple restore when the billing backend target is loopback/local', async () => {
+    process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'http://127.0.0.1:5002';
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    await expect(latestHookState!.restorePurchases!()).rejects.toThrow(
+      'Apple IAP sync must use https://api.pryv.ai. This build is pointing to a local backend.'
+    );
+
+    expect(mockGetAvailablePurchases).not.toHaveBeenCalled();
+    expect(latestHookState?.error).toBe(
+      'Apple IAP sync must use https://api.pryv.ai. This build is pointing to a local backend.'
+    );
+    expect(latestHookState?.diagnostics?.summary.subscriptionApiBase).toBe(
+      'http://127.0.0.1:5002'
+    );
+    expect(latestHookState?.diagnostics?.summary.subscriptionApiTarget).toBe(
+      '127.0.0.1'
+    );
+    expect(latestHookState?.diagnostics?.summary.isLoopbackBackend).toBe(true);
 
     act(() => {
       tree!.unmount();
