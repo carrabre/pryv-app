@@ -246,6 +246,211 @@ describe('useChat stop behavior', () => {
     });
   });
 
+  it('resumePendingRequest resumes a running job stream without adding a second user message', async () => {
+    let releaseCompletion: (() => void) | null = null;
+
+    mockStreamNdjson.mockImplementation((url: string) => {
+      if (url === 'https://tee.test/prompt/jobs/job-1/stream?userId=' + 'a'.repeat(64)) {
+        return (async function* () {
+          yield { w: ['Hello'] };
+          await new Promise<void>((resolve) => {
+            releaseCompletion = resolve;
+          });
+          yield { w: ['world'] };
+          yield {
+            complete: true,
+            assistantMessage: {
+              id: 'assistant-1',
+              content: 'Hello world',
+              createdAt: 456,
+            },
+          };
+        })();
+      }
+
+      throw new Error(`Unexpected stream URL: ${url}`);
+    });
+
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          jobId: 'job-1',
+          requestId: 'req-1',
+          userId: 'a'.repeat(64),
+          chatId: 'generated-id-1',
+          status: 'running',
+          assistantMessageId: 'assistant-1',
+          output: '',
+          createdAt: 123,
+          updatedAt: 234,
+        }),
+    } as Response);
+
+    let latest: UseChatReturn | null = null;
+
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    let resumePromise: Promise<unknown>;
+    await act(async () => {
+      resumePromise = latest!.resumePendingRequest({
+        requestId: 'req-1',
+        chatId: latest!.chatId,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/prompt/requests/req-1'),
+      expect.objectContaining({ method: 'GET' })
+    );
+    expect(latest!.status).toBe('streaming');
+    expect(latest!.dataStream?.content).toBe('Hello');
+    expect(latest!.messages).toHaveLength(0);
+
+    await act(async () => {
+      releaseCompletion?.();
+      await Promise.resolve();
+      await Promise.resolve();
+      await resumePromise!;
+    });
+
+    expect(latest!.status).toBe('ready');
+    expect(latest!.dataStream).toBeNull();
+    expect(latest!.messages).toHaveLength(1);
+    expect(latest!.messages[0]).toMatchObject({
+      role: 'assistant',
+      content: 'Hello world',
+    });
+  });
+
+  it('resumePendingRequest finalizes immediately when the job snapshot is already completed', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          jobId: 'job-1',
+          requestId: 'req-1',
+          userId: 'a'.repeat(64),
+          chatId: 'generated-id-1',
+          status: 'completed',
+          assistantMessageId: 'assistant-1',
+          output: 'Final answer',
+          createdAt: 123,
+          updatedAt: 234,
+        }),
+    } as Response);
+
+    let latest: UseChatReturn | null = null;
+
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    let result: Awaited<ReturnType<UseChatReturn['resumePendingRequest']>>;
+    await act(async () => {
+      result = await latest!.resumePendingRequest({
+        requestId: 'req-1',
+        chatId: latest!.chatId,
+      });
+    });
+
+    expect(result!).toMatchObject({
+      kind: 'completed',
+      requestId: 'req-1',
+      jobId: 'job-1',
+    });
+    expect(mockStreamNdjson).not.toHaveBeenCalled();
+    expect(latest!.status).toBe('ready');
+    expect(latest!.messages).toHaveLength(1);
+    expect(latest!.messages[0]).toMatchObject({
+      role: 'assistant',
+      content: 'Final answer',
+    });
+  });
+
+  it('resumePendingRequest returns a normalized failure when the recovered job has failed', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          jobId: 'job-1',
+          requestId: 'req-1',
+          userId: 'a'.repeat(64),
+          chatId: 'generated-id-1',
+          status: 'failed',
+          assistantMessageId: 'assistant-1',
+          error: {
+            code: 'UPSTREAM_GENERATION_FAILED',
+            message: 'generation failed',
+          },
+          output: '',
+          createdAt: 123,
+          updatedAt: 234,
+        }),
+    } as Response);
+
+    let latest: UseChatReturn | null = null;
+
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    let result: Awaited<ReturnType<UseChatReturn['resumePendingRequest']>>;
+    await act(async () => {
+      result = await latest!.resumePendingRequest({
+        requestId: 'req-1',
+        chatId: latest!.chatId,
+      });
+    });
+
+    expect(result!).toMatchObject({
+      kind: 'failed',
+      requestId: 'req-1',
+      jobId: 'job-1',
+      failure: {
+        userMessage: 'Generation failed. Please retry.',
+        rawMessage: 'generation failed',
+        code: 'UPSTREAM_GENERATION_FAILED',
+      },
+    });
+    expect(latest!.status).toBe('error');
+    expect(latest!.dataStream).toBeNull();
+  });
+
   it('turns a failed recovered job snapshot into a normalized prompt failure', async () => {
     const transportError = Object.assign(new Error('Network request failed'), {
       name: 'NdjsonTransportError',
