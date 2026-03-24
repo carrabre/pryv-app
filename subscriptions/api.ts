@@ -87,7 +87,11 @@ export interface ResolvedAppleIapContext {
 
 export interface AppleVerifyErrorResponse {
   error?: string;
-  code?: 'APPLE_VERIFICATION_INVALID' | 'APPLE_VERIFICATION_RETRYABLE' | string;
+  code?:
+    | 'APPLE_LOCAL_TESTING_UNSUPPORTED'
+    | 'APPLE_VERIFICATION_INVALID'
+    | 'APPLE_VERIFICATION_RETRYABLE'
+    | string;
   retryable?: boolean;
   verificationStatus?: string;
   verification_status?: string;
@@ -287,6 +291,10 @@ export function getAppleVerifyErrorMessage(
 ): string | null {
   if (!parsedError) {
     return null;
+  }
+
+  if (parsedError.code === 'APPLE_LOCAL_TESTING_UNSUPPORTED') {
+    return 'This Apple purchase came from Xcode local StoreKit testing, which cannot sync against the current backend. Use a real Sandbox or TestFlight purchase to verify end-to-end billing.';
   }
 
   if (parsedError.code === 'APPLE_VERIFICATION_RETRYABLE' || parsedError.retryable) {

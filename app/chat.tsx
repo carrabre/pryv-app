@@ -66,6 +66,7 @@ import type { PendingPromptRequest } from '@/utils/pendingPromptRequests';
 
 const WALLET_RECONNECTING_MESSAGE =
   'Wallet reconnecting... you can keep typing; send unlocks automatically.';
+const INTERRUPTED_PROMPT_MESSAGE = 'Connection interrupted. Please retry.';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -282,13 +283,57 @@ export default function ChatScreen() {
     return 'Unexpected error. Please try again.';
   }, []);
 
-  const presentPromptFailure = useCallback((failure: PromptFailureInfo) => {
-    setAsyncPending(false);
-    setPromptStatus({
-      type: 'error',
-      message: failure.userMessage,
-    });
-  }, []);
+  const isInterruptedPromptFailure = useCallback(
+    (
+      failure?: Partial<PromptFailureInfo> | null,
+      fallback?: string
+    ) => getPromptFailureMessage(failure, fallback || '') === INTERRUPTED_PROMPT_MESSAGE,
+    []
+  );
+
+  const markPendingRequestRecovering = useCallback(
+    async (
+      requestId: string,
+      options?: { jobId?: string; showMessage?: boolean }
+    ) => {
+      setAsyncPending(true);
+      if (options?.showMessage === false) {
+        setPromptStatus(null);
+      } else {
+        setPromptStatus({
+          type: 'info',
+          message: 'Generating…',
+        });
+      }
+
+      const patch: Partial<PendingPromptRequest> = {
+        status: 'reconnecting',
+      };
+      if (options?.jobId) {
+        patch.jobId = options.jobId;
+      }
+
+      await patchPendingRequest(requestId, patch);
+    },
+    [patchPendingRequest]
+  );
+
+  const presentPromptFailure = useCallback(
+    (failure: PromptFailureInfo) => {
+      if (isInterruptedPromptFailure(failure, failure.userMessage)) {
+        setAsyncPending(true);
+        setPromptStatus(null);
+        return;
+      }
+
+      setAsyncPending(false);
+      setPromptStatus({
+        type: 'error',
+        message: failure.userMessage,
+      });
+    },
+    [isInterruptedPromptFailure]
+  );
 
   const failPendingPrompt = useCallback(
     async (
@@ -307,11 +352,24 @@ export default function ChatScreen() {
         jobId: options?.jobId,
         fallbackUserMessage: options?.fallbackUserMessage,
       });
+      if (isInterruptedPromptFailure(failure, options?.fallbackUserMessage)) {
+        await markPendingRequestRecovering(requestId, {
+          jobId: options?.jobId || failure.jobId,
+          showMessage: false,
+        });
+        return failure;
+      }
+
       await markPendingRequestFailed(requestId, failure);
       presentPromptFailure(failure);
       return failure;
     },
-    [markPendingRequestFailed, presentPromptFailure]
+    [
+      isInterruptedPromptFailure,
+      markPendingRequestFailed,
+      markPendingRequestRecovering,
+      presentPromptFailure,
+    ]
   );
 
   useEffect(() => {
@@ -536,26 +594,6 @@ export default function ChatScreen() {
       });
     },
     [trackPendingRequest, userHash]
-  );
-
-  const markPendingRequestRecovering = useCallback(
-    async (requestId: string, options?: { jobId?: string }) => {
-      setAsyncPending(true);
-      setPromptStatus({
-        type: 'info',
-        message: 'Generating…',
-      });
-
-      const patch: Partial<PendingPromptRequest> = {
-        status: 'reconnecting',
-      };
-      if (options?.jobId) {
-        patch.jobId = options.jobId;
-      }
-
-      await patchPendingRequest(requestId, patch);
-    },
-    [patchPendingRequest]
   );
 
   useEffect(() => {
@@ -1374,7 +1412,13 @@ export default function ChatScreen() {
       return;
     }
 
-    if (trackedRequest.status === 'failed') {
+    if (
+      trackedRequest.status === 'failed' &&
+      !isInterruptedPromptFailure(
+        trackedRequest.errorInfo,
+        trackedRequest.lastError || 'Generation failed. Please retry.'
+      )
+    ) {
       setAsyncPending(false);
       setPromptStatus({
         type: 'error',
@@ -1505,6 +1549,7 @@ export default function ChatScreen() {
     fetchChat,
     getPendingRequestForChat,
     hasAssistantAfterAnchor,
+    isInterruptedPromptFailure,
     latestPendingRequest,
     patchPendingRequest,
     refreshHistory,
@@ -1526,7 +1571,13 @@ export default function ChatScreen() {
 
       pendingRecoveryInProgressRef.current = true;
       try {
-        if (pendingRequest.status === 'failed') {
+        if (
+          pendingRequest.status === 'failed' &&
+          !isInterruptedPromptFailure(
+            pendingRequest.errorInfo,
+            pendingRequest.lastError || 'Generation failed. Please retry.'
+          )
+        ) {
           setAsyncPending(false);
           setPromptStatus({
             type: 'error',
@@ -1536,6 +1587,13 @@ export default function ChatScreen() {
             ),
           });
           return;
+        }
+
+        if (pendingRequest.status === 'failed') {
+          await markPendingRequestRecovering(pendingRequest.requestId, {
+            jobId: pendingRequest.jobId,
+            showMessage: false,
+          });
         }
 
         if (await clearResolvedPendingRequest(pendingRequest)) {
@@ -1582,7 +1640,9 @@ export default function ChatScreen() {
       chatId,
       clearPendingRequest,
       clearResolvedPendingRequest,
+      isInterruptedPromptFailure,
       markPendingRequestFailed,
+      markPendingRequestRecovering,
       presentPromptFailure,
       reconcileChatAfterResume,
       resumePendingRequest,

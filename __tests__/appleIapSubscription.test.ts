@@ -1,8 +1,11 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 
-let purchaseUpdatedCallback: ((purchase: any) => Promise<void>) | null = null;
-let purchaseErrorCallback: ((error: any) => void) | null = null;
+let mockPurchaseUpdatedCallback: ((purchase: any) => Promise<void>) | null = null;
+let mockPurchaseErrorCallback: ((error: any) => void) | null = null;
+let mockIapConnectionReady = false;
+let mockPurchaseUpdatedListenerRegistrationStates: boolean[] = [];
+let mockPurchaseErrorListenerRegistrationStates: boolean[] = [];
 
 jest.mock('react-native-iap', () => ({
   deepLinkToSubscriptions: jest.fn(),
@@ -14,12 +17,30 @@ jest.mock('react-native-iap', () => ({
   initConnection: jest.fn(),
   isUserCancelledError: jest.fn(),
   purchaseErrorListener: jest.fn((callback) => {
-    purchaseErrorCallback = callback;
-    return { remove: jest.fn() };
+    mockPurchaseErrorListenerRegistrationStates.push(mockIapConnectionReady);
+    if (mockIapConnectionReady) {
+      mockPurchaseErrorCallback = callback;
+    }
+    return {
+      remove: jest.fn(() => {
+        if (mockPurchaseErrorCallback === callback) {
+          mockPurchaseErrorCallback = null;
+        }
+      }),
+    };
   }),
   purchaseUpdatedListener: jest.fn((callback) => {
-    purchaseUpdatedCallback = callback;
-    return { remove: jest.fn() };
+    mockPurchaseUpdatedListenerRegistrationStates.push(mockIapConnectionReady);
+    if (mockIapConnectionReady) {
+      mockPurchaseUpdatedCallback = callback;
+    }
+    return {
+      remove: jest.fn(() => {
+        if (mockPurchaseUpdatedCallback === callback) {
+          mockPurchaseUpdatedCallback = null;
+        }
+      }),
+    };
   }),
   requestPurchase: jest.fn(),
 }));
@@ -145,13 +166,24 @@ describe('apple IAP subscription helpers', () => {
     process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.pryv.ai';
     latestHookState = null;
     signMessageMock = jest.fn().mockResolvedValue('signature');
-    purchaseUpdatedCallback = null;
-    purchaseErrorCallback = null;
+    mockIapConnectionReady = false;
+    mockPurchaseUpdatedCallback = null;
+    mockPurchaseErrorCallback = null;
+    mockPurchaseUpdatedListenerRegistrationStates = [];
+    mockPurchaseErrorListenerRegistrationStates = [];
 
     mockAsyncStorage.getItem.mockResolvedValue(null);
     mockAsyncStorage.setItem.mockResolvedValue(undefined);
-    mockInitConnection.mockResolvedValue(undefined as never);
-    mockEndConnection.mockResolvedValue(undefined as never);
+    mockInitConnection.mockImplementation(async () => {
+      mockIapConnectionReady = true;
+      return undefined as never;
+    });
+    mockEndConnection.mockImplementation(async () => {
+      mockIapConnectionReady = false;
+      mockPurchaseUpdatedCallback = null;
+      mockPurchaseErrorCallback = null;
+      return undefined as never;
+    });
     mockGetAvailablePurchases.mockResolvedValue([] as never);
     mockFetchSubscriptionStatus.mockResolvedValue(baseEntitlement as never);
     mockFetchProducts.mockResolvedValue([storeProduct] as never);
@@ -357,10 +389,34 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it('registers StoreKit purchase listeners only after initConnection succeeds', async () => {
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    expect(mockPurchaseUpdatedListenerRegistrationStates).toEqual([true]);
+    expect(mockPurchaseErrorListenerRegistrationStates).toEqual([true]);
+    expect(latestHookState?.diagnostics?.summary.purchaseListenersReady).toBe(true);
+    expect(mockPurchaseUpdatedCallback).not.toBeNull();
+    expect(mockPurchaseErrorCallback).not.toBeNull();
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('retries StoreKit init once before surfacing an App Store error', async () => {
     mockInitConnection
-      .mockRejectedValueOnce(new Error('first init failed') as never)
-      .mockResolvedValueOnce(undefined as never);
+      .mockImplementationOnce(async () => {
+        mockIapConnectionReady = false;
+        throw new Error('first init failed');
+      })
+      .mockImplementationOnce(async () => {
+        mockIapConnectionReady = true;
+        return undefined as never;
+      });
 
     let tree: renderer.ReactTestRenderer;
     await act(async () => {
@@ -404,7 +460,9 @@ describe('apple IAP subscription helpers', () => {
     });
 
     await expect(subscribePromise).resolves.toBe('error');
-    expect(latestHookState?.error).toBe('Purchase timed out. Please try again.');
+    expect(latestHookState?.error).toBe(
+      'We did not receive a purchase update from the App Store. Please try again.'
+    );
     expect(latestHookState?.diagnostics?.summary.purchasePhase).toBe('idle');
     expect(
       latestHookState?.diagnostics?.events.some((event) =>
@@ -436,9 +494,20 @@ describe('apple IAP subscription helpers', () => {
       await Promise.resolve();
     });
 
+    expect(mockRequestPurchase).toHaveBeenCalledWith({
+      type: 'subs',
+      request: {
+        apple: {
+          sku: 'pryv.basic',
+          appAccountToken: 'token-123',
+          andDangerouslyFinishTransactionAutomatically: false,
+        },
+      },
+    });
+
     let verificationPromise!: Promise<void>;
     await act(async () => {
-      verificationPromise = purchaseUpdatedCallback!(purchase as any);
+      verificationPromise = mockPurchaseUpdatedCallback!(purchase as any);
       await Promise.resolve();
     });
 
@@ -480,6 +549,50 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it('reattaches StoreKit purchase listeners after teardown and reconnect', async () => {
+    function ToggleHarness({ enabled }: { enabled: boolean }) {
+      latestHookState = useAppleIapSubscription({
+        userId: 'user-hash',
+        walletAddress: '0x1111111111111111111111111111111111111111',
+        signMessage: signMessageMock,
+        enabled,
+      });
+      return null;
+    }
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(ToggleHarness, { enabled: true }));
+    });
+    await flushEffects();
+
+    expect(mockPurchaseUpdatedListenerRegistrationStates).toEqual([true]);
+
+    await act(async () => {
+      tree!.update(React.createElement(ToggleHarness, { enabled: false }));
+      await Promise.resolve();
+    });
+    await flushEffects();
+
+    expect(latestHookState?.diagnostics?.summary.purchaseListenersReady).toBe(false);
+    expect(mockEndConnection).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      tree!.update(React.createElement(ToggleHarness, { enabled: true }));
+      await Promise.resolve();
+    });
+    await flushEffects();
+
+    expect(mockPurchaseUpdatedListenerRegistrationStates).toEqual([true, true]);
+    expect(mockPurchaseErrorListenerRegistrationStates).toEqual([true, true]);
+    expect(latestHookState?.diagnostics?.summary.purchaseListenersReady).toBe(true);
+    expect(mockPurchaseUpdatedCallback).not.toBeNull();
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('surfaces retryable Apple verify errors and settles the pending purchase without falling into the timeout path', async () => {
     mockVerifyApplePurchase.mockRejectedValueOnce(
       new BillingApiError(
@@ -510,7 +623,7 @@ describe('apple IAP subscription helpers', () => {
 
     let verificationPromise!: Promise<void>;
     await act(async () => {
-      verificationPromise = purchaseUpdatedCallback!(purchase as any);
+      verificationPromise = mockPurchaseUpdatedCallback!(purchase as any);
       await verificationPromise;
       await subscribePromise;
     });
@@ -527,6 +640,48 @@ describe('apple IAP subscription helpers', () => {
 
     expect(latestHookState?.error).toBe(
       'Apple server verification is temporarily unavailable. Your purchase has not synced yet. Pull to refresh or use Restore Purchases in a moment.'
+    );
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('surfaces unsupported local-testing Apple verify errors clearly', async () => {
+    mockVerifyApplePurchase.mockRejectedValueOnce(
+      new BillingApiError(
+        'Xcode/local StoreKit transactions are not supported by this backend. Use a real Apple Sandbox or TestFlight purchase instead.',
+        400,
+        {
+          error:
+            'Xcode/local StoreKit transactions are not supported by this backend. Use a real Apple Sandbox or TestFlight purchase instead.',
+          code: 'APPLE_LOCAL_TESTING_UNSUPPORTED',
+          retryable: false,
+          environment: 'LocalTesting',
+        }
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    await act(async () => {
+      subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await mockPurchaseUpdatedCallback!(purchase as any);
+      await subscribePromise;
+    });
+
+    await expect(subscribePromise).resolves.toBe('error');
+    expect(latestHookState?.error).toBe(
+      'This Apple purchase came from Xcode local StoreKit testing, which cannot sync against the current backend. Use a real Sandbox or TestFlight purchase to verify end-to-end billing.'
     );
 
     act(() => {

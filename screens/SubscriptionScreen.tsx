@@ -56,6 +56,7 @@ const DIAGNOSTIC_KEY_LABELS: Record<string, string> = {
   hasSignMessage: 'Wallet signing ready',
   storeKitConnection: 'StoreKit connection',
   storeKitReady: 'StoreKit ready',
+  purchaseListenersReady: 'Purchase listeners ready',
   purchasePhase: 'Purchase phase',
   hasResolvedAppleProductIds: 'Resolved product IDs',
   approvedProductCount: 'Approved product count',
