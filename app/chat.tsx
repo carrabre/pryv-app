@@ -33,9 +33,9 @@ import { MultimodalInput } from '@/components/chat/MultimodalInput';
 import { Greeting } from '@/components/chat/Greeting';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { PiiSettingsModal } from '@/components/chat/PiiSettingsModal';
-import { PiiApprovalModal, type PiiPreviewKnobs } from '@/components/pii/PiiApprovalModal';
-import { ChatDrawer } from '@/components/ChatDrawer';
+import { ChatDrawer, type ChatDrawerPanel } from '@/components/ChatDrawer';
 import { AuthSheet } from '@/components/AuthSheet';
+import { PiiInlineApprovalCard } from '@/components/chat/PiiInlineApprovalCard';
 import { ChevronDownIcon, LockIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
@@ -67,6 +67,18 @@ import type { PendingPromptRequest } from '@/utils/pendingPromptRequests';
 const WALLET_RECONNECTING_MESSAGE =
   'Wallet reconnecting... you can keep typing; send unlocks automatically.';
 const INTERRUPTED_PROMPT_MESSAGE = 'Connection interrupted. Please retry.';
+
+interface PiiPreviewKnobs {
+  redactText: boolean;
+  redactImage: boolean;
+  redactPdf: boolean;
+  includeRedactedMedia: boolean;
+  scoreThreshold: number;
+  faceBlur: boolean;
+  faceMethod: 'auto' | 'opencv';
+  faceDetectionStrength: number;
+  faceBlurStrength: number;
+}
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -104,6 +116,7 @@ export default function ChatScreen() {
   const [input, setInput] = useState('');
   const [selectedModel, setSelectedModel] = useState<ModelId>(DEFAULT_MODEL);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [drawerPanel, setDrawerPanel] = useState<ChatDrawerPanel>('history');
   const [showPiiModal, setShowPiiModal] = useState(false);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
@@ -149,12 +162,15 @@ export default function ChatScreen() {
   );
   const selectedModelSupportsWebSearch = supportsWebSearch(selectedModel);
 
-  const background = useThemeColor({}, 'background');
+  const canvas = useThemeColor({}, 'canvas');
   const text = useThemeColor({}, 'text');
   const border = useThemeColor({}, 'border');
   const card = useThemeColor({}, 'card');
   const subtleText = useThemeColor({}, 'textSecondary');
   const brandBlue = useThemeColor({}, 'brandBlue');
+  const brandBlueStrong = useThemeColor({}, 'brandBlueStrong');
+  const surfaceElevated = useThemeColor({}, 'surfaceElevated');
+  const bottomOverlay = useThemeColor({}, 'bottomOverlay');
   const destructive = useThemeColor({}, 'destructive');
 
   const {
@@ -248,18 +264,69 @@ export default function ChatScreen() {
     return undefined;
   }, [params?.chatId]);
 
+  const normalizedRoutePanel = useMemo(() => {
+    const rawPanel = params?.panel;
+    const value = typeof rawPanel === 'string' ? rawPanel : Array.isArray(rawPanel) ? rawPanel[0] : undefined;
+    if (value === 'history' || value === 'account' || value === 'subscription') {
+      return value as ChatDrawerPanel;
+    }
+    return undefined;
+  }, [params?.panel]);
+
+  const normalizedRouteOverlay = useMemo(() => {
+    const rawOverlay = params?.overlay;
+    const value = typeof rawOverlay === 'string' ? rawOverlay : Array.isArray(rawOverlay) ? rawOverlay[0] : undefined;
+    return value;
+  }, [params?.overlay]);
+
   const closeApprovalModal = useCallback(() => {
     setApproveOpen(false);
     resetApprovalState();
   }, [resetApprovalState]);
 
-  const handleDisableApprovalPreview = useCallback(() => {
-    setPiiSettings({
-      ...piiSettings,
-      requireApproval: false,
-    });
-    closeApprovalModal();
-  }, [closeApprovalModal, piiSettings, setPiiSettings]);
+  const clearShellRouteParams = useCallback(() => {
+    if (normalizedRouteChatId) {
+      router.replace({
+        pathname: '/chat',
+        params: { chatId: normalizedRouteChatId },
+      });
+      return;
+    }
+    router.replace('/chat');
+  }, [normalizedRouteChatId, router]);
+
+  const buildPreviewKnobsFromDraft = useCallback(
+    (draftReq: PromptRequestBase | null) => {
+      const skipPiiRedaction = (draftReq as any)?.skipPiiRedaction;
+      const imageConfig = (draftReq as any)?.piiConfig?.image;
+      const pdfConfig = (draftReq as any)?.piiConfig?.pdf;
+      const previewConfig = (draftReq as any)?.piiConfig?.preview;
+      const faceConfig = imageConfig?.faces;
+
+      return {
+        redactText:
+          skipPiiRedaction === true
+            ? false
+            : !Boolean((draftReq as any)?.noPiiRedaction || skipPiiRedaction?.text),
+        redactImage:
+          skipPiiRedaction === true ? false : !Boolean(skipPiiRedaction?.image),
+        redactPdf:
+          skipPiiRedaction === true ? false : !Boolean(skipPiiRedaction?.pdf),
+        includeRedactedMedia: previewConfig?.includeRedactedMedia ?? true,
+        scoreThreshold:
+          typeof imageConfig?.scoreThreshold === 'number'
+            ? imageConfig.scoreThreshold
+            : typeof pdfConfig?.scoreThreshold === 'number'
+            ? pdfConfig.scoreThreshold
+            : 0.5,
+        faceBlur: faceConfig?.blur ?? true,
+        faceMethod: faceConfig?.method ?? (__DEV__ ? 'opencv' : 'auto'),
+        faceDetectionStrength: faceConfig?.detectionStrength ?? 0.85,
+        faceBlurStrength: faceConfig?.blurStrength ?? 0.9,
+      };
+    },
+    []
+  );
 
   const formatPiiError = useCallback((error: unknown) => {
     if (error instanceof ChatSDKError) {
@@ -415,7 +482,7 @@ export default function ChatScreen() {
   );
 
   const deriveTitleFromMessages = useCallback(
-    (chatMessages: Array<{ role: 'user' | 'assistant'; content: string }>) => {
+    (chatMessages: { role: 'user' | 'assistant'; content: string }[]) => {
       const firstUserMessage = chatMessages.find((msg) => msg.role === 'user' && msg.content?.trim());
       return buildChatTitle(firstUserMessage?.content);
     },
@@ -423,7 +490,11 @@ export default function ChatScreen() {
   );
 
   const syncHistoryWithMessages = useCallback(
-    (targetChatId: string, formattedMessages: Array<{ role: 'user' | 'assistant'; content: string; createdAt: number }>, explicitTitle?: string) => {
+    (
+      targetChatId: string,
+      formattedMessages: { role: 'user' | 'assistant'; content: string; createdAt: number }[],
+      explicitTitle?: string
+    ) => {
       if (!targetChatId || formattedMessages.length === 0) {
         return;
       }
@@ -546,13 +617,6 @@ export default function ChatScreen() {
       setWebSearchEnabled(false);
     }
   }, [selectedModelSupportsWebSearch, webSearchEnabled]);
-
-  // Prefetch the settings/manage screen so it feels instant when opened
-  useEffect(() => {
-    if (isAuthenticated) {
-      router.prefetch('/manage');
-    }
-  }, [isAuthenticated, router]);
 
   // Auto-scroll to bottom when messages change, unless the user is reading older content
   useEffect(() => {
@@ -924,7 +988,14 @@ export default function ChatScreen() {
         setIsPreviewing(false);
       }
     },
-    [approveAttachments, approveDraftReq, ensureAttachmentPrompt, formatPiiError, setPiiSettings]
+    [
+      approveAttachments,
+      approveDraftReq,
+      buildPiiAuthPayload,
+      ensureAttachmentPrompt,
+      formatPiiError,
+      setPiiSettings,
+    ]
   );
 
   const handleApproveAndSend = useCallback(
@@ -1078,15 +1149,25 @@ export default function ChatScreen() {
       approveRequestId,
       chatId,
       ensureAttachmentPrompt,
+      buildPiiAuthPayload,
       formatPiiError,
       failPendingPrompt,
       registerPendingTitle,
+      rememberPendingRequest,
       resetApprovalState,
       sendPromptRequest,
       clearPendingRequest,
       clearPendingRequestForChat,
       markPendingRequestRecovering,
     ]
+  );
+
+  const handleInlineApprovalRepreview = useCallback(
+    (nextSettings: PiiSettings, nextContent?: string) => {
+      const knobs = buildPreviewKnobsFromDraft(approveDraftReq);
+      void handleRepreview(nextSettings, knobs, nextContent);
+    },
+    [approveDraftReq, buildPreviewKnobsFromDraft, handleRepreview]
   );
 
   const handleThemeToggle = () => {
@@ -1908,18 +1989,43 @@ export default function ChatScreen() {
       });
   }, [normalizedRouteChatId, selectChatById, status, userHash]);
 
+  useEffect(() => {
+    if (!normalizedRoutePanel) {
+      return;
+    }
+    setDrawerPanel(normalizedRoutePanel);
+    setIsDrawerOpen(true);
+    clearShellRouteParams();
+  }, [clearShellRouteParams, normalizedRoutePanel]);
+
+  useEffect(() => {
+    if (normalizedRouteOverlay !== 'auth') {
+      return;
+    }
+    clearShellRouteParams();
+  }, [clearShellRouteParams, normalizedRouteOverlay]);
+
   // Edge swipe gesture to open drawer
   const edgeSwipeGesture = Gesture.Pan()
     .onUpdate((event) => {
       // Only trigger if swipe starts from left edge (first 50px)
       if (event.absoluteX < 50 && event.translationX > 20) {
+        setDrawerPanel('history');
         setIsDrawerOpen(true);
       }
     });
 
+  const shouldCollapseComposer =
+    messages.length > 0 &&
+    !input.trim() &&
+    !editingMessageId &&
+    status !== 'streaming' &&
+    status !== 'submitted' &&
+    approveAttachments.length === 0;
+
   return (
     <GestureDetector gesture={edgeSwipeGesture}>
-      <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
+      <SafeAreaView style={[styles.container, { backgroundColor: canvas }]}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.keyboardView}
@@ -1929,6 +2035,7 @@ export default function ChatScreen() {
             <TouchableOpacity
               onPress={() => {
                 hapticLight();
+                setDrawerPanel('history');
                 setIsDrawerOpen(true);
               }}
               style={styles.menuButton}
@@ -1940,9 +2047,10 @@ export default function ChatScreen() {
             <TouchableOpacity
               onPress={() => {
                 hapticLight();
-                router.push('/subscription');
+                setDrawerPanel('subscription');
+                setIsDrawerOpen(true);
               }}
-              style={styles.upgradePill}
+              style={[styles.upgradePill, { backgroundColor: brandBlueStrong }]}
               activeOpacity={0.85}
             >
               <LockIcon size={12} color="#FFFFFF" />
@@ -1954,7 +2062,7 @@ export default function ChatScreen() {
                 hapticLight();
                 handleThemeToggle();
               }}
-              style={styles.themeButton}
+              style={[styles.themeButton, { backgroundColor: surfaceElevated }]}
             >
               {colorScheme === 'dark' ? (
                 <SunIcon size={20} color={text} />
@@ -1978,7 +2086,11 @@ export default function ChatScreen() {
             onMomentumScrollBegin={handleMomentumScrollBegin}
             onMomentumScrollEnd={handleMomentumScrollEnd}
           >
-            {messages.length === 0 && !dataStream && <Greeting />}
+            {messages.length === 0 && !dataStream ? (
+              <View style={styles.emptyState}>
+                <Greeting />
+              </View>
+            ) : null}
             
             {messages.map((message) => (
               <View key={message.id}>
@@ -2020,7 +2132,8 @@ export default function ChatScreen() {
               <TouchableOpacity
                 onPress={() => {
                   hapticLight();
-                  router.push('/subscription');
+                  setDrawerPanel('subscription');
+                  setIsDrawerOpen(true);
                 }}
                 style={[styles.subscriptionBannerButton, { backgroundColor: brandBlue }]}
               >
@@ -2045,10 +2158,35 @@ export default function ChatScreen() {
 
           {/* Input */}
           <View style={styles.inputWrapper}>
+            <View
+              pointerEvents="none"
+              style={[
+                styles.bottomFade,
+                { backgroundColor: bottomOverlay },
+              ]}
+            />
             {isAuthenticated && isWalletAutoConnecting && !isWalletReadyForChat ? (
               <Text style={[styles.walletReconnectText, { color: subtleText }]}>
                 {WALLET_RECONNECTING_MESSAGE}
               </Text>
+            ) : null}
+            {approveOpen ? (
+              <View style={styles.inlineApprovalWrap}>
+                <PiiInlineApprovalCard
+                  preview={approvePreview}
+                  draftReq={approveDraftReq}
+                  piiSettings={piiSettings}
+                  isPreviewing={isPreviewing}
+                  isApproving={isApproving}
+                  isSending={isSendingApproved}
+                  errorMessage={approveError}
+                  onCancel={closeApprovalModal}
+                  onPersistSettings={setPiiSettings}
+                  onRepreview={handleInlineApprovalRepreview}
+                  onApproveAndSend={handleApproveAndSend}
+                  onOpenSettings={() => setShowPiiModal(true)}
+                />
+              </View>
             ) : null}
             {editingMessageId && (
               <View
@@ -2097,6 +2235,7 @@ export default function ChatScreen() {
               webSearchEnabled={webSearchEnabled}
               onToggleWebSearch={handleToggleWebSearch}
               webSearchDisabled={!selectedModelSupportsWebSearch}
+              collapsed={shouldCollapseComposer}
               headerAccessory={
                 <ModelSelector
                   selectedModel={selectedModel}
@@ -2112,31 +2251,19 @@ export default function ChatScreen() {
         {/* Chat Drawer */}
         <ChatDrawer
           isOpen={isDrawerOpen}
+          panel={drawerPanel}
           onClose={() => setIsDrawerOpen(false)}
+          onPanelChange={setDrawerPanel}
           onSelectChat={handleSelectChat}
           onNewChat={handleNewChat}
-          onManage={() => router.push('/manage')}
+          onRequireAuth={() => setDrawerPanel('history')}
+          isAuthenticated={isAuthenticated}
           userId={userHash || undefined}
           currentChatId={chatId}
           streamingChatId={streamingChatId}
         />
 
         {!isAuthenticated ? <AuthSheet /> : null}
-
-        <PiiApprovalModal
-          visible={approveOpen}
-          onClose={closeApprovalModal}
-          onDontShowAgain={handleDisableApprovalPreview}
-          preview={approvePreview}
-          draftReq={approveDraftReq}
-          piiSettings={piiSettings}
-          isPreviewing={isPreviewing}
-          isApproving={isApproving}
-          isSending={isSendingApproved}
-          errorMessage={approveError}
-          onRepreview={handleRepreview}
-          onApproveAndSend={handleApproveAndSend}
-        />
 
         <PiiSettingsModal
           visible={showPiiModal}
@@ -2174,7 +2301,8 @@ export default function ChatScreen() {
                   style={[styles.upgradeModalButtonPrimary, { backgroundColor: brandBlue }]}
                   onPress={() => {
                     setShowUpgradeModal(false);
-                    router.push('/subscription');
+                    setDrawerPanel('subscription');
+                    setIsDrawerOpen(true);
                   }}
                   activeOpacity={0.85}
                 >
@@ -2243,6 +2371,13 @@ const styles = StyleSheet.create({
     paddingTop: 24,
     paddingBottom: 32,
   },
+  emptyState: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 28,
+    minHeight: 460,
+  },
   scrollToBottomButton: {
     position: 'absolute',
     right: 16,
@@ -2259,9 +2394,22 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   inputWrapper: {
+    position: 'relative',
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: Platform.OS === 'ios' ? 12 : 16,
+  },
+  bottomFade: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    bottom: 0,
+    height: 132,
+    borderRadius: 28,
+    opacity: 0.88,
+  },
+  inlineApprovalWrap: {
+    marginBottom: 12,
   },
   walletReconnectText: {
     marginBottom: 12,

@@ -10,6 +10,7 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 export function Greeting() {
   const text = useThemeColor({}, 'text');
   const brandBlue = useThemeColor({}, 'brandBlue');
+  const textSecondary = useThemeColor({}, 'textSecondary');
 
   return (
     <View style={styles.container}>
@@ -20,23 +21,30 @@ export function Greeting() {
         {'you '}
         <Text style={{ color: brandBlue }}>— privately?</Text>
       </Text>
+      <Text style={[styles.caption, { color: textSecondary }]}>
+        Ask, review, and send with privacy controls built into every step.
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
-    justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 48,
+    paddingHorizontal: 36,
   },
   greeting: {
-    fontSize: 40,
-    fontWeight: '600',
-    letterSpacing: -1.4,
-    lineHeight: 42,
+    fontSize: 36,
+    fontWeight: '500',
+    letterSpacing: -1.6,
+    lineHeight: 38,
+    textAlign: 'center',
+  },
+  caption: {
+    marginTop: 16,
+    fontSize: 14,
+    lineHeight: 20,
+    letterSpacing: -0.2,
     textAlign: 'center',
   },
 });
-

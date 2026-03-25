@@ -75,48 +75,79 @@ export function RootLayoutNav() {
 			await Promise.allSettled([refreshSubscription(), refreshUser()]);
 		};
 
+		const navigateToChatShell = (
+			options?: {
+				panel?: "history" | "account" | "subscription";
+				overlay?: "auth";
+			}
+		) => {
+			if (!options?.panel && !options?.overlay) {
+				router.replace("/chat");
+				return;
+			}
+
+			router.replace({
+				pathname: "/chat",
+				params: {
+					...(options.panel ? { panel: options.panel } : {}),
+					...(options.overlay ? { overlay: options.overlay } : {}),
+				},
+			});
+		};
+
 		const handleDeepLink = async (event: { url: string }) => {
 			const { hostname, path } = Linking.parse(event.url);
+			const normalizedPath = path
+				? path.startsWith("/")
+					? path
+					: `/${path}`
+				: "";
 
 			// Handle payment success (pryvapp://payment/success)
-			if (hostname === 'payment' && path === '/success') {
+			if (hostname === "payment" && normalizedPath === "/success") {
 				await refreshBillingState();
-				router.replace('/chat');
+				navigateToChatShell({ panel: "subscription" });
 			}
 			// Handle payment cancel (pryvapp://payment/cancel)
-			else if (hostname === 'payment' && path === '/cancel') {
+			else if (hostname === "payment" && normalizedPath === "/cancel") {
 				Alert.alert(
-					'Payment Cancelled',
-					'You can subscribe anytime from the subscription page.',
+					"Payment Cancelled",
+					"You can subscribe anytime from the subscription panel.",
 					[
 						{
-							text: 'OK',
-							onPress: () => router.push('/subscription'),
+							text: "OK",
+							onPress: () => navigateToChatShell({ panel: "subscription" }),
 						},
 					]
 				);
 			}
 			// Handle direct navigation to chat
-			else if (hostname === 'chat' || path === '/chat') {
-				router.push('/chat');
+			else if (hostname === "chat" || normalizedPath === "/chat") {
+				navigateToChatShell();
 			}
 			// Handle manage/customer portal return
-			else if (hostname === 'manage' || path === '/manage') {
+			else if (hostname === "manage" || normalizedPath === "/manage") {
 				await refreshBillingState();
-				router.push('/manage');
+				navigateToChatShell({ panel: "account" });
 			}
 			// Legacy support for old stripe-success/stripe-cancel format
-			else if (hostname === 'stripe-success' || path?.includes('stripe-success')) {
+			else if (
+				hostname === "stripe-success" ||
+				normalizedPath.includes("stripe-success")
+			) {
 				await refreshBillingState();
-				router.replace('/chat');
-			} else if (hostname === 'stripe-cancel' || path?.includes('stripe-cancel')) {
+				navigateToChatShell({ panel: "subscription" });
+			} else if (
+				hostname === "stripe-cancel" ||
+				normalizedPath.includes("stripe-cancel")
+			) {
 				Alert.alert(
-					'Payment Cancelled',
-					'You can subscribe anytime from the subscription page.',
+					"Payment Cancelled",
+					"You can subscribe anytime from the subscription panel.",
 					[
 						{
-							text: 'OK',
-							onPress: () => router.push('/subscription'),
+							text: "OK",
+							onPress: () => navigateToChatShell({ panel: "subscription" }),
 						},
 					]
 				);
@@ -147,7 +178,13 @@ export function RootLayoutNav() {
 
 		const firstSegment = segments[0];
 		const inAuthGroup = firstSegment === 'login';
-		const allowGuestRoute = firstSegment === undefined || firstSegment === 'chat' || inAuthGroup;
+		const inCompatibilityRoute =
+			firstSegment === "manage" || firstSegment === "subscription";
+		const allowGuestRoute =
+			firstSegment === undefined ||
+			firstSegment === "chat" ||
+			inAuthGroup ||
+			inCompatibilityRoute;
 
 		if (!isAuthenticated && !allowGuestRoute) {
 			router.replace('/chat');

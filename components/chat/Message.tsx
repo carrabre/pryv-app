@@ -320,7 +320,8 @@ export function Message({ message, dataStream }: MessageProps) {
   const streamContent = dataStream?.content ?? '';
 
   const text = useThemeColor({}, 'text');
-  const card = useThemeColor({}, 'surfaceSecondary');
+  const card = useThemeColor({}, 'surfaceBrand');
+  const surfaceElevated = useThemeColor({}, 'surfaceElevated');
   const borderStrong = useThemeColor({}, 'borderStrong');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const assistantQuoteBackground = useThemeColor({}, 'hover');
@@ -403,8 +404,17 @@ export function Message({ message, dataStream }: MessageProps) {
               borderColor: borderStrong,
               },
             ],
+            !isUser && {
+              backgroundColor: surfaceElevated,
+              borderColor: 'transparent',
+            },
           ]}
         >
+          {isUser ? (
+            <View style={styles.userHeader}>
+              <Text style={[styles.userHeaderLabel, { color: brandBlue }]}>PROMPT</Text>
+            </View>
+          ) : null}
           {/* Attachments preview */}
           {message?.attachments && message.attachments.length > 0 && (
             <View style={styles.attachmentsContainer}>
@@ -448,7 +458,7 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
   messageWrapper: {
     flexDirection: 'row',
@@ -456,19 +466,27 @@ const styles = StyleSheet.create({
   },
   userMessageWrapper: {
     justifyContent: 'flex-end',
-    maxWidth: '78%',
+    maxWidth: '84%',
     marginLeft: 'auto',
   },
   contentContainer: {
-    flex: 1,
     gap: 10,
     minWidth: 0,
+    maxWidth: '100%',
   },
   userBubble: {
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 14,
+  },
+  userHeader: {
+    marginBottom: 2,
+  },
+  userHeaderLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
   },
   attachmentsContainer: {
     flexDirection: 'row',

@@ -5,7 +5,8 @@ import { client, wallets } from '@/lib/thirdweb';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useTheme } from '@/providers/ThemeProvider';
-import { LockIcon } from '@/components/icons';
+import { LockIcon, XIcon } from '@/components/icons';
+import { PryvBrandBall } from '@/components/chat/PryvBrandBall';
 
 interface AuthSheetProps {
   showScrim?: boolean;
@@ -20,12 +21,12 @@ export function AuthSheet({
 }: AuthSheetProps) {
   const { colorScheme } = useTheme();
   const { account, hasResolvedAuth, isLoading, isWalletAutoConnecting } = useAccount();
-  const background = useThemeColor({}, 'background');
+  const background = useThemeColor({ light: '#101113', dark: '#101113' }, 'background');
   const sheetScrim = useThemeColor({}, 'sheetScrim');
-  const surfaceSecondary = useThemeColor({}, 'surfaceSecondary');
-  const border = useThemeColor({}, 'borderStrong');
-  const text = useThemeColor({}, 'text');
-  const subtext = useThemeColor({}, 'subtext');
+  const surfaceSecondary = useThemeColor({ light: '#1C1D21', dark: '#1C1D21' }, 'surfaceSecondary');
+  const border = useThemeColor({ light: '#2E3138', dark: '#2E3138' }, 'borderStrong');
+  const text = useThemeColor({ light: '#FFFFFF', dark: '#FFFFFF' }, 'text');
+  const subtext = useThemeColor({ light: '#A8ADB7', dark: '#A8ADB7' }, 'subtext');
   const brandBlue = useThemeColor({}, 'brandBlue');
 
   const showAuthProgress =
@@ -60,18 +61,30 @@ export function AuthSheet({
             },
           ]}
         >
-          <View style={[styles.hero, { backgroundColor: surfaceSecondary }]}>
-            <LockIcon size={34} color={brandBlue} />
+          <View style={styles.headerRow}>
+            <Text style={[styles.title, { color: text }]}>Sign In</Text>
+            {allowDismiss ? (
+              <Pressable
+                onPress={() => {
+                  onDismiss?.();
+                }}
+                style={[styles.closeButton, { backgroundColor: surfaceSecondary }]}
+              >
+                <XIcon size={18} color={text} />
+              </Pressable>
+            ) : (
+              <View style={styles.closeButtonPlaceholder} />
+            )}
           </View>
 
-          <Text style={[styles.title, { color: text }]}>Sign In</Text>
+          <PryvBrandBall size={84} style={styles.brandBall} />
 
           {showAuthProgress ? (
             <Text style={[styles.progressText, { color: subtext }]}>Finishing sign-in...</Text>
           ) : null}
 
           {!account ? (
-            <View style={styles.embedWrap}>
+            <View style={[styles.embedWrap, { borderColor: border, backgroundColor: surfaceSecondary }]}>
               <ConnectEmbed
                 autoConnect={false}
                 client={client}
@@ -82,9 +95,12 @@ export function AuthSheet({
             </View>
           ) : null}
 
-          <Text style={[styles.footerText, { color: subtext }]}>
-            By connecting, you agree to the Pryv Terms of Service and Privacy Policy.
-          </Text>
+          <View style={styles.footerLockRow}>
+            <LockIcon size={14} color={brandBlue} />
+            <Text style={[styles.footerText, { color: subtext }]}>
+              By connecting, you agree to the Pryv Terms of Service and Privacy Policy.
+            </Text>
+          </View>
         </Pressable>
       </Pressable>
     </View>
@@ -101,38 +117,60 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
     borderWidth: 1,
     paddingHorizontal: 16,
-    paddingTop: 22,
-    paddingBottom: 20,
-    gap: 14,
+    paddingTop: 18,
+    paddingBottom: 24,
+    gap: 16,
   },
-  hero: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
+  headerRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
-    marginBottom: 4,
+    justifyContent: 'space-between',
   },
   title: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '700',
-    letterSpacing: -0.4,
+    letterSpacing: -0.6,
+  },
+  closeButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeButtonPlaceholder: {
+    width: 34,
+    height: 34,
+  },
+  brandBall: {
+    alignSelf: 'center',
+    marginTop: 6,
+    marginBottom: 4,
   },
   progressText: {
     fontSize: 13,
     lineHeight: 18,
+    textAlign: 'center',
   },
   embedWrap: {
-    minHeight: 220,
+    minHeight: 240,
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 10,
+    overflow: 'hidden',
+  },
+  footerLockRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'flex-start',
   },
   footerText: {
+    flex: 1,
     fontSize: 12,
     lineHeight: 18,
-    textAlign: 'center',
   },
 });
