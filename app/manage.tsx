@@ -26,7 +26,7 @@ import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useTheme, ThemeMode } from '@/providers/ThemeProvider';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { Button } from '@/components/ui/Button';
-import { LogOutIcon, ChevronDownIcon, SunIcon, MoonIcon, MonitorIcon, CheckIcon, RefreshIcon, CopyIcon } from '@/components/icons';
+import { BotIcon, CheckIcon, LogOutIcon, MonitorIcon, MoonIcon, RefreshIcon, SunIcon } from '@/components/icons';
 import { calculateUsagePercentage } from '@/utils/api';
 import { LottieLoading } from '@/components/LottieLoading';
 import { formatHumanDate } from '@/utils/time';
@@ -46,7 +46,7 @@ import {
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import { hapticLight } from '@/utils/haptics';
 
-type SectionKey = 'subscription' | 'preferences' | 'account';
+type SectionKey = 'subscription' | 'preferences' | 'account' | 'rewards';
 
 export default function ManageScreen() {
   const router = useRouter();
@@ -62,7 +62,6 @@ export default function ManageScreen() {
   const { deleteAllChats } = useChatHistoryContext();
   const explorerBaseUrl = 'https://explorer.appchain.xyz';
   const pryvSiteUrl = 'https://pryv.ai';
-  const pryvDisplayHost = pryvSiteUrl.replace(/^https?:\/\//, '');
   const telegramSupportUrl = 'https://t.me/+8ooW6L1oXElmNTMx';
   const explorerUrl = account?.address ? `${explorerBaseUrl}/address/${account.address}` : explorerBaseUrl;
   // Use global subscription context - data is already prefetched at app level
@@ -78,9 +77,10 @@ export default function ManageScreen() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isDeletingAllChats, setIsDeletingAllChats] = useState(false);
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
-    subscription: true,
+    subscription: false,
     preferences: false,
     account: false,
+    rewards: false,
   });
 
   // Refresh user data on mount so dashboard reflects latest state without auto-triggering the refresh CTA
@@ -114,12 +114,6 @@ export default function ManageScreen() {
   const effectiveTier =
     (hasActiveEntitlement && entitlementTier) ||
     'free';
-  const currentPlanLabel = showSubscriptionStatePending
-    ? 'CHECKING'
-    : hasActiveEntitlement
-    ? effectiveTier.toUpperCase()
-    : 'NO PLAN';
-
   // Merge subscription status with user data for usage numbers; tier is from effectiveTier
   const usageData = React.useMemo(
     () => ({
@@ -427,6 +421,12 @@ export default function ManageScreen() {
     </View>
   );
 
+  const isDarkModeEnabled = themeMode === 'dark';
+  const isProTier = effectiveTier === 'pro';
+  const accountSubtitle = account?.address || user?.email
+    ? 'Wallet, email, and explorer link'
+    : 'Connect your wallet to manage account details';
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
       {/* Header */}
@@ -444,6 +444,177 @@ export default function ManageScreen() {
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.heroSection}>
+          <View style={[styles.heroCircle, { backgroundColor: brandBlue }]}>
+            <BotIcon size={34} color="#FFFFFF" />
+          </View>
+        </View>
+
+        {renderAccordionSection(
+          'account',
+          'Account',
+          accountSubtitle,
+          <>
+            {(account?.address || user?.email) && (
+              <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
+                {account?.address ? (
+                  <View style={styles.cardRow}>
+                    <Text style={[styles.cardLabel, { color: subtext }]}>Wallet</Text>
+                    <Text style={[styles.cardValue, { color: text }]} numberOfLines={1}>
+                      {walletAddressDisplayString}
+                    </Text>
+                  </View>
+                ) : null}
+                {user?.email ? (
+                  <View style={styles.cardRow}>
+                    <Text style={[styles.cardLabel, { color: subtext }]}>Email</Text>
+                    <Text style={[styles.cardValue, { color: text }]} numberOfLines={1}>
+                      {user.email}
+                    </Text>
+                  </View>
+                ) : null}
+                <TouchableOpacity
+                  style={[
+                    styles.explorerButton,
+                    { borderColor: border, backgroundColor: background },
+                  ]}
+                  onPress={() => {
+                    hapticLight();
+                    void handleOpenExplorer();
+                  }}
+                  onLongPress={() => {
+                    hapticLight();
+                    void copyLinkToClipboard('Explorer link', explorerUrl);
+                  }}
+                  delayLongPress={250}
+                >
+                  <Text style={[styles.explorerButtonText, { color: text }]}>
+                    View explorer link
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            <View style={[styles.dangerCard, { borderColor: border, backgroundColor: card }]}>
+              <Text style={[styles.dangerTitle, { color: text }]}>Delete all chats</Text>
+              <Text style={[styles.dangerDescription, { color: subtext }]}>
+                Remove every conversation while keeping your account and subscription active.
+              </Text>
+
+              <Button
+                title="Delete All Chats"
+                variant="destructive"
+                loading={isDeletingAllChats}
+                disabled={!userHash || !canSignAuthenticatedRequests || isDeletingAllChats}
+                onPress={handleDeleteAllChats}
+                style={styles.deleteAllChatsButton}
+              />
+              <Text style={[styles.helperText, { color: subtext }]}>
+                This only deletes chats. Your account remains active.
+              </Text>
+
+              <Text style={[styles.dangerTitle, { color: text }]}>Delete account</Text>
+              <Text style={[styles.dangerDescription, { color: subtext }]}>
+                Permanently delete your chats, subscription, and profile data. This action cannot be
+                undone.
+              </Text>
+
+              <DeleteAccountButton
+                userId={userHash}
+                walletAddress={account?.address}
+                signMessage={account?.signMessage ? signAccountActionMessage : undefined}
+                onAccountDeleted={handleAccountDeleted}
+                disabled={!canSignAuthenticatedRequests}
+              />
+
+              {(!userHash || !canSignAuthenticatedRequests) && (
+                <Text style={[styles.helperText, { color: subtext }]}>
+                  Connect your wallet to enable deletion actions.
+                </Text>
+              )}
+            </View>
+          </>
+        )}
+
+        {renderAccordionSection(
+          'rewards',
+          'Rewards',
+          'View points and membership NFTs',
+          <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
+            <Text style={[styles.cardValue, { color: text }]}>Rewards are not yet available in this build.</Text>
+            <Text style={[styles.helperText, { color: subtext }]}>
+              Your account and subscription are unaffected while rewards support is being added.
+            </Text>
+          </View>
+        )}
+
+        {renderAccordionSection(
+          'preferences',
+          'Preferences',
+          'Theme and personal settings',
+          <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
+            <TouchableOpacity
+              style={[styles.preferenceRow, { borderBottomColor: border }]}
+              onPress={() => {
+                hapticLight();
+                setShowThemeModal(true);
+              }}
+            >
+              <Text style={[styles.preferenceLabel, { color: text }]}>Dark Mode</Text>
+              <View style={[styles.togglePill, { backgroundColor: isDarkModeEnabled ? brandBlue : '#D1D1D6' }]}>
+                <View
+                  style={[
+                    styles.toggleKnob,
+                    isDarkModeEnabled && styles.toggleKnobActive,
+                  ]}
+                />
+              </View>
+            </TouchableOpacity>
+
+            <View
+              style={[
+                styles.preferenceRow,
+                styles.supportRow,
+                { borderBottomColor: border },
+              ]}
+            >
+              <View style={styles.preferenceColumn}>
+                <Text style={[styles.preferenceLabel, { color: text }]}>
+                  Contact Support
+                </Text>
+              </View>
+              <Button
+                title="Open Telegram"
+                size="sm"
+                style={styles.externalLinkButton}
+                onPress={() =>
+                  void openExternalUrl(telegramSupportUrl, {
+                    unavailable: 'Unable to open Telegram support.',
+                    failure: 'Failed to open Telegram support',
+                  })
+                }
+              />
+            </View>
+
+            <View
+              style={[
+                styles.preferenceRow,
+                { borderBottomColor: border, borderBottomWidth: 0 },
+              ]}
+            >
+              <Text style={[styles.preferenceLabel, { color: text }]}>
+                Visit Our Website
+              </Text>
+              <Button
+                title="Visit Pryv.ai"
+                size="sm"
+                style={styles.externalLinkButton}
+                onPress={() => void handleLearnMore()}
+              />
+            </View>
+          </View>
+        )}
+
         {renderAccordionSection(
           'subscription',
           'Subscription',
@@ -452,10 +623,33 @@ export default function ManageScreen() {
             <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
               <View style={styles.cardRow}>
                 <Text style={[styles.cardLabel, { color: subtext }]}>Current Plan</Text>
-                <View style={styles.tierBadge}>
-                  <Text style={[styles.tierText, { color: brandBlue }]}>
-                    {currentPlanLabel}
-                  </Text>
+                <View style={styles.planPills}>
+                  <View
+                    style={[
+                      styles.planPill,
+                      {
+                        backgroundColor: isProTier ? background : '#DFDFDF',
+                        borderColor: isProTier ? border : 'transparent',
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.planPillText, { color: text }]}>Basic</Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.planPill,
+                      { backgroundColor: isProTier ? brandBlue : background, borderColor: border },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.planPillText,
+                        { color: isProTier ? '#FFFFFF' : text },
+                      ]}
+                    >
+                      Pro
+                    </Text>
+                  </View>
                 </View>
               </View>
 
@@ -581,179 +775,20 @@ export default function ManageScreen() {
           </>
         )}
 
-        {renderAccordionSection(
-          'preferences',
-          'Preferences',
-          'Theme and personal settings',
-          <>
-            <TouchableOpacity
-              style={[styles.preferenceRow, { borderBottomColor: border }]}
-              onPress={() => {
-                hapticLight();
-                setShowThemeModal(true);
-              }}
-            >
-              <Text style={[styles.preferenceLabel, { color: text }]}>Theme</Text>
-              <View style={styles.preferenceRight}>
-                {getThemeIcon(themeMode, 16, subtext)}
-                <Text style={[styles.preferenceValue, { color: subtext }]}>
-                  {getThemeLabel(themeMode)}
-                </Text>
-                <ChevronDownIcon size={16} color={subtext} />
-              </View>
-            </TouchableOpacity>
-
-            <View
-              style={[
-                styles.preferenceRow,
-                styles.supportRow,
-                { borderBottomColor: border },
-              ]}
-            >
-              <View style={styles.preferenceColumn}>
-                <Text style={[styles.preferenceLabel, { color: text }]}>
-                  Contact support on Telegram
-                </Text>
-              </View>
-              <Button
-                title="Open Telegram"
-                size="sm"
-                style={[styles.externalLinkButton, { backgroundColor: brandBlue }]}
-                textStyle={{ color: '#FFFFFF' }}
-                onPress={() =>
-                  void openExternalUrl(telegramSupportUrl, {
-                    unavailable: 'Unable to open Telegram support.',
-                    failure: 'Failed to open Telegram support',
-                  })
-                }
-              />
-            </View>
-
-            <View
-              style={[
-                styles.preferenceRow,
-                { borderBottomColor: border, borderBottomWidth: 0 },
-              ]}
-            >
-              <Text style={[styles.preferenceLabel, { color: text }]}>
-                Learn more about Pryv
-              </Text>
-              <Button
-                title={`Visit ${pryvDisplayHost}`}
-                size="sm"
-                style={[styles.externalLinkButton, { backgroundColor: brandBlue }]}
-                textStyle={{ color: '#FFFFFF' }}
-                onPress={() => void handleLearnMore()}
-              />
-            </View>
-          </>
-        )}
-
-        {renderAccordionSection(
-          'account',
-          'Account',
-          'Chat history and account controls',
-          <>
-            {/* <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
-              <View style={styles.cardRow}>
-                <Text style={[styles.cardLabel, { color: subtext }]}>Wallet Address</Text>
-                <Text style={[styles.cardValue, { color: text }]}>
-                  {walletAddressDisplayString}
-                </Text>
-              </View>
-              
-              {user?.email && (
-                <View style={styles.cardRow}>
-                  <Text style={[styles.cardLabel, { color: subtext }]}>Email</Text>
-                  <Text style={[styles.cardValue, { color: text }]}>{user.email}</Text>
-                </View>
-              )}
-
-              <TouchableOpacity
-                style={[
-                  styles.explorerButton,
-                  { borderColor: brandBlue, backgroundColor: card },
-                ]}
-                onPress={() => {
-                  hapticLight();
-                  void handleOpenExplorer();
-                }}
-                onLongPress={() => {
-                  hapticLight();
-                  void copyLinkToClipboard('Explorer link', explorerUrl);
-                }}
-                delayLongPress={250}
-              >
-                <Text style={[styles.explorerButtonText, { color: brandBlue }]}>
-                  View account on explorer
-                </Text>
-              </TouchableOpacity>
-              <View style={styles.linkPreviewRow}>
-                <Text
-                  style={[styles.linkPreviewText, { color: subtext }]}
-                  numberOfLines={1}
-                  selectable
-                >
-                  {explorerUrl}
-                </Text>
-                <TouchableOpacity
-                  onPress={() => {
-                    hapticLight();
-                    void copyLinkToClipboard('Explorer link', explorerUrl);
-                  }}
-                  style={styles.linkPreviewCopyButton}
-                  accessibilityLabel="Copy explorer link"
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <CopyIcon size={14} color={subtext} />
-                </TouchableOpacity>
-              </View>
-
-            </View> */}
-
-            <View style={[styles.dangerCard, { borderColor: border, backgroundColor: card }]}>
-              <Text style={[styles.dangerTitle, { color: text }]}>Delete all chats</Text>
-              <Text style={[styles.dangerDescription, { color: subtext }]}>
-                Remove every conversation while keeping your account and subscription active.
-              </Text>
-
-              <Button
-                title="Delete All Chats"
-                variant="destructive"
-                loading={isDeletingAllChats}
-                disabled={!userHash || !canSignAuthenticatedRequests || isDeletingAllChats}
-                onPress={handleDeleteAllChats}
-                style={styles.deleteAllChatsButton}
-              />
-              <Text style={[styles.helperText, { color: subtext }]}>
-                This only deletes chats. Your account remains active.
-              </Text>
-
-              <Text style={[styles.dangerTitle, { color: text }]}>Delete account</Text>
-              <Text style={[styles.dangerDescription, { color: subtext }]}>
-                Permanently delete your chats, subscription, and profile data. This action cannot be
-                undone.
-              </Text>
-
-              <DeleteAccountButton
-                userId={userHash}
-                walletAddress={account?.address}
-                signMessage={account?.signMessage ? signAccountActionMessage : undefined}
-                onAccountDeleted={handleAccountDeleted}
-                disabled={!canSignAuthenticatedRequests}
-              />
-
-              {(!userHash || !canSignAuthenticatedRequests) && (
-                <Text style={[styles.helperText, { color: subtext }]}>
-                  Connect your wallet to enable deletion actions.
-                </Text>
-              )}
-            </View>
-          </>
-        )}
-
-        {/* Sign Out */}
         <View style={styles.section}>
+          <Button
+            title={hasActiveEntitlement ? 'Manage Subscription' : 'Upgrade'}
+            onPress={() => {
+              if (showManageButton) {
+                void handleManageSubscription();
+                return;
+              }
+              router.push('/subscription');
+            }}
+          />
+        </View>
+
+        <View style={[styles.section, { marginTop: 6 }]}>
           <Button
             title="Sign Out"
             variant="destructive"
@@ -820,37 +855,52 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
+    paddingTop: 10,
+    paddingBottom: 8,
   },
   backButton: {
     fontSize: 16,
-    fontWeight: '500',
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   content: {
     flex: 1,
     paddingHorizontal: 16,
   },
+  heroSection: {
+    alignItems: 'center',
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  heroCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   section: {
-    marginTop: 24,
+    marginTop: 4,
   },
   sectionTitle: {
     fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 12,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
   sectionSubtitle: {
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 20,
   },
   card: {
-    borderRadius: 12,
+    borderRadius: 20,
     borderWidth: 1,
-    padding: 16,
-    gap: 16,
+    padding: 18,
+    gap: 12,
   },
   cardRow: {
     flexDirection: 'row',
@@ -859,10 +909,32 @@ const styles = StyleSheet.create({
   },
   cardLabel: {
     fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   cardValue: {
     fontSize: 14,
     fontWeight: '500',
+    letterSpacing: -0.2,
+  },
+  planPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  planPill: {
+    minWidth: 72,
+    minHeight: 28,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  planPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
   tierBadge: {
     backgroundColor: 'rgba(135, 206, 238, 0.2)',
@@ -876,7 +948,7 @@ const styles = StyleSheet.create({
   },
   buttonRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     marginTop: 12,
   },
   appleNotice: {
@@ -912,13 +984,13 @@ const styles = StyleSheet.create({
   subscriptionHelperText: {
     fontSize: 13,
     lineHeight: 18,
-    textAlign: 'center',
+    textAlign: 'left',
   },
   restorePurchaseButton: {
     marginTop: 12,
-    paddingVertical: 12,
+    minHeight: 52,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -933,9 +1005,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
+    minHeight: 64,
     paddingHorizontal: 16,
-    borderRadius: 8,
+    borderRadius: 22,
     borderWidth: 1,
     gap: 8,
     minWidth: 100,
@@ -948,7 +1020,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 16,
+    minHeight: 54,
     borderBottomWidth: 1,
   },
   preferenceColumn: {
@@ -956,7 +1028,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   preferenceLabel: {
-    fontSize: 16,
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   preferenceRight: {
     flexDirection: 'row',
@@ -991,16 +1065,31 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   supportRow: {
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 16,
   },
   externalLinkButton: {
-    minWidth: 140,
-    paddingHorizontal: 20,
+    minWidth: 128,
+  },
+  togglePill: {
+    width: 46,
+    height: 28,
+    borderRadius: 999,
+    padding: 3,
+    justifyContent: 'center',
+  },
+  toggleKnob: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#FFFFFF',
+  },
+  toggleKnobActive: {
+    transform: [{ translateX: 18 }],
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
@@ -1008,7 +1097,7 @@ const styles = StyleSheet.create({
   modalContent: {
     width: '100%',
     maxWidth: 400,
-    borderRadius: 16,
+    borderRadius: 24,
     borderWidth: 1,
     padding: 20,
   },
@@ -1034,8 +1123,8 @@ const styles = StyleSheet.create({
   },
   explorerButton: {
     marginTop: 4,
-    paddingVertical: 12,
-    borderRadius: 8,
+    minHeight: 48,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1047,21 +1136,25 @@ const styles = StyleSheet.create({
   accordionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'space-between',
+    paddingLeft: 10,
+    paddingRight: 4,
+    paddingVertical: 14,
   },
   accordionIndicator: {
-    fontSize: 24,
-    fontWeight: '700',
+    fontSize: 28,
+    fontWeight: '400',
   },
   accordionContent: {
-    marginTop: 8,
+    marginTop: 2,
+    marginBottom: 8,
     gap: 12,
   },
   dangerCard: {
     marginTop: 16,
-    borderRadius: 12,
+    borderRadius: 20,
     borderWidth: 1,
-    padding: 16,
+    padding: 18,
     gap: 12,
   },
   dangerTitle: {
@@ -1077,7 +1170,6 @@ const styles = StyleSheet.create({
   },
   helperText: {
     fontSize: 12,
-    textAlign: 'center',
-    fontStyle: 'italic',
+    lineHeight: 16,
   },
 });

@@ -28,7 +28,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { ChatHistoryItem } from '@/components/chat/ChatHistoryItem';
-import { PlusIcon, SearchIcon, XIcon } from '@/components/icons';
+import { PlusIcon, SearchIcon, SettingsIcon, XIcon } from '@/components/icons';
 import type { ChatSummary } from '@/hooks/useChatHistory';
 import { hapticLight, hapticMedium } from '@/utils/haptics';
 import Toast from 'react-native-toast-message';
@@ -42,6 +42,7 @@ export interface ChatDrawerProps {
   onClose: () => void;
   onSelectChat: (chatId: string) => void;
   onNewChat: () => void;
+  onManage?: () => void;
   userId?: string;
   currentChatId?: string;
   streamingChatId?: string | null;
@@ -52,6 +53,7 @@ export function ChatDrawer({
   onClose,
   onSelectChat,
   onNewChat,
+  onManage,
   userId,
   currentChatId,
   streamingChatId,
@@ -68,6 +70,7 @@ export function ChatDrawer({
   const textSecondary = useThemeColor({}, 'textSecondary');
   const border = useThemeColor({}, 'border');
   const inputBackground = useThemeColor({}, 'inputBackground');
+  const brandBlue = useThemeColor({}, 'brandBlue');
 
   // Animation values
   const translateX = useSharedValue(-FINAL_DRAWER_WIDTH);
@@ -311,11 +314,11 @@ export function ChatDrawer({
               <Text style={[styles.headerTitle, { color: text }]}>Chat History</Text>
               <TouchableOpacity
                 onPress={handleNewChat}
-                style={[styles.newChatButton, { borderColor: border }]}
+                style={[styles.newChatButton, { backgroundColor: brandBlue }]}
                 activeOpacity={0.7}
               >
-                <PlusIcon size={16} color={text} />
-                <Text style={[styles.newChatText, { color: text }]}>New Chat</Text>
+                <PlusIcon size={16} color="#FFFFFF" />
+                <Text style={styles.newChatText}>New Chat</Text>
               </TouchableOpacity>
             </View>
 
@@ -380,6 +383,23 @@ export function ChatDrawer({
                 </View>
               }
             />
+
+            {onManage ? (
+              <View style={styles.footer}>
+                <TouchableOpacity
+                  onPress={() => {
+                    hapticLight();
+                    onManage();
+                    onClose();
+                  }}
+                  style={[styles.manageButton, { borderColor: border, backgroundColor: inputBackground }]}
+                  activeOpacity={0.75}
+                >
+                  <SettingsIcon size={16} color={text} />
+                  <Text style={[styles.manageButtonText, { color: text }]}>Settings</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
           </Animated.View>
         </GestureDetector>
       </View>
@@ -403,6 +423,9 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
+    borderTopRightRadius: 32,
+    borderBottomRightRadius: 32,
+    overflow: 'hidden',
     ...Platform.select({
       ios: {
         shadowColor: '#000',
@@ -431,13 +454,14 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 12,
     paddingHorizontal: 16,
-    borderRadius: 8,
-    borderWidth: 1,
+    borderRadius: 18,
     minHeight: 44,  // Touch target size
   },
   newChatText: {
     fontSize: 14,
     fontWeight: '600',
+    color: '#FFFFFF',
+    letterSpacing: -0.3,
   },
   searchContainer: {
     paddingHorizontal: 16,
@@ -449,7 +473,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: Platform.OS === 'ios' ? 12 : 8,
-    borderRadius: 8,
+    borderRadius: 18,
     borderWidth: 1,
     minHeight: 44,  // Touch target size
   },
@@ -480,5 +504,24 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 14,
     textAlign: 'center',
+  },
+  footer: {
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+    paddingTop: 12,
+  },
+  manageButton: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  manageButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
 });

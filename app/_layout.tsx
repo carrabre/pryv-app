@@ -17,9 +17,8 @@ import { StatusBar, Alert } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Colors } from "../constants/Colors";
 import { AccountProvider, useAccount } from "@/providers/AccountProvider";
-import { useSubscriptionContext } from "@/providers/SubscriptionProvider";
 import { ThemeProvider, useTheme } from "@/providers/ThemeProvider";
-import { SubscriptionProvider } from "@/providers/SubscriptionProvider";
+import { SubscriptionProvider, useSubscriptionContext } from "@/providers/SubscriptionProvider";
 import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { NotificationsProvider } from "@/providers/NotificationsProvider";
@@ -148,9 +147,10 @@ export function RootLayoutNav() {
 
 		const firstSegment = segments[0];
 		const inAuthGroup = firstSegment === 'login';
+		const allowGuestRoute = firstSegment === undefined || firstSegment === 'chat' || inAuthGroup;
 
-		if (!isAuthenticated && !inAuthGroup) {
-			router.replace('/login');
+		if (!isAuthenticated && !allowGuestRoute) {
+			router.replace('/chat');
 			return;
 		}
 

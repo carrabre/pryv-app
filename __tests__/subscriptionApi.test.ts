@@ -79,6 +79,10 @@ describe('subscription api helpers', () => {
         retryable: true,
         verificationStatus: 'retryable_verification_failure',
         environment: 'Sandbox',
+        requestedEnvironment: 'Production',
+        detectedEnvironment: 'Sandbox',
+        attemptedEnvironments: ['Production', 'Sandbox'],
+        retriedEnvironment: 'Sandbox',
       })
     ).toEqual({
       error: 'Apple server verification is temporarily unavailable. Please try again shortly.',
@@ -86,6 +90,10 @@ describe('subscription api helpers', () => {
       retryable: true,
       verificationStatus: 'retryable_verification_failure',
       environment: 'Sandbox',
+      requestedEnvironment: 'Production',
+      detectedEnvironment: 'Sandbox',
+      attemptedEnvironments: ['Production', 'Sandbox'],
+      retriedEnvironment: 'Sandbox',
       expectedAppAccountToken: undefined,
     });
   });
@@ -98,6 +106,10 @@ describe('subscription api helpers', () => {
         retryable: false,
         verification_status: 'invalid_app_identifier',
         environment: 'Production',
+        requested_environment: 'Production',
+        detected_environment: 'Sandbox',
+        attempted_environments: ['Production', 'Sandbox'],
+        retried_environment: 'Sandbox',
         expected_app_account_token: 'server-token',
       })
     ).toEqual({
@@ -106,6 +118,10 @@ describe('subscription api helpers', () => {
       retryable: false,
       verificationStatus: 'invalid_app_identifier',
       environment: 'Production',
+      requestedEnvironment: 'Production',
+      detectedEnvironment: 'Sandbox',
+      attemptedEnvironments: ['Production', 'Sandbox'],
+      retriedEnvironment: 'Sandbox',
       expectedAppAccountToken: 'server-token',
     });
   });
@@ -119,6 +135,20 @@ describe('subscription api helpers', () => {
       })
     ).toBe(
       'Apple server verification is temporarily unavailable. Your purchase has not synced yet. Pull to refresh or use Restore Purchases in a moment.'
+    );
+  });
+
+  it('formats environment mismatches in Apple verify errors', () => {
+    expect(
+      getAppleVerifyErrorMessage({
+        code: 'APPLE_VERIFICATION_INVALID',
+        retryable: false,
+        verificationStatus: 'invalid_certificate',
+        requestedEnvironment: 'Production',
+        detectedEnvironment: 'Sandbox',
+      })
+    ).toBe(
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.'
     );
   });
 

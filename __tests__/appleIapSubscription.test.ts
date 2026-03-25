@@ -350,6 +350,7 @@ describe('apple IAP subscription helpers', () => {
     expect(latestHookState?.error).toBe(
       'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.'
     );
+    expect(latestHookState?.diagnostics?.summary.appleEnvironment).toBe('Sandbox');
     expect(latestHookState?.diagnostics?.summary.subscriptionApiBase).toBeNull();
     expect(latestHookState?.diagnostics?.summary.subscriptionApiTarget).toBe('(missing)');
     expect(latestHookState?.diagnostics?.summary.isLoopbackBackend).toBe(false);
@@ -510,6 +511,14 @@ describe('apple IAP subscription helpers', () => {
       verificationPromise = mockPurchaseUpdatedCallback!(purchase as any);
       await Promise.resolve();
     });
+
+    expect(mockVerifyApplePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: 'Sandbox',
+        productId: 'pryv.basic',
+        signedTransaction: 'a.b.c',
+      })
+    );
 
     let settled = false;
     void subscribePromise.then(() => {

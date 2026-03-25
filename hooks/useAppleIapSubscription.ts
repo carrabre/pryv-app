@@ -21,6 +21,7 @@ import {
 import { type SubscriptionStatus } from '@/services/stripeService';
 import {
   APPLE_IAP_ENABLED,
+  DEFAULT_APPLE_ENVIRONMENT,
   SUBSCRIPTION_PRODUCTS,
   TIER_TO_PRODUCT_ID,
   isIos,
@@ -277,12 +278,14 @@ export function useAppleIapSubscription({
   }, []);
   const buildBackendDiagnosticDetails = useCallback(
     () => ({
+      appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
       subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
       subscriptionApiTarget: subscriptionApiTarget.target,
       isLoopbackBackend: subscriptionApiTarget.isLoopback,
       isMissingBackend: subscriptionApiTarget.isMissing,
     }),
     [
+      DEFAULT_APPLE_ENVIRONMENT,
       subscriptionApiTarget.baseUrl,
       subscriptionApiTarget.isLoopback,
       subscriptionApiTarget.isMissing,
@@ -1191,6 +1194,7 @@ export function useAppleIapSubscription({
 
       try {
         pushDiagnostic('info', 'purchase', 'Verifying Apple purchase with backend', {
+          appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
           productId: purchase.productId,
           transactionId: purchase.transactionId,
         });
@@ -1261,6 +1265,7 @@ export function useAppleIapSubscription({
           userId,
           walletAddress,
           signMessage,
+          environment: DEFAULT_APPLE_ENVIRONMENT,
           signedTransaction,
           productId: purchase.productId,
           appAccountToken: token,
@@ -1384,6 +1389,11 @@ export function useAppleIapSubscription({
               productId: purchase.productId,
               verificationStatus: parsedVerifyError.verificationStatus ?? null,
               environment: parsedVerifyError.environment ?? null,
+              requestedEnvironment: parsedVerifyError.requestedEnvironment ?? null,
+              detectedEnvironment: parsedVerifyError.detectedEnvironment ?? null,
+              retriedEnvironment: parsedVerifyError.retriedEnvironment ?? null,
+              attemptedEnvironments:
+                parsedVerifyError.attemptedEnvironments?.join(', ') ?? null,
             });
             pushDiagnostic(
               'error',
@@ -1394,6 +1404,14 @@ export function useAppleIapSubscription({
                 verificationStatus:
                   parsedVerifyError.verificationStatus ?? null,
                 environment: parsedVerifyError.environment ?? null,
+                requestedEnvironment:
+                  parsedVerifyError.requestedEnvironment ?? null,
+                detectedEnvironment:
+                  parsedVerifyError.detectedEnvironment ?? null,
+                retriedEnvironment:
+                  parsedVerifyError.retriedEnvironment ?? null,
+                attemptedEnvironments:
+                  parsedVerifyError.attemptedEnvironments?.join(', ') ?? null,
               }
             );
             try {
@@ -1428,14 +1446,21 @@ export function useAppleIapSubscription({
           productId: purchase.productId,
           message:
             (err instanceof BillingApiError
-              ? getAppleVerifyErrorMessage(parseAppleVerifyError(err.body))
+              ? getAppleVerifyErrorMessage(parsedVerifyError)
               : null) ??
             err?.message ??
             'Purchase verification failed',
+          verificationStatus: parsedVerifyError?.verificationStatus ?? null,
+          environment: parsedVerifyError?.environment ?? null,
+          requestedEnvironment: parsedVerifyError?.requestedEnvironment ?? null,
+          detectedEnvironment: parsedVerifyError?.detectedEnvironment ?? null,
+          retriedEnvironment: parsedVerifyError?.retriedEnvironment ?? null,
+          attemptedEnvironments:
+            parsedVerifyError?.attemptedEnvironments?.join(', ') ?? null,
         });
         setError(
           (err instanceof BillingApiError
-            ? getAppleVerifyErrorMessage(parseAppleVerifyError(err.body))
+            ? getAppleVerifyErrorMessage(parsedVerifyError)
             : null) ??
             err?.message ??
             'Purchase verification failed'
@@ -1877,6 +1902,7 @@ export function useAppleIapSubscription({
         hookEnabled: enabled,
         shouldEnable,
         canUseApplePurchaseFlow,
+        appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
         subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
         subscriptionApiTarget: subscriptionApiTarget.target,
         isLoopbackBackend: subscriptionApiTarget.isLoopback,
@@ -1912,6 +1938,7 @@ export function useAppleIapSubscription({
       enabled,
       shouldEnable,
       canUseApplePurchaseFlow,
+      DEFAULT_APPLE_ENVIRONMENT,
       subscriptionApiTarget.baseUrl,
       subscriptionApiTarget.isLoopback,
       subscriptionApiTarget.isMissing,

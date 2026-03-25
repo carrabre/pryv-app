@@ -22,6 +22,8 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
 
   const mutedForeground = useThemeColor({}, 'mutedForeground');
   const brandBlue = useThemeColor({}, 'brandBlue');
+  const surfaceSecondary = useThemeColor({}, 'surfaceSecondary');
+  const borderStrong = useThemeColor({}, 'borderStrong');
 
   const isUser = message.role === 'user';
 
@@ -52,7 +54,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
               hapticLight();
               onEdit(message);
             }}
-            style={styles.button}
+            style={[styles.button, styles.userButton, { backgroundColor: surfaceSecondary, borderColor: borderStrong }]}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <EditIcon size={16} color={brandBlue} />
@@ -60,7 +62,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
         )}
         <TouchableOpacity
           onPress={handleCopy}
-          style={styles.button}
+          style={[styles.button, styles.userButton, { backgroundColor: surfaceSecondary, borderColor: borderStrong }]}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <CopyIcon
@@ -114,17 +116,26 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    gap: 8,
-    marginLeft: 40,
-    marginTop: 4,
+    gap: 10,
+    marginLeft: 16,
+    marginTop: 6,
   },
   userActionsContainer: {
     marginLeft: 0,
-    marginRight: 12,
+    marginRight: 16,
     justifyContent: 'flex-end',
   },
   button: {
     padding: 4,
+  },
+  userButton: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 0,
   },
 });
 

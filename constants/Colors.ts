@@ -1,127 +1,135 @@
 /**
- * Pryv Brand Colors and Design System
- * Replicates the web application's color scheme
+ * Pryv design tokens translated from the mobile Figma audit.
+ * Keep semantic names stable so screens can share the same language.
  */
 
-// Brand Colors
 export const BrandColors = {
-  black: '#000000',
-  white: '#F4F7FF',
+  black: '#0F1010',
+  white: '#FFFFFF',
+  neutral: {
+    50: '#FBFCFF',
+    100: '#F8F8F9',
+    200: '#F3F3F3',
+    300: '#DFDFDF',
+    400: '#C5C5C5',
+    500: '#959595',
+    600: '#575858',
+    700: '#404040',
+    800: '#2A2A2A',
+    900: '#0F1010',
+  },
   blue: {
-    100: '#F2F9FF',
-    200: '#E0F1FF',
-    300: '#D0E7F9',
-    400: '#B8E3E8',
-    500: '#87CEEE',
-    600: '#76CFF8',
+    100: '#D3EFFC',
+    200: '#BEE5F8',
+    300: '#96D5FF',
+    400: '#7BCBFF',
+    500: '#5CBEFE',
+    600: '#3EAFF7',
+    700: '#2F84D6',
+  },
+  red: {
+    400: '#F26A6A',
+    500: '#CC2424',
+    600: '#A61E1E',
+  },
+  green: {
+    500: '#19A85F',
   },
 };
 
 export const Colors = {
   light: {
-    // Primary text and backgrounds
-    text: '#0F0F0F',           // foreground
-    textSecondary: '#71717A',   // secondary text
-    subtext: '#71717A',         // muted-foreground
-    textInverted: '#FAFAFA',
-    background: '#FFFFFF',
-    inputBackground: '#F5F5F5', // input field background
-    hover: '#F5F5F5',           // hover/active state
-    
-    // Brand colors
-    primary: '#0F0F0F',
-    primaryForeground: '#FAFAFA',
-    
-    // Secondary colors
-    secondary: '#F5F5F5',
-    secondaryForeground: '#0F0F0F',
-    
-    // Muted colors
-    muted: '#F5F5F5',
-    mutedForeground: '#71717A',
-    
-    // Accent colors
-    accent: '#F5F5F5',
-    accentForeground: '#0F0F0F',
-    
-    // Destructive colors
-    destructive: '#EF4444',
-    destructiveForeground: '#FAFAFA',
-    
-    // Border and input
-    border: '#E5E5E5',
-    input: '#E5E5E5',
-    ring: '#0F0F0F',
-    
-    // Card
-    card: '#FFFFFF',
-    cardForeground: '#0F0F0F',
-    
-    // Popover
-    popover: '#FFFFFF',
-    popoverForeground: '#0F0F0F',
-    
-    // Brand blues
+    text: BrandColors.neutral[900],
+    textSecondary: BrandColors.neutral[600],
+    subtext: BrandColors.neutral[500],
+    textInverted: BrandColors.white,
+    background: BrandColors.white,
+    surfaceSecondary: BrandColors.neutral[200],
+    surfaceTertiary: BrandColors.neutral[100],
+    inputBackground: 'rgba(255,255,255,0.55)',
+    hover: '#F6F8FB',
+    sheetBackground: BrandColors.white,
+    sheetScrim: 'rgba(15,16,16,0.5)',
+    glass: 'rgba(255,255,255,0.5)',
+    glassStrong: 'rgba(255,255,255,0.82)',
+    glassBorder: 'rgba(255,255,255,0.7)',
+    glassTint: 'rgba(92,190,254,0.18)',
+    primary: BrandColors.neutral[900],
+    primaryForeground: BrandColors.white,
+    secondary: BrandColors.neutral[200],
+    secondaryForeground: BrandColors.neutral[900],
+    muted: BrandColors.neutral[200],
+    mutedForeground: BrandColors.neutral[500],
+    accent: '#F3F8FC',
+    accentForeground: BrandColors.neutral[900],
+    destructive: BrandColors.red[500],
+    destructiveForeground: BrandColors.white,
+    success: BrandColors.green[500],
+    successForeground: BrandColors.white,
+    border: '#E7E9EE',
+    borderStrong: '#D8DCE5',
+    input: '#E7E9EE',
+    ring: BrandColors.blue[500],
+    card: BrandColors.neutral[200],
+    cardForeground: BrandColors.neutral[900],
+    popover: BrandColors.white,
+    popoverForeground: BrandColors.neutral[900],
     brandBlue: BrandColors.blue[500],
-    brandBlueLight: BrandColors.blue[200],
-    
-    // Legacy support
+    brandBlueLight: BrandColors.blue[100],
+    brandGradientStart: BrandColors.blue[100],
+    brandGradientMid: '#57BCFF',
+    brandGradientEnd: BrandColors.blue[300],
     tint: BrandColors.blue[500],
-    icon: '#71717A',
-    tabIconDefault: '#71717A',
+    icon: BrandColors.neutral[600],
+    tabIconDefault: BrandColors.neutral[500],
     tabIconSelected: BrandColors.blue[500],
   },
   dark: {
-    // Primary text and backgrounds
-    text: '#FAFAFA',
-    textSecondary: '#A1A1AA',   // secondary text
-    subtext: '#A1A1AA',
-    textInverted: '#0F0F0F',
-    background: '#09090B',
-    inputBackground: '#18181B',  // input field background (lighter than bg)
-    hover: '#18181B',            // hover/active state (lighter than bg)
-    
-    // Primary colors
-    primary: '#FAFAFA',
-    primaryForeground: '#18181B',
-    
-    // Secondary colors
-    secondary: '#27272A',
-    secondaryForeground: '#FAFAFA',
-    
-    // Muted colors
-    muted: '#27272A',
-    mutedForeground: '#A1A1AA',
-    
-    // Accent colors
-    accent: '#27272A',
-    accentForeground: '#FAFAFA',
-    
-    // Destructive colors
-    destructive: '#7F1D1D',
-    destructiveForeground: '#FAFAFA',
-    
-    // Border and input
-    border: '#27272A',
-    input: '#27272A',
-    ring: '#D4D4D8',
-    
-    // Card
-    card: '#09090B',
-    cardForeground: '#FAFAFA',
-    
-    // Popover
-    popover: '#09090B',
-    popoverForeground: '#FAFAFA',
-    
-    // Brand blues
+    text: BrandColors.white,
+    textSecondary: '#D4D7DD',
+    subtext: BrandColors.neutral[500],
+    textInverted: BrandColors.neutral[900],
+    background: BrandColors.neutral[900],
+    surfaceSecondary: '#171717',
+    surfaceTertiary: '#1F1F1F',
+    inputBackground: '#2A2A2A',
+    hover: '#1D1F24',
+    sheetBackground: '#111111',
+    sheetScrim: 'rgba(0,0,0,0.68)',
+    glass: 'rgba(255,255,255,0.08)',
+    glassStrong: 'rgba(255,255,255,0.14)',
+    glassBorder: 'rgba(255,255,255,0.14)',
+    glassTint: 'rgba(92,190,254,0.2)',
+    primary: BrandColors.neutral[200],
+    primaryForeground: BrandColors.neutral[900],
+    secondary: '#1F1F1F',
+    secondaryForeground: BrandColors.white,
+    muted: '#1F1F1F',
+    mutedForeground: BrandColors.neutral[500],
+    accent: '#1D1F24',
+    accentForeground: BrandColors.white,
+    destructive: BrandColors.red[500],
+    destructiveForeground: BrandColors.white,
+    success: BrandColors.green[500],
+    successForeground: BrandColors.white,
+    border: '#2C2C30',
+    borderStrong: '#3B3B42',
+    input: '#2C2C30',
+    ring: BrandColors.blue[400],
+    card: '#171717',
+    cardForeground: BrandColors.white,
+    popover: '#171717',
+    popoverForeground: BrandColors.white,
     brandBlue: BrandColors.blue[500],
-    brandBlueLight: BrandColors.blue[400],
-    
-    // Legacy support
+    brandBlueLight: BrandColors.blue[300],
+    brandGradientStart: '#3E83C0',
+    brandGradientMid: '#57BCFF',
+    brandGradientEnd: BrandColors.blue[300],
     tint: BrandColors.blue[500],
-    icon: '#A1A1AA',
-    tabIconDefault: '#A1A1AA',
+    icon: '#C7CAD1',
+    tabIconDefault: BrandColors.neutral[500],
     tabIconSelected: BrandColors.blue[500],
   },
-};
+} as const;
+
+export type ThemeColorName = keyof typeof Colors.light;

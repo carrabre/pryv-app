@@ -20,9 +20,9 @@ export interface InputProps extends TextInputProps {
 export function Input({ style, containerStyle, ...props }: InputProps) {
   const [isFocused, setIsFocused] = useState(false);
 
-  const background = useThemeColor({}, 'background');
+  const background = useThemeColor({}, 'surfaceSecondary');
   const text = useThemeColor({}, 'text');
-  const border = useThemeColor({}, 'border');
+  const border = useThemeColor({}, 'borderStrong');
   const ring = useThemeColor({}, 'ring');
   const mutedForeground = useThemeColor({}, 'mutedForeground');
 
@@ -55,11 +55,12 @@ export function Input({ style, containerStyle, ...props }: InputProps) {
 
 const styles = StyleSheet.create({
   input: {
-    height: 44,
+    minHeight: 52,
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
+    borderRadius: 20,
+    paddingHorizontal: 16,
     fontSize: 16,
+    lineHeight: 20,
   },
 });
 

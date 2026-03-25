@@ -23,12 +23,12 @@ export function PiiToggleButton({
   disabled = false,
   isLoading = false,
 }: PiiToggleButtonProps) {
-  const background = useThemeColor({}, 'background');
-  const border = useThemeColor({}, 'border');
+  const glassStrong = useThemeColor({}, 'glassStrong');
+  const border = useThemeColor({}, 'glassBorder');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const mutedForeground = useThemeColor({}, 'mutedForeground');
 
-  const buttonBackground = isEnabled ? brandBlue : background;
+  const buttonBackground = isEnabled ? brandBlue : glassStrong;
   const iconColor = isEnabled ? '#FFFFFF' : mutedForeground;
 
   const handlePress = () => {
@@ -68,9 +68,9 @@ export function PiiToggleButton({
 
 const styles = StyleSheet.create({
   button: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 12.5,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

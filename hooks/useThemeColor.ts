@@ -5,10 +5,11 @@
 
 import { Colors } from '@/constants/Colors';
 import { useTheme } from '@/providers/ThemeProvider';
+import type { ThemeColorName } from '@/constants/Colors';
 
 export function useThemeColor(
   props: { light?: string; dark?: string },
-  colorName: keyof typeof Colors.light & keyof typeof Colors.dark
+  colorName: ThemeColorName
 ) {
   const { colorScheme } = useTheme();
   const colorFromProps = props[colorScheme];

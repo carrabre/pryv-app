@@ -63,9 +63,31 @@ export const SUBSCRIPTION_PRODUCTS: SubscriptionProduct[] = [
   },
 ];
 
-export const DEFAULT_APPLE_ENVIRONMENT = __DEV__ ? 'Sandbox' : 'Production';
-
 export type AppleEnvironment = 'Sandbox' | 'Production';
+
+export function normalizeAppleEnvironment(
+  value?: string | null
+): AppleEnvironment | null {
+  const normalized = (value || '').trim().toLowerCase();
+  if (!normalized) {
+    return null;
+  }
+  if (normalized === 'sandbox') {
+    return 'Sandbox';
+  }
+  if (normalized === 'production') {
+    return 'Production';
+  }
+  return null;
+}
+
+export function resolveAppleEnvironment(
+  rawValue = process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT
+): AppleEnvironment {
+  return normalizeAppleEnvironment(rawValue) ?? (__DEV__ ? 'Sandbox' : 'Production');
+}
+
+export const DEFAULT_APPLE_ENVIRONMENT = resolveAppleEnvironment();
 
 export const APPLE_IAP_ENABLED =
   process.env.EXPO_PUBLIC_APPLE_IAP_ENABLED !== 'false';
