@@ -31,9 +31,9 @@ export function Textarea({
   const [isFocused, setIsFocused] = useState(false);
   const [height, setHeight] = useState(minHeight);
 
-  const background = useThemeColor({}, 'background');
+  const background = useThemeColor({}, 'surfaceSecondary');
   const text = useThemeColor({}, 'text');
-  const border = useThemeColor({}, 'border');
+  const border = useThemeColor({}, 'borderStrong');
   const ring = useThemeColor({}, 'ring');
   const mutedForeground = useThemeColor({}, 'mutedForeground');
 
@@ -83,10 +83,11 @@ export function Textarea({
 const styles = StyleSheet.create({
   textarea: {
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     fontSize: 16,
+    lineHeight: 22,
   },
 });
 

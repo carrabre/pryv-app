@@ -34,9 +34,9 @@ import { Greeting } from '@/components/chat/Greeting';
 import { ModelSelector } from '@/components/chat/ModelSelector';
 import { PiiSettingsModal } from '@/components/chat/PiiSettingsModal';
 import { PiiApprovalModal, type PiiPreviewKnobs } from '@/components/pii/PiiApprovalModal';
-import { PryvLogo } from '@/components/PryvLogo';
 import { ChatDrawer } from '@/components/ChatDrawer';
-import { SettingsIcon, SunIcon, MoonIcon, MenuIcon, PlusIcon } from '@/components/icons';
+import { AuthSheet } from '@/components/AuthSheet';
+import { ChevronDownIcon, LockIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
 import { MAX_PDF_PAGES } from '@/constants/api';
@@ -1917,10 +1917,6 @@ export default function ChatScreen() {
       }
     });
 
-  if (!isAuthenticated) {
-    return null;
-  }
-
   return (
     <GestureDetector gesture={edgeSwipeGesture}>
       <SafeAreaView style={[styles.container, { backgroundColor: background }]}>
@@ -1929,64 +1925,43 @@ export default function ChatScreen() {
           style={styles.keyboardView}
           keyboardVerticalOffset={0}
         >
-          {/* Header */}
-          <View style={[styles.header, { borderBottomColor: border }]}>
-            <View style={styles.headerLeft}>
-              <TouchableOpacity
-                onPress={() => {
-                  hapticLight();
-                  setIsDrawerOpen(true);
-                }}
-                style={styles.menuButton}
-                activeOpacity={0.6}
-              >
-                <MenuIcon size={22} color={text} />
-              </TouchableOpacity>
-              <PryvLogo size={28} />
-              <TouchableOpacity
-                onPress={() => {
-                  hapticLight();
-                  handleNewChat();
-                }}
-                style={styles.headerIconButton}
-                activeOpacity={0.6}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                accessibilityRole="button"
-                accessibilityLabel="New chat"
-              >
-                <PlusIcon size={20} color={text} />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.headerRight}>
-              <ModelSelector
-                selectedModel={selectedModel}
-                onSelectModel={handleSelectModel}
-                disabled={status === 'streaming' || status === 'submitted'}
-                disabledModels={webSearchEnabled ? modelsWithoutWebSearch : undefined}
-              />
-              <TouchableOpacity
-                onPress={() => {
-                  hapticLight();
-                  handleThemeToggle();
-                }}
-                style={styles.iconButton}
-              >
-                {colorScheme === 'dark' ? (
-                  <SunIcon size={20} color={text} />
-                ) : (
-                  <MoonIcon size={20} color={text} />
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  hapticLight();
-                  router.push('/manage');
-                }}
-                style={styles.iconButton}
-              >
-                <SettingsIcon size={20} color={text} />
-              </TouchableOpacity>
-            </View>
+          <View style={styles.header}>
+            <TouchableOpacity
+              onPress={() => {
+                hapticLight();
+                setIsDrawerOpen(true);
+              }}
+              style={styles.menuButton}
+              activeOpacity={0.6}
+            >
+              <MenuIcon size={22} color={text} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                hapticLight();
+                router.push('/subscription');
+              }}
+              style={styles.upgradePill}
+              activeOpacity={0.85}
+            >
+              <LockIcon size={12} color="#FFFFFF" />
+              <Text style={styles.upgradePillText}>Upgrade</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                hapticLight();
+                handleThemeToggle();
+              }}
+              style={styles.themeButton}
+            >
+              {colorScheme === 'dark' ? (
+                <SunIcon size={20} color={text} />
+              ) : (
+                <MoonIcon size={20} color={text} />
+              )}
+            </TouchableOpacity>
           </View>
 
         {/* Messages */}
@@ -2063,7 +2038,7 @@ export default function ChatScreen() {
               }}
               activeOpacity={0.85}
             >
-              <Text style={styles.scrollToBottomText}>Jump to latest</Text>
+              <ChevronDownIcon size={18} color="#FFFFFF" />
             </TouchableOpacity>
           )}
         </View>
@@ -2122,6 +2097,14 @@ export default function ChatScreen() {
               webSearchEnabled={webSearchEnabled}
               onToggleWebSearch={handleToggleWebSearch}
               webSearchDisabled={!selectedModelSupportsWebSearch}
+              headerAccessory={
+                <ModelSelector
+                  selectedModel={selectedModel}
+                  onSelectModel={handleSelectModel}
+                  disabled={status === 'streaming' || status === 'submitted'}
+                  disabledModels={webSearchEnabled ? modelsWithoutWebSearch : undefined}
+                />
+              }
             />
           </View>
         </KeyboardAvoidingView>
@@ -2132,10 +2115,13 @@ export default function ChatScreen() {
           onClose={() => setIsDrawerOpen(false)}
           onSelectChat={handleSelectChat}
           onNewChat={handleNewChat}
+          onManage={() => router.push('/manage')}
           userId={userHash || undefined}
           currentChatId={chatId}
           streamingChatId={streamingChatId}
         />
+
+        {!isAuthenticated ? <AuthSheet /> : null}
 
         <PiiApprovalModal
           visible={approveOpen}
@@ -2215,30 +2201,36 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    paddingTop: 10,
+    paddingBottom: 8,
   },
   menuButton: {
-    padding: 6,
-    marginRight: 6,
-    marginLeft: -4,
+    width: 40,
+    height: 40,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
   },
-  headerIconButton: {
-    padding: 8,
-    marginLeft: -6,
-  },
-  headerRight: {
+  upgradePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 29,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: '#5CBEFE',
   },
-  iconButton: {
-    padding: 8,
+  upgradePillText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+  },
+  themeButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   messagesContainer: {
     flex: 1,
@@ -2248,29 +2240,28 @@ const styles = StyleSheet.create({
   },
   messagesContent: {
     flexGrow: 1,
-    paddingVertical: 16,
+    paddingTop: 24,
+    paddingBottom: 32,
   },
   scrollToBottomButton: {
     position: 'absolute',
     right: 16,
-    bottom: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 999,
+    bottom: 12,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    alignItems: 'center',
+    justifyContent: 'center',
     shadowColor: '#000',
-    shadowOpacity: 0.15,
-    shadowOffset: { width: 0, height: 2 },
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  scrollToBottomText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '600',
+    shadowOpacity: 0.16,
+    shadowOffset: { width: 0, height: 10 },
+    shadowRadius: 16,
+    elevation: 6,
   },
   inputWrapper: {
-    padding: 16,
-    paddingBottom: Platform.OS === 'ios' ? 8 : 16,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: Platform.OS === 'ios' ? 12 : 16,
   },
   walletReconnectText: {
     marginBottom: 12,

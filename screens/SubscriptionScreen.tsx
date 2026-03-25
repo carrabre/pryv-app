@@ -51,6 +51,7 @@ const DIAGNOSTIC_KEY_LABELS: Record<string, string> = {
   hookEnabled: 'Hook enabled',
   shouldEnable: 'Apple flow enabled',
   canUseApplePurchaseFlow: 'Apple purchase flow',
+  appleEnvironment: 'Apple verify environment',
   hasUserId: 'Has user ID',
   hasWalletAddress: 'Wallet connected',
   hasSignMessage: 'Wallet signing ready',
@@ -69,6 +70,10 @@ const DIAGNOSTIC_KEY_LABELS: Record<string, string> = {
   hasSubscription: 'Has subscription',
   subscriptionProvider: 'Subscription provider',
   subscriptionStatus: 'Subscription status',
+  requestedEnvironment: 'Requested environment',
+  detectedEnvironment: 'Detected transaction environment',
+  retriedEnvironment: 'Retried environment',
+  attemptedEnvironments: 'Verification attempts',
   lastError: 'Last error',
 };
 
@@ -522,36 +527,72 @@ export function SubscriptionScreen() {
             </Text>
           </View>
         ) : hasPaidSubscription && subscription ? (
-          <View style={[styles.statusCard, { backgroundColor: card, borderColor: '#10b981' }]}>
-            <View style={styles.statusHeader}>
-              <Text style={[styles.statusTitle, { color: text }]}>Active Subscription</Text>
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{activePaidTier?.toUpperCase() ?? 'SUBSCRIBED'}</Text>
+          <View style={[styles.statusCard, { backgroundColor: card, borderColor: border }]}>
+            <View style={styles.currentPlanRow}>
+              <Text style={[styles.detailLabel, { color: subtext }]}>Current Plan</Text>
+              <View style={styles.planChipRow}>
+                <View
+                  style={[
+                    styles.planChip,
+                    {
+                      backgroundColor: activePaidTier === 'pro' ? background : '#DFDFDF',
+                      borderColor: activePaidTier === 'pro' ? border : 'transparent',
+                    },
+                  ]}
+                >
+                  <Text style={[styles.planChipText, { color: text }]}>Basic</Text>
+                </View>
+                <View
+                  style={[
+                    styles.planChip,
+                    {
+                      backgroundColor: activePaidTier === 'pro' ? brandBlue : background,
+                      borderColor: border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.planChipText,
+                      { color: activePaidTier === 'pro' ? '#FFFFFF' : text },
+                    ]}
+                  >
+                    Pro
+                  </Text>
+                </View>
               </View>
             </View>
-            <Text style={[styles.statusDetail, { color: subtext }]}>
-              Status: {statusLabel}
-            </Text>
-            {subscriptionProvider && (
-              <Text style={[styles.statusDetail, { color: subtext }]}>
-                Provider: {isAppleSubscription ? 'Apple In-App Purchase' : 'Stripe'}
-              </Text>
-            )}
-            {stripeManagedAccount && (
+            <View style={styles.detailRow}>
+              <Text style={[styles.detailLabel, { color: subtext }]}>Status</Text>
+              <Text style={[styles.detailValue, { color: text }]}>{statusLabel}</Text>
+            </View>
+            {subscriptionProvider ? (
+              <View style={styles.detailRow}>
+                <Text style={[styles.detailLabel, { color: subtext }]}>Provider</Text>
+                <Text style={[styles.detailValue, { color: text }]}>
+                  {isAppleSubscription ? 'Apple' : 'Stripe'}
+                </Text>
+              </View>
+            ) : null}
+            {showPeriodEndLabel ? (
+              <View style={styles.detailRow}>
+                <Text style={[styles.detailLabel, { color: subtext }]}>
+                  {cancellationScheduled ? 'Access until' : 'Renews'}
+                </Text>
+                <Text style={[styles.detailValue, { color: text }]}>{periodEndLabel}</Text>
+              </View>
+            ) : null}
+            {cancellationScheduled && cancellationDateLabel ? (
+              <View style={styles.detailRow}>
+                <Text style={[styles.detailLabel, { color: subtext }]}>Cancels on</Text>
+                <Text style={[styles.detailValue, { color: text }]}>{cancellationDateLabel}</Text>
+              </View>
+            ) : null}
+            {stripeManagedAccount ? (
               <Text style={[styles.statusDetail, { color: subtext }]}>
                 Billing updates, payment methods, and plan changes are managed in Stripe.
               </Text>
-            )}
-            {showPeriodEndLabel && (
-              <Text style={[styles.statusDetail, { color: subtext }]}>
-                {cancellationScheduled ? 'Access until:' : 'Renews:'} {periodEndLabel}
-              </Text>
-            )}
-            {cancellationScheduled && cancellationDateLabel && (
-              <Text style={[styles.statusDetail, { color: subtext }]}>
-                Cancels on: {cancellationDateLabel}
-              </Text>
-            )}
+            ) : null}
             {(!hasStripeSubscription || shouldUseStripePortal) && (
               <TouchableOpacity
                 style={[
@@ -896,24 +937,27 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
+    paddingTop: 10,
+    paddingBottom: 8,
   },
   backButton: {
     fontSize: 16,
-    fontWeight: '500',
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   content: {
     flex: 1,
   },
   headerSection: {
-    padding: 24,
-    paddingTop: 32,
-    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 12,
+    alignItems: 'flex-start',
   },
   connectContainer: {
     flex: 1,
@@ -937,24 +981,20 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    marginBottom: 8,
+    fontSize: 18,
+    fontWeight: '700',
+    marginBottom: 6,
+    letterSpacing: -0.5,
   },
   subtitle: {
-    fontSize: 16,
-    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: 20,
   },
   statusCard: {
     margin: 16,
-    padding: 20,
-    borderRadius: 12,
-    borderWidth: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+    padding: 18,
+    borderRadius: 20,
+    borderWidth: 1,
   },
   statusLoading: {
     flexDirection: 'row',
@@ -976,6 +1016,47 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
   },
+  currentPlanRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  planChipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  planChip: {
+    minWidth: 76,
+    minHeight: 28,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  planChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  detailLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.3,
+  },
+  detailValue: {
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: -0.2,
+  },
   badge: {
     backgroundColor: '#10b981',
     paddingHorizontal: 12,
@@ -990,24 +1071,27 @@ const styles = StyleSheet.create({
   statusDetail: {
     fontSize: 14,
     marginBottom: 4,
+    lineHeight: 20,
   },
   manageButton: {
     marginTop: 16,
-    padding: 12,
-    borderRadius: 8,
+    minHeight: 56,
+    borderRadius: 22,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   manageButtonText: {
     color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '700',
   },
   restoreButton: {
     marginTop: 12,
-    padding: 12,
-    borderRadius: 8,
+    minHeight: 52,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   restoreButtonText: {
     fontSize: 14,
@@ -1029,7 +1113,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginBottom: 8,
     padding: 16,
-    borderRadius: 12,
+    borderRadius: 20,
     borderWidth: 1,
     gap: 16,
   },
@@ -1090,7 +1174,7 @@ const styles = StyleSheet.create({
   },
   diagnosticsEventRow: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 16,
     padding: 12,
     gap: 6,
   },
@@ -1133,27 +1217,21 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   planCard: {
-    borderRadius: 12,
-    padding: 24,
-    borderWidth: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
   },
   planCardPopular: {
-    borderColor: '#3b82f6',
-    borderWidth: 3,
+    borderColor: '#5CBEFE',
   },
   popularBadge: {
     position: 'absolute',
     top: -12,
     alignSelf: 'center',
-    backgroundColor: '#3b82f6',
+    backgroundColor: '#5CBEFE',
     paddingHorizontal: 16,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 999,
   },
   popularText: {
     color: '#ffffff',
@@ -1161,18 +1239,20 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   planName: {
-    fontSize: 24,
-    fontWeight: 'bold',
+    fontSize: 20,
+    fontWeight: '700',
     marginBottom: 8,
+    letterSpacing: -0.4,
   },
   planSubtitle: {
-    fontSize: 16,
+    fontSize: 14,
     marginBottom: 6,
+    lineHeight: 20,
   },
   planPrice: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    marginBottom: 24,
+    fontSize: 28,
+    fontWeight: '700',
+    marginBottom: 18,
   },
   planDuration: {
     fontSize: 14,
@@ -1193,19 +1273,21 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   featureText: {
-    fontSize: 16,
+    fontSize: 14,
     flex: 1,
+    lineHeight: 20,
   },
   subscribeButton: {
-    padding: 16,
-    borderRadius: 8,
+    minHeight: 56,
+    borderRadius: 22,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   planStatePill: {
     minHeight: 56,
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -1226,26 +1308,27 @@ const styles = StyleSheet.create({
   },
   subscribeButtonText: {
     color: '#ffffff',
-    fontSize: 18,
-    fontWeight: 'bold',
+    fontSize: 14,
+    fontWeight: '700',
   },
   helpContainer: {
-    padding: 24,
-    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    alignItems: 'flex-start',
     gap: 8,
   },
   privacyCard: {
     marginHorizontal: 16,
     marginBottom: 8,
     padding: 16,
-    borderRadius: 12,
-    borderWidth: 2,
+    borderRadius: 20,
+    borderWidth: 1,
   },
   providerNoticeCard: {
     marginHorizontal: 16,
     marginBottom: 8,
     padding: 16,
-    borderRadius: 12,
+    borderRadius: 20,
     borderWidth: 1,
     gap: 6,
   },
@@ -1268,13 +1351,13 @@ const styles = StyleSheet.create({
   },
   helpText: {
     fontSize: 14,
-    textAlign: 'center',
+    lineHeight: 20,
   },
   legalContainer: {
     marginHorizontal: 16,
     marginTop: 8,
     padding: 16,
-    borderRadius: 12,
+    borderRadius: 20,
     borderWidth: 1,
     gap: 8,
   },
@@ -1287,7 +1370,9 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   legalLinks: {
-    gap: 8,
+    flexDirection: 'row',
+    gap: 20,
+    flexWrap: 'wrap',
   },
   legalLink: {
     fontSize: 14,

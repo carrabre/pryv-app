@@ -1,4 +1,6 @@
 import {
+  normalizeAppleEnvironment,
+  resolveAppleEnvironment,
   resolveSubscriptionApiTarget,
   resolveSubscriptionPurchasePlatform,
 } from '@/subscriptions/constants';
@@ -76,5 +78,16 @@ describe('subscription purchase platform', () => {
       isMissing: false,
       isLoopback: true,
     });
+  });
+
+  it('normalizes explicit Apple IAP environment overrides', () => {
+    expect(normalizeAppleEnvironment('sandbox')).toBe('Sandbox');
+    expect(normalizeAppleEnvironment(' Production ')).toBe('Production');
+    expect(normalizeAppleEnvironment('testflight')).toBeNull();
+  });
+
+  it('prefers explicit Apple IAP environment overrides over __DEV__ defaults', () => {
+    expect(resolveAppleEnvironment('Sandbox')).toBe('Sandbox');
+    expect(resolveAppleEnvironment('Production')).toBe('Production');
   });
 });

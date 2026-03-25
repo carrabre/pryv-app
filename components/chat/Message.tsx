@@ -36,7 +36,7 @@ const createMarkdownStyles = ({
     text: {
       color: textColor,
       fontSize: 16,
-      lineHeight: 24,
+      lineHeight: 28,
     },
     paragraph: {
       marginTop: 0,
@@ -320,19 +320,13 @@ export function Message({ message, dataStream }: MessageProps) {
   const streamContent = dataStream?.content ?? '';
 
   const text = useThemeColor({}, 'text');
-  const primary = useThemeColor({}, 'primary');
-  const primaryForeground = useThemeColor({}, 'primaryForeground');
+  const card = useThemeColor({}, 'surfaceSecondary');
+  const borderStrong = useThemeColor({}, 'borderStrong');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const assistantQuoteBackground = useThemeColor({}, 'hover');
   const assistantQuoteBorder = useThemeColor({}, 'border');
-  const userQuoteBackground = useThemeColor(
-    { light: '#18181B', dark: '#E5E5E5' },
-    'hover'
-  );
-  const userQuoteBorder = useThemeColor(
-    { light: '#27272A', dark: '#D4D4D8' },
-    'border'
-  );
+  const userQuoteBackground = useThemeColor({}, 'hover');
+  const userQuoteBorder = useThemeColor({}, 'border');
 
   const isUser = messageRole === 'user';
   const displayContent = dataStream ? streamContent : messageContent;
@@ -358,12 +352,12 @@ export function Message({ message, dataStream }: MessageProps) {
   const userMarkdownStyles = React.useMemo(
     () =>
       createMarkdownStyles({
-        textColor: primaryForeground,
-        linkColor: primaryForeground,
+        textColor: text,
+        linkColor: brandBlue,
         quoteBackground: userQuoteBackground,
         quoteBorder: userQuoteBorder,
       }),
-    [primaryForeground, userQuoteBackground, userQuoteBorder]
+    [brandBlue, text, userQuoteBackground, userQuoteBorder]
   );
 
   const markdownItInstance = React.useMemo(() => {
@@ -405,7 +399,8 @@ export function Message({ message, dataStream }: MessageProps) {
             isUser && [
               styles.userBubble,
               {
-                backgroundColor: primary,
+              backgroundColor: card,
+              borderColor: borderStrong,
               },
             ],
           ]}
@@ -452,27 +447,27 @@ export function Message({ message, dataStream }: MessageProps) {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   messageWrapper: {
     flexDirection: 'row',
-    gap: 12,
     width: '100%',
   },
   userMessageWrapper: {
     justifyContent: 'flex-end',
-    maxWidth: '85%',
+    maxWidth: '78%',
     marginLeft: 'auto',
   },
   contentContainer: {
     flex: 1,
-    gap: 12,
+    gap: 10,
     minWidth: 0,
   },
   userBubble: {
-    borderRadius: 16,
-    paddingHorizontal: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 16,
     paddingVertical: 12,
   },
   attachmentsContainer: {
@@ -482,18 +477,18 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   attachmentPreview: {
-    borderRadius: 8,
+    borderRadius: 14,
     overflow: 'hidden',
   },
   imagePreview: {
     width: 120,
     height: 120,
-    borderRadius: 8,
+    borderRadius: 14,
   },
   pdfPreview: {
     padding: 12,
     backgroundColor: 'rgba(0, 0, 0, 0.05)',
-    borderRadius: 8,
+    borderRadius: 14,
   },
   pdfText: {
     fontSize: 12,

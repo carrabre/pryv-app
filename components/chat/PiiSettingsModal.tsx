@@ -22,7 +22,7 @@ import {
   type PiiEntity,
   type PiiSettings,
 } from '@/constants/pii';
-import { CheckIcon, XIcon } from '@/components/icons';
+import { CheckIcon, SearchIcon, XIcon } from '@/components/icons';
 import { hapticLight } from '@/utils/haptics';
 
 interface PiiSettingsModalProps {
@@ -42,11 +42,12 @@ export function PiiSettingsModal({
   toggleEntity,
   toggleRequireApproval,
 }: PiiSettingsModalProps) {
-  const background = useThemeColor({}, 'background');
-  const border = useThemeColor({}, 'border');
-  const text = useThemeColor({}, 'text');
-  const muted = useThemeColor({}, 'mutedForeground');
-  const inputBackground = useThemeColor({}, 'inputBackground');
+  const background = useThemeColor({ light: '#111111', dark: '#111111' }, 'sheetBackground');
+  const border = useThemeColor({ light: '#2C2C30', dark: '#2C2C30' }, 'border');
+  const text = useThemeColor({ light: '#FFFFFF', dark: '#FFFFFF' }, 'text');
+  const muted = useThemeColor({ light: '#959595', dark: '#959595' }, 'mutedForeground');
+  const inputBackground = useThemeColor({ light: '#2A2A2A', dark: '#2A2A2A' }, 'inputBackground');
+  const cardBackground = useThemeColor({ light: '#2A2A2A', dark: '#2A2A2A' }, 'surfaceSecondary');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const { height: windowHeight } = useWindowDimensions();
 
@@ -98,12 +99,19 @@ export function PiiSettingsModal({
     if (visibleEntities.length === 0) {
       return null;
     }
-    const enabledCount = visibleEntities.filter((entity) => settings.entities.includes(entity)).length;
 
     return (
       <View key={title} style={{ marginBottom: 24 }}>
-        <Text style={{ fontSize: 14, fontWeight: '600', color: muted, marginBottom: 12, textTransform: 'uppercase' }}>
-          {title} ({enabledCount}/{visibleEntities.length})
+        <Text
+          style={{
+            fontSize: 16,
+            fontWeight: '700',
+            color: text,
+            marginBottom: 12,
+            letterSpacing: -0.4,
+          }}
+        >
+          {title}
         </Text>
         {visibleEntities.map((entity) => {
           const active = settings.entities.includes(entity);
@@ -113,7 +121,8 @@ export function PiiSettingsModal({
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                paddingVertical: 10,
+                minHeight: 42,
+                paddingHorizontal: 16,
                 opacity: settings.skipAll ? 0.5 : 1,
               }}
               onPress={() => {
@@ -126,10 +135,8 @@ export function PiiSettingsModal({
                 style={{
                   width: 24,
                   height: 24,
-                  borderRadius: 6,
-                  borderWidth: 1.5,
-                  borderColor: active ? brandBlue : border,
-                  backgroundColor: active ? brandBlue : 'transparent',
+                  borderRadius: 7.2,
+                  backgroundColor: active ? brandBlue : '#6A6A6A',
                   alignItems: 'center',
                   justifyContent: 'center',
                   marginRight: 12,
@@ -137,7 +144,9 @@ export function PiiSettingsModal({
               >
                 {active && <CheckIcon size={14} color="#FFFFFF" />}
               </View>
-              <Text style={{ color: text, fontSize: 15 }}>{entityLabels[entity]}</Text>
+              <Text style={{ color: text, fontSize: 14, fontWeight: '500' }}>
+                {entityLabels[entity]}
+              </Text>
             </TouchableOpacity>
           );
         })}
@@ -165,7 +174,7 @@ export function PiiSettingsModal({
       <Pressable
         style={{
           flex: 1,
-          backgroundColor: 'rgba(0,0,0,0.5)',
+          backgroundColor: 'rgba(0,0,0,0.58)',
           justifyContent: 'flex-end',
           paddingBottom: keyboardInset,
         }}
@@ -177,9 +186,9 @@ export function PiiSettingsModal({
         <Pressable
           style={{
             backgroundColor: background,
-            borderTopLeftRadius: 24,
-            borderTopRightRadius: 24,
-            paddingBottom: 16,
+            borderTopLeftRadius: 28,
+            borderTopRightRadius: 28,
+            paddingBottom: 18,
             borderWidth: 1,
             borderColor: border,
             maxHeight: sheetMaxHeight,
@@ -191,14 +200,12 @@ export function PiiSettingsModal({
               flexDirection: 'row',
               justifyContent: 'space-between',
               alignItems: 'center',
-              paddingHorizontal: 20,
-              paddingTop: 16,
+              paddingHorizontal: 14,
+              paddingTop: 14,
               paddingBottom: 12,
-              borderBottomWidth: 1,
-              borderBottomColor: border,
             }}
           >
-            <Text style={{ fontSize: 18, fontWeight: '600', color: text }}>
+            <Text style={{ fontSize: 16, fontWeight: '700', color: text, letterSpacing: -0.4 }}>
               PII Redaction Settings
             </Text>
             <TouchableOpacity
@@ -208,15 +215,14 @@ export function PiiSettingsModal({
               }}
               accessibilityLabel="Close PII settings"
             >
-              <XIcon size={20} color={muted} />
+              <XIcon size={22} color={text} />
             </TouchableOpacity>
           </View>
 
           <ScrollView
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            stickyHeaderIndices={settings.skipAll ? [] : [1]}
-            contentContainerStyle={{ padding: 20, paddingBottom: 28 }}
+            contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 24 }}
           >
             <TouchableOpacity
               onPress={() => {
@@ -226,20 +232,19 @@ export function PiiSettingsModal({
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                paddingVertical: 12,
-                marginBottom: 20,
-                borderBottomWidth: 1,
-                borderBottomColor: border,
+                minHeight: 64,
+                paddingHorizontal: 16,
+                backgroundColor: cardBackground,
+                borderRadius: 20,
+                marginBottom: 6,
               }}
             >
               <View
                 style={{
                   width: 26,
                   height: 26,
-                  borderRadius: 8,
-                  borderWidth: 1.5,
-                  borderColor: !settings.skipAll ? brandBlue : border,
-                  backgroundColor: !settings.skipAll ? brandBlue : 'transparent',
+                  borderRadius: 7.2,
+                  backgroundColor: !settings.skipAll ? brandBlue : '#6A6A6A',
                   alignItems: 'center',
                   justifyContent: 'center',
                   marginRight: 12,
@@ -248,103 +253,97 @@ export function PiiSettingsModal({
                 {!settings.skipAll && <CheckIcon size={15} color="#FFFFFF" />}
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 16, fontWeight: '600', color: text }}>
+                <Text style={{ fontSize: 14, fontWeight: '700', color: text, letterSpacing: -0.4 }}>
                   Enable PII Redaction
                 </Text>
-                <Text style={{ fontSize: 13, color: muted }}>
+                <Text style={{ fontSize: 12, color: muted, lineHeight: 15 }}>
                   Protects personal data before it reaches our AI models.
                 </Text>
               </View>
             </TouchableOpacity>
 
             {!settings.skipAll ? (
-              <View
-                style={{
-                  backgroundColor: background,
-                  paddingBottom: 12,
-                  marginBottom: 16,
-                  borderBottomWidth: 1,
-                  borderBottomColor: border,
-                }}
-              >
-                {isSearching && !hasAnyMatches && (
-                  <Text style={{ color: muted, fontSize: 13, marginBottom: 10 }}>
-                    No entities match “{trimmedQuery}”.
-                  </Text>
-                )}
+              <>
+                <TouchableOpacity
+                  onPress={() => {
+                    hapticLight();
+                    toggleRequireApproval();
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    minHeight: 64,
+                    paddingHorizontal: 16,
+                    backgroundColor: cardBackground,
+                    borderRadius: 20,
+                    marginBottom: 6,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 7.2,
+                      backgroundColor: settings.requireApproval ? brandBlue : '#6A6A6A',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginRight: 12,
+                    }}
+                  >
+                    {settings.requireApproval ? <CheckIcon size={14} color="#FFFFFF" /> : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '700', color: text, letterSpacing: -0.4 }}>
+                      Require approval before sending
+                    </Text>
+                    <Text style={{ fontSize: 12, color: muted, lineHeight: 15 }}>
+                      Preview and confirm redaction before it is sent.
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
                 <View
                   style={{
                     backgroundColor: inputBackground,
                     borderColor: border,
                     borderWidth: 1,
-                    borderRadius: 12,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
+                    borderRadius: 20,
+                    marginBottom: 16,
                   }}
                 >
-                  <TextInput
-                    value={searchQuery}
-                    onChangeText={setSearchQuery}
-                    placeholder="Search PII entities…"
-                    placeholderTextColor={muted}
-                    style={{ color: text, fontSize: 15 }}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    clearButtonMode="while-editing"
-                    returnKeyType="search"
-                    autoFocus={visible && !settings.skipAll}
-                  />
+                  {isSearching && !hasAnyMatches ? (
+                    <Text style={{ color: muted, fontSize: 13, paddingHorizontal: 16, paddingTop: 12 }}>
+                      No entities match “{trimmedQuery}”.
+                    </Text>
+                  ) : null}
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingHorizontal: 16,
+                      paddingVertical: 12,
+                    }}
+                  >
+                    <SearchIcon size={20} color={muted} />
+                    <TextInput
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                      placeholder="Search chats"
+                      placeholderTextColor={muted}
+                      style={{ color: text, fontSize: 14, marginLeft: 10, flex: 1 }}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      clearButtonMode="while-editing"
+                      returnKeyType="search"
+                      autoFocus={visible && !settings.skipAll}
+                    />
+                  </View>
                 </View>
-              </View>
+              </>
             ) : null}
 
             {!settings.skipAll && (
               <>
-                <View
-                  style={{
-                    marginBottom: 16,
-                    paddingBottom: 16,
-                    borderBottomWidth: 1,
-                    borderBottomColor: border,
-                  }}
-                >
-                  <TouchableOpacity
-                    onPress={() => {
-                      hapticLight();
-                      toggleRequireApproval();
-                    }}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      paddingVertical: 8,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 24,
-                        height: 24,
-                        borderRadius: 6,
-                        borderWidth: 1.5,
-                        borderColor: settings.requireApproval ? brandBlue : border,
-                        backgroundColor: settings.requireApproval ? brandBlue : 'transparent',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        marginRight: 12,
-                      }}
-                    >
-                      {settings.requireApproval && <CheckIcon size={14} color="#FFFFFF" />}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 15, fontWeight: '600', color: text }}>
-                        Require approval before sending
-                      </Text>
-                      <Text style={{ fontSize: 12, color: muted }}>
-                        Preview and confirm redaction before it is sent.
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                </View>
-
                 {renderCategory('Financial', entityCategories.financial)}
                 {renderCategory('Personal IDs', entityCategories.personal)}
                 {renderCategory('Medical & Gov', entityCategories.medical)}

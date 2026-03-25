@@ -96,6 +96,14 @@ export interface AppleVerifyErrorResponse {
   verificationStatus?: string;
   verification_status?: string;
   environment?: AppleEnvironment | string;
+  requestedEnvironment?: AppleEnvironment | string;
+  requested_environment?: AppleEnvironment | string;
+  detectedEnvironment?: AppleEnvironment | string;
+  detected_environment?: AppleEnvironment | string;
+  attemptedEnvironments?: string[];
+  attempted_environments?: string[];
+  retriedEnvironment?: AppleEnvironment | string;
+  retried_environment?: AppleEnvironment | string;
   expectedAppAccountToken?: string;
   expected_app_account_token?: string;
 }
@@ -106,6 +114,10 @@ export interface ParsedAppleVerifyError {
   retryable: boolean;
   verificationStatus?: string;
   environment?: AppleEnvironment | string;
+  requestedEnvironment?: AppleEnvironment | string;
+  detectedEnvironment?: AppleEnvironment | string;
+  attemptedEnvironments?: string[];
+  retriedEnvironment?: AppleEnvironment | string;
   expectedAppAccountToken?: string;
 }
 
@@ -219,6 +231,16 @@ const normalizeProductIds = (value: unknown): string[] => {
 const getOptionalString = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() ? value.trim() : undefined;
 
+const getOptionalStringArray = (value: unknown): string[] | undefined => {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const normalized = value
+    .map((entry) => (typeof entry === 'string' ? entry.trim() : ''))
+    .filter(Boolean);
+  return normalized.length > 0 ? normalized : undefined;
+};
+
 export function resolveAppleIapContext(
   payload?: Pick<
     SubscriptionStatusResponse,
@@ -264,6 +286,18 @@ export function parseAppleVerifyError(
     record.verificationStatus ?? record.verification_status
   );
   const environment = getOptionalString(record.environment);
+  const requestedEnvironment = getOptionalString(
+    record.requestedEnvironment ?? record.requested_environment
+  );
+  const detectedEnvironment = getOptionalString(
+    record.detectedEnvironment ?? record.detected_environment
+  );
+  const attemptedEnvironments = getOptionalStringArray(
+    record.attemptedEnvironments ?? record.attempted_environments
+  );
+  const retriedEnvironment = getOptionalString(
+    record.retriedEnvironment ?? record.retried_environment
+  );
   const expectedAppAccountToken = getOptionalString(
     record.expectedAppAccountToken ?? record.expected_app_account_token
   );
@@ -272,7 +306,17 @@ export function parseAppleVerifyError(
     code === 'APPLE_VERIFICATION_RETRYABLE' ||
     verificationStatus === 'retryable_verification_failure';
 
-  if (!code && !error && !verificationStatus && !environment && !expectedAppAccountToken) {
+  if (
+    !code &&
+    !error &&
+    !verificationStatus &&
+    !environment &&
+    !requestedEnvironment &&
+    !detectedEnvironment &&
+    !attemptedEnvironments &&
+    !retriedEnvironment &&
+    !expectedAppAccountToken
+  ) {
     return null;
   }
 
@@ -282,6 +326,10 @@ export function parseAppleVerifyError(
     retryable,
     verificationStatus,
     environment,
+    requestedEnvironment,
+    detectedEnvironment,
+    attemptedEnvironments,
+    retriedEnvironment,
     expectedAppAccountToken,
   };
 }
@@ -299,6 +347,16 @@ export function getAppleVerifyErrorMessage(
 
   if (parsedError.code === 'APPLE_VERIFICATION_RETRYABLE' || parsedError.retryable) {
     return 'Apple server verification is temporarily unavailable. Your purchase has not synced yet. Pull to refresh or use Restore Purchases in a moment.';
+  }
+
+  if (
+    parsedError.code === 'APPLE_VERIFICATION_INVALID' &&
+    parsedError.verificationStatus === 'invalid_certificate' &&
+    parsedError.requestedEnvironment &&
+    parsedError.detectedEnvironment &&
+    parsedError.requestedEnvironment !== parsedError.detectedEnvironment
+  ) {
+    return `Apple purchase verification used the ${parsedError.requestedEnvironment} environment, but the transaction looks like ${parsedError.detectedEnvironment}. Update the Apple IAP environment for this build and try Restore Purchases again.`;
   }
 
   return parsedError.error ?? null;

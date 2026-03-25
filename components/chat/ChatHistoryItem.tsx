@@ -33,7 +33,7 @@ export function ChatHistoryItem({
   const text = useThemeColor({}, 'text');
   const textSecondary = useThemeColor({}, 'textSecondary');
   const border = useThemeColor({}, 'border');
-  const activeBackground = useThemeColor({}, 'hover');
+  const activeBackground = useThemeColor({}, 'surfaceSecondary');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const inputBackground = useThemeColor({}, 'inputBackground');
   const destructive = useThemeColor({}, 'destructive');
@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderColor: 'transparent',
-    borderRadius: 12,
+    borderRadius: 18,
     marginHorizontal: 8,
     marginVertical: 4,
   },
@@ -191,7 +191,8 @@ const styles = StyleSheet.create({
   title: {
     flex: 1,
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   date: {
     fontSize: 12,

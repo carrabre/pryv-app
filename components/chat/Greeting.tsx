@@ -9,15 +9,16 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 
 export function Greeting() {
   const text = useThemeColor({}, 'text');
-  const subtext = useThemeColor({}, 'subtext');
+  const brandBlue = useThemeColor({}, 'brandBlue');
 
   return (
     <View style={styles.container}>
       <Text style={[styles.greeting, { color: text }]}>
-        Hello there!
+        How can I assist
       </Text>
-      <Text style={[styles.subgreeting, { color: subtext }]}>
-        How can I help you today?
+      <Text style={[styles.greeting, { color: text }]}>
+        {'you '}
+        <Text style={{ color: brandBlue }}>— privately?</Text>
       </Text>
     </View>
   );
@@ -28,15 +29,14 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 24,
-    gap: 8,
+    paddingHorizontal: 48,
   },
   greeting: {
-    fontSize: 24,
+    fontSize: 40,
     fontWeight: '600',
-  },
-  subgreeting: {
-    fontSize: 24,
+    letterSpacing: -1.4,
+    lineHeight: 42,
+    textAlign: 'center',
   },
 });
 

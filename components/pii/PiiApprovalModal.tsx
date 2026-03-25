@@ -693,14 +693,14 @@ export function PiiApprovalModal({
   onRepreview,
   onApproveAndSend,
 }: PiiApprovalModalProps) {
-  const background = useThemeColor({}, 'background');
-  const border = useThemeColor({}, 'border');
-  const text = useThemeColor({}, 'text');
-  const muted = useThemeColor({}, 'mutedForeground');
-  const inputBackground = useThemeColor({}, 'inputBackground');
+  const background = useThemeColor({ light: '#111111', dark: '#111111' }, 'sheetBackground');
+  const border = useThemeColor({ light: '#2C2C30', dark: '#2C2C30' }, 'border');
+  const text = useThemeColor({ light: '#FFFFFF', dark: '#FFFFFF' }, 'text');
+  const muted = useThemeColor({ light: '#959595', dark: '#959595' }, 'mutedForeground');
+  const inputBackground = useThemeColor({ light: '#2A2A2A', dark: '#2A2A2A' }, 'inputBackground');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const destructive = useThemeColor({}, 'destructive');
-  const card = useThemeColor({}, 'card');
+  const card = useThemeColor({ light: '#171717', dark: '#171717' }, 'card');
 
   const [editableCleanPrompt, setEditableCleanPrompt] = useState('');
   const [baselinePrompt, setBaselinePrompt] = useState('');
@@ -991,8 +991,8 @@ export function PiiApprovalModal({
         style={[
           styles.checkbox,
           {
-            borderColor: value ? brandBlue : border,
-            backgroundColor: value ? brandBlue : 'transparent',
+            borderColor: value ? brandBlue : inputBackground,
+            backgroundColor: value ? brandBlue : inputBackground,
           },
         ]}
       >
@@ -1054,12 +1054,11 @@ export function PiiApprovalModal({
     if (visibleEntities.length === 0) {
       return null;
     }
-    const enabledCount = visibleEntities.filter((entity) => localEntities.includes(entity)).length;
 
     return (
       <View key={title} style={styles.entityCategory}>
         <Text style={[styles.entityHeader, { color: muted }]}>
-          {title} ({enabledCount}/{visibleEntities.length})
+          {title}
         </Text>
         {visibleEntities.map((entity) => {
           const active = localEntities.includes(entity);
@@ -1082,8 +1081,8 @@ export function PiiApprovalModal({
                 style={[
                   styles.checkbox,
                   {
-                    borderColor: active ? brandBlue : border,
-                    backgroundColor: active ? brandBlue : 'transparent',
+                    borderColor: active ? brandBlue : inputBackground,
+                    backgroundColor: active ? brandBlue : inputBackground,
                   },
                 ]}
               >
@@ -1718,12 +1717,12 @@ export function PiiApprovalModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(0,0,0,0.58)',
     justifyContent: 'flex-end',
   },
   modal: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderWidth: 1,
     maxHeight: '92%',
     overflow: 'hidden',
@@ -1732,9 +1731,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     paddingVertical: 14,
-    borderBottomWidth: 1,
   },
   headerTitleWrap: {
     flexDirection: 'row',
@@ -1742,8 +1740,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   title: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: -0.4,
   },
   headerStatus: {
     flexDirection: 'row',
@@ -1754,7 +1753,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   body: {
-    padding: 20,
+    padding: 14,
     gap: 16,
   },
   footer: {
@@ -1782,8 +1781,8 @@ const styles = StyleSheet.create({
   },
   section: {
     borderWidth: 1,
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: 20,
+    padding: 14,
     gap: 12,
   },
   sectionTitle: {
@@ -1841,7 +1840,7 @@ const styles = StyleSheet.create({
   },
   mediaCard: {
     flex: 1,
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     minWidth: 160,
     padding: 12,
@@ -1867,7 +1866,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   zoomCard: {
-    borderRadius: 16,
+    borderRadius: 20,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -1901,7 +1900,7 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 24,
     height: 24,
-    borderRadius: 6,
+    borderRadius: 7.2,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',

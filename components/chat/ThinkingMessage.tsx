@@ -1,26 +1,18 @@
-/**
- * Thinking Message Component
- * Loading animation while AI is processing
- */
-
-import React, { useEffect } from 'react';
-import { View, StyleSheet } from 'react-native';
+import React from 'react';
+import { View, StyleSheet, Text } from 'react-native';
 import { LottieLoading } from '@/components/LottieLoading';
+import { useThemeColor } from '@/hooks/useThemeColor';
 
 export function ThinkingMessage() {
-  useEffect(() => {
-    console.log('🎬 [THINKING] ThinkingMessage component MOUNTED - Lottie animation should be visible!');
-    return () => {
-      console.log('🛑 [THINKING] ThinkingMessage component UNMOUNTED');
-    };
-  }, []);
+  const text = useThemeColor({}, 'text');
+  const card = useThemeColor({}, 'surfaceSecondary');
+  const border = useThemeColor({}, 'borderStrong');
 
   return (
     <View style={styles.container}>
-      <View style={styles.messageWrapper}>
-        <View style={styles.animationContainer}>
-          <LottieLoading size={48} />
-        </View>
+      <View style={[styles.messageWrapper, { backgroundColor: card, borderColor: border }]}>
+        <LottieLoading size={28} />
+        <Text style={[styles.label, { color: text }]}>Thinking...</Text>
       </View>
     </View>
   );
@@ -29,18 +21,22 @@ export function ThinkingMessage() {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   messageWrapper: {
     flexDirection: 'row',
-    gap: 12,
-    justifyContent: 'center',
-  },
-  animationContainer: {
-    justifyContent: 'center',
     alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    alignSelf: 'flex-start',
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.3,
   },
 });
