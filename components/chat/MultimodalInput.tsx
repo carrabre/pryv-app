@@ -31,6 +31,7 @@ import {
   EyeIcon,
 } from '@/components/icons';
 import { PiiToggleButton } from '@/components/chat/PiiToggleButton';
+import { PryvBrandBall } from '@/components/chat/PryvBrandBall';
 import { pickFiles, pickImages, pickVideos, takePhoto, type Attachment, type PickResult } from '@/utils/attachments';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import type { ChatStatus } from '@/hooks/useChat';
@@ -53,6 +54,7 @@ export interface MultimodalInputProps {
   onToggleWebSearch: () => void;
   webSearchDisabled?: boolean;
   headerAccessory?: React.ReactNode;
+  collapsed?: boolean;
 }
 
 export function MultimodalInput({
@@ -72,8 +74,10 @@ export function MultimodalInput({
   onToggleWebSearch,
   webSearchDisabled = false,
   headerAccessory,
+  collapsed = false,
 }: MultimodalInputProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [isExpanded, setIsExpanded] = useState(!collapsed);
 
   const surfaceSecondary = useThemeColor({}, 'surfaceSecondary');
   const border = useThemeColor({}, 'border');
@@ -85,6 +89,7 @@ export function MultimodalInput({
   const glassStrong = useThemeColor({}, 'glassStrong');
   const glassBorder = useThemeColor({}, 'glassBorder');
   const text = useThemeColor({}, 'text');
+  const textTertiary = useThemeColor({}, 'textTertiary');
   const mutedForeground = useThemeColor({}, 'mutedForeground');
   const popover = useThemeColor({}, 'popover');
   const popoverForeground = useThemeColor({}, 'popoverForeground');
@@ -93,6 +98,7 @@ export function MultimodalInput({
   const isStreaming = status === 'streaming' || status === 'submitted';
   const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
   const hasDraft = value.trim().length > 0 || attachments.length > 0;
+  const shouldRenderExpanded = isExpanded || !collapsed || hasDraft || isStreaming;
   const canSend = hasDraft && !disabled && !sendDisabled;
   const handleTranscription = useCallback(
     (transcribedText: string) => {
@@ -140,6 +146,18 @@ export function MultimodalInput({
       text2: speechError,
     });
   }, [speechError]);
+
+  useEffect(() => {
+    if (!collapsed) {
+      setIsExpanded(true);
+      return;
+    }
+    if (hasDraft || isStreaming) {
+      setIsExpanded(true);
+      return;
+    }
+    setIsExpanded(false);
+  }, [collapsed, hasDraft, isStreaming]);
 
   const handleVoiceInput = useCallback(async () => {
     if (voiceButtonDisabled && !isRecordingAudio) {
@@ -288,6 +306,9 @@ export function MultimodalInput({
     
     onSubmit(attachments, webSearchEnabled);
     setAttachments([]);
+    if (collapsed) {
+      setIsExpanded(false);
+    }
   };
 
   return (
@@ -303,234 +324,272 @@ export function MultimodalInput({
           },
         ]}
       >
-        <View style={styles.shellTopRow}>
-          <TouchableOpacity
-            onPress={() => {
-              if (piiDisabled || isStreaming || hasVideoAttachments) {
-                return;
-              }
-              hapticLight();
-              onPressPiiSettings();
-            }}
-            disabled={piiDisabled || isStreaming || hasVideoAttachments}
-            style={[
-              styles.previewPill,
-              {
-                backgroundColor: glassStrong,
-                borderColor: glassBorder,
-                opacity: piiDisabled || isStreaming || hasVideoAttachments ? 0.5 : 1,
-              },
-            ]}
-          >
-            <EyeIcon size={14} color={brandBlue} />
-            <Text style={[styles.previewPillText, { color: brandBlue }]}>
-              {piiEnabled ? 'Show Preview' : 'Review Privacy'}
-            </Text>
-          </TouchableOpacity>
-          {headerAccessory ? <View style={styles.headerAccessory}>{headerAccessory}</View> : null}
-        </View>
-        <View
-          style={[
-            styles.inputContainer,
-            {
-              backgroundColor: glass,
-              borderColor: glassBorder,
-            },
-          ]}
-        >
-          {attachments.length > 0 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.attachmentsScroll}
-            >
-              <View style={styles.attachmentsContainer}>
-                {attachments.map((attachment, index) => (
-                  <View key={index} style={styles.attachmentItem}>
-                    {attachment.type === 'image' ? (
-                      <Image
-                        source={{ uri: attachment.dataUrl as string }}
-                        style={styles.attachmentImage}
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <View style={[styles.attachmentPdf, { backgroundColor: glassStrong }]}>
-                        <Text style={[styles.attachmentPdfText, { color: text }]} numberOfLines={1}>
-                          {attachment.type === 'video' ? 'VIDEO' : 'PDF'} {attachment.name}
-                        </Text>
-                      </View>
-                    )}
-                    <TouchableOpacity
-                      onPress={() => handleRemoveAttachment(index)}
-                      style={styles.removeButton}
-                    >
-                      <XCircleIcon size={20} color="#FFFFFF" />
-                    </TouchableOpacity>
-                  </View>
-                ))}
-              </View>
-            </ScrollView>
-          )}
-
-          <Textarea
-            value={value}
-            onChangeText={onChangeText}
-            placeholder="What do you want to know?"
-            placeholderTextColor={mutedForeground}
-            minHeight={72}
-            maxHeight={240}
-            style={[
-              styles.textarea,
-              { backgroundColor: 'transparent' },
-            ]}
-            editable={!disabled && !isStreaming}
-          />
-
-          <View style={styles.actionsRow}>
-            <View style={styles.leftActions}>
+        {shouldRenderExpanded ? (
+          <>
+            <View style={styles.shellTopRow}>
               <TouchableOpacity
-                onPress={handlePickAttachments}
-                disabled={disabled || isStreaming}
+                onPress={() => {
+                  if (piiDisabled || isStreaming || hasVideoAttachments) {
+                    return;
+                  }
+                  hapticLight();
+                  onPressPiiSettings();
+                }}
+                disabled={piiDisabled || isStreaming || hasVideoAttachments}
                 style={[
-                  styles.actionButton,
+                  styles.previewPill,
                   {
-                    backgroundColor: attachments.length > 0 ? brandBlue : glassStrong,
+                    backgroundColor: glassStrong,
                     borderColor: glassBorder,
+                    opacity: piiDisabled || isStreaming || hasVideoAttachments ? 0.5 : 1,
                   },
                 ]}
               >
-                <PaperclipIcon
-                  size={16}
-                  color={attachments.length > 0 ? '#FFFFFF' : mutedForeground}
-                />
-                {attachments.length > 0 && (
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeText}>{attachments.length}</Text>
-                  </View>
-                )}
+                <EyeIcon size={14} color={brandBlue} />
+                <Text style={[styles.previewPillText, { color: brandBlue }]}>
+                  {piiEnabled ? 'Show Preview' : 'Review Privacy'}
+                </Text>
               </TouchableOpacity>
-
-              <View style={styles.voiceActionWrap}>
-                <Pressable
-                  onPress={handleVoiceInput}
-                  accessibilityRole="button"
-                  accessibilityLabel="Voice transcription"
-                  accessibilityHint="Uses a local speech model running in this app."
-                  accessibilityState={{ disabled: voiceButtonDisabled }}
-                  onHoverIn={() => {
-                    if (Platform.OS === 'web') {
-                      setIsVoiceTooltipVisible(true);
-                    }
-                  }}
-                  onHoverOut={() => {
-                    if (Platform.OS === 'web') {
-                      setIsVoiceTooltipVisible(false);
-                    }
-                  }}
-                  onFocus={() => {
-                    if (Platform.OS === 'web') {
-                      setIsVoiceTooltipVisible(true);
-                    }
-                  }}
-                  onBlur={() => {
-                    if (Platform.OS === 'web') {
-                      setIsVoiceTooltipVisible(false);
-                    }
-                  }}
-                  style={({ pressed }) => [
-                    styles.actionButton,
-                    {
-                      backgroundColor: isRecordingAudio ? brandBlue : glassStrong,
-                      borderColor: glassBorder,
-                      opacity: voiceButtonDisabled ? 0.5 : 1,
-                    },
-                    pressed && !voiceButtonDisabled ? styles.actionButtonPressed : null,
-                  ]}
+              {headerAccessory ? <View style={styles.headerAccessory}>{headerAccessory}</View> : null}
+            </View>
+            <View
+              style={[
+                styles.inputContainer,
+                {
+                  backgroundColor: glass,
+                  borderColor: glassBorder,
+                },
+              ]}
+            >
+              {attachments.length > 0 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.attachmentsScroll}
                 >
-                  {isRecordingAudio ? (
-                    <StopIcon size={14} color="#FFFFFF" />
-                  ) : isLoadingModel ? (
-                    <ActivityIndicator size="small" color={mutedForeground} />
-                  ) : (
-                    <MicIcon size={16} color={mutedForeground} />
-                  )}
-                </Pressable>
-                {Platform.OS === 'web' && isVoiceTooltipVisible && (
-                  <View
+                  <View style={styles.attachmentsContainer}>
+                    {attachments.map((attachment, index) => (
+                      <View key={index} style={styles.attachmentItem}>
+                        {attachment.type === 'image' ? (
+                          <Image
+                            source={{ uri: attachment.dataUrl as string }}
+                            style={styles.attachmentImage}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={[styles.attachmentPdf, { backgroundColor: glassStrong }]}>
+                            <Text style={[styles.attachmentPdfText, { color: text }]} numberOfLines={1}>
+                              {attachment.type === 'video' ? 'VIDEO' : 'PDF'} {attachment.name}
+                            </Text>
+                          </View>
+                        )}
+                        <TouchableOpacity
+                          onPress={() => handleRemoveAttachment(index)}
+                          style={styles.removeButton}
+                        >
+                          <XCircleIcon size={20} color="#FFFFFF" />
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
+                </ScrollView>
+              )}
+
+              <Textarea
+                value={value}
+                onChangeText={onChangeText}
+                placeholder="What do you want to know?"
+                placeholderTextColor={mutedForeground}
+                minHeight={72}
+                maxHeight={240}
+                style={[
+                  styles.textarea,
+                  { backgroundColor: 'transparent' },
+                ]}
+                editable={!disabled && !isStreaming}
+              />
+
+              <View style={styles.actionsRow}>
+                <View style={styles.leftActions}>
+                  <TouchableOpacity
+                    onPress={handlePickAttachments}
+                    disabled={disabled || isStreaming}
                     style={[
-                      styles.voiceTooltip,
+                      styles.actionButton,
                       {
-                        backgroundColor: popoverForeground,
-                        borderColor: border,
+                        backgroundColor: attachments.length > 0 ? brandBlue : glassStrong,
+                        borderColor: glassBorder,
                       },
                     ]}
                   >
-                    <Text style={[styles.voiceTooltipText, { color: popover }]}>
-                      Voice transcription uses a local model running in your app.
-                    </Text>
+                    <PaperclipIcon
+                      size={16}
+                      color={attachments.length > 0 ? '#FFFFFF' : mutedForeground}
+                    />
+                    {attachments.length > 0 && (
+                      <View style={styles.badge}>
+                        <Text style={styles.badgeText}>{attachments.length}</Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+
+                  <View style={styles.voiceActionWrap}>
+                    <Pressable
+                      onPress={handleVoiceInput}
+                      accessibilityRole="button"
+                      accessibilityLabel="Voice transcription"
+                      accessibilityHint="Uses a local speech model running in this app."
+                      accessibilityState={{ disabled: voiceButtonDisabled }}
+                      onHoverIn={() => {
+                        if (Platform.OS === 'web') {
+                          setIsVoiceTooltipVisible(true);
+                        }
+                      }}
+                      onHoverOut={() => {
+                        if (Platform.OS === 'web') {
+                          setIsVoiceTooltipVisible(false);
+                        }
+                      }}
+                      onFocus={() => {
+                        if (Platform.OS === 'web') {
+                          setIsVoiceTooltipVisible(true);
+                        }
+                      }}
+                      onBlur={() => {
+                        if (Platform.OS === 'web') {
+                          setIsVoiceTooltipVisible(false);
+                        }
+                      }}
+                      style={({ pressed }) => [
+                        styles.actionButton,
+                        {
+                          backgroundColor: isRecordingAudio ? brandBlue : glassStrong,
+                          borderColor: glassBorder,
+                          opacity: voiceButtonDisabled ? 0.5 : 1,
+                        },
+                        pressed && !voiceButtonDisabled ? styles.actionButtonPressed : null,
+                      ]}
+                    >
+                      {isRecordingAudio ? (
+                        <StopIcon size={14} color="#FFFFFF" />
+                      ) : isLoadingModel ? (
+                        <ActivityIndicator size="small" color={mutedForeground} />
+                      ) : (
+                        <MicIcon size={16} color={mutedForeground} />
+                      )}
+                    </Pressable>
+                    {Platform.OS === 'web' && isVoiceTooltipVisible && (
+                      <View
+                        style={[
+                          styles.voiceTooltip,
+                          {
+                            backgroundColor: popoverForeground,
+                            borderColor: border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.voiceTooltipText, { color: popover }]}>
+                          Voice transcription uses a local model running in your app.
+                        </Text>
+                      </View>
+                    )}
                   </View>
-                )}
+
+                  <PiiToggleButton
+                    onPress={onPressPiiSettings}
+                    isEnabled={piiEnabled}
+                    enabledCount={piiCount}
+                    disabled={disabled || isStreaming || piiDisabled || hasVideoAttachments}
+                    isLoading={piiLoading}
+                  />
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (disabled || isStreaming || webSearchDisabled) return;
+                      hapticLight();
+                      onToggleWebSearch();
+                    }}
+                    disabled={disabled || isStreaming || webSearchDisabled}
+                    style={[
+                      styles.actionButton,
+                      {
+                        backgroundColor: webSearchEnabled ? brandBlue : glassStrong,
+                        borderColor: glassBorder,
+                        opacity: disabled || isStreaming || webSearchDisabled ? 0.5 : 1,
+                      },
+                    ]}
+                  >
+                    <GlobeIcon
+                      size={16}
+                      color={webSearchEnabled ? '#FFFFFF' : mutedForeground}
+                    />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.rightActions}>
+                  {isStreaming ? (
+                    <Button
+                      onPress={onStop}
+                      variant="default"
+                      size="icon"
+                      style={styles.sendButton}
+                    >
+                      <StopIcon size={14} color="#FFFFFF" />
+                    </Button>
+                  ) : (
+                    <Button
+                      onPress={handleSubmit}
+                      variant="default"
+                      size="icon"
+                      haptic="none"
+                      disabled={!canSend}
+                      style={[
+                        styles.sendButton,
+                        !canSend && { backgroundColor: surfaceSecondary },
+                      ]}
+                    >
+                      <ArrowUpIcon size={14} color="#FFFFFF" />
+                    </Button>
+                  )}
+                </View>
               </View>
-
-              <PiiToggleButton
-                onPress={onPressPiiSettings}
-                isEnabled={piiEnabled}
-                enabledCount={piiCount}
-                disabled={disabled || isStreaming || piiDisabled || hasVideoAttachments}
-                isLoading={piiLoading}
-              />
-
-              <TouchableOpacity
-                onPress={() => {
-                  if (disabled || isStreaming || webSearchDisabled) return;
-                  hapticLight();
-                  onToggleWebSearch();
-                }}
-                disabled={disabled || isStreaming || webSearchDisabled}
+            </View>
+          </>
+        ) : (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setIsExpanded(true)}
+            style={[
+              styles.collapsedRow,
+              {
+                backgroundColor: glass,
+                borderColor: glassBorder,
+              },
+            ]}
+          >
+            <View style={styles.collapsedIdentity}>
+              <PryvBrandBall size={40} glow={false} />
+              <Text style={[styles.collapsedPlaceholder, { color: textTertiary }]}>
+                Ask Pryv...
+              </Text>
+            </View>
+            <View style={styles.rightActions}>
+              <Button
+                onPress={handleSubmit}
+                variant="default"
+                size="icon"
+                haptic="none"
+                disabled={!canSend}
                 style={[
-                  styles.actionButton,
-                  {
-                    backgroundColor: webSearchEnabled ? brandBlue : glassStrong,
-                    borderColor: glassBorder,
-                    opacity: disabled || isStreaming || webSearchDisabled ? 0.5 : 1,
-                  },
+                  styles.sendButton,
+                  !canSend && { backgroundColor: surfaceSecondary },
                 ]}
               >
-                <GlobeIcon
-                  size={16}
-                  color={webSearchEnabled ? '#FFFFFF' : mutedForeground}
-                />
-              </TouchableOpacity>
+                <ArrowUpIcon size={14} color="#FFFFFF" />
+              </Button>
             </View>
-
-            <View style={styles.rightActions}>
-              {isStreaming ? (
-                <Button
-                  onPress={onStop}
-                  variant="default"
-                  size="icon"
-                  style={styles.sendButton}
-                >
-                  <StopIcon size={14} color="#FFFFFF" />
-                </Button>
-              ) : (
-                <Button
-                  onPress={handleSubmit}
-                  variant="default"
-                  size="icon"
-                  haptic="none"
-                  disabled={!canSend}
-                  style={[
-                    styles.sendButton,
-                    !canSend && { backgroundColor: surfaceSecondary },
-                  ]}
-                >
-                  <ArrowUpIcon size={14} color="#FFFFFF" />
-                </Button>
-              )}
-            </View>
-          </View>
-        </View>
+          </TouchableOpacity>
+        )}
       </LinearGradient>
 
       {(isRecordingAudio || isLoadingModel || isTranscribingAudio) && (
@@ -555,7 +614,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   shell: {
-    borderRadius: 24,
+    borderRadius: 26,
     borderWidth: 1,
     padding: 8,
     gap: 8,
@@ -591,6 +650,27 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 10,
     gap: 10,
+  },
+  collapsedRow: {
+    minHeight: 60,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  collapsedIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  collapsedPlaceholder: {
+    fontSize: 15,
+    fontWeight: '500',
+    letterSpacing: -0.3,
   },
   textarea: {
     borderWidth: 0,

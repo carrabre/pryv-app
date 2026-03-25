@@ -1,9 +1,5 @@
-/**
- * Subscription Route
- * Main route for subscription management and pricing plans
- */
+import { Redirect } from 'expo-router';
 
-import { SubscriptionScreen } from '@/screens/SubscriptionScreen';
-
-export default SubscriptionScreen;
-
+export default function SubscriptionRoute() {
+  return <Redirect href={{ pathname: '/chat', params: { panel: 'subscription' } }} />;
+}

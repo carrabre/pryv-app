@@ -7,7 +7,7 @@ import React, { useState } from 'react';
 import { View, StyleSheet, TouchableOpacity } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { CopyIcon, ThumbUpIcon, ThumbDownIcon, EditIcon } from '@/components/icons';
+import { CopyIcon, ThumbUpIcon, ThumbDownIcon, EditIcon, LockIcon } from '@/components/icons';
 import type { ChatMessage } from '@/hooks/useChat';
 import { hapticLight } from '@/utils/haptics';
 
@@ -22,8 +22,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
 
   const mutedForeground = useThemeColor({}, 'mutedForeground');
   const brandBlue = useThemeColor({}, 'brandBlue');
-  const surfaceSecondary = useThemeColor({}, 'surfaceSecondary');
-  const borderStrong = useThemeColor({}, 'borderStrong');
+  const surfaceSecondary = useThemeColor({}, 'surfaceElevated');
 
   const isUser = message.role === 'user';
 
@@ -54,7 +53,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
               hapticLight();
               onEdit(message);
             }}
-            style={[styles.button, styles.userButton, { backgroundColor: surfaceSecondary, borderColor: borderStrong }]}
+            style={[styles.button, styles.userButton, { backgroundColor: surfaceSecondary }]}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <EditIcon size={16} color={brandBlue} />
@@ -62,7 +61,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
         )}
         <TouchableOpacity
           onPress={handleCopy}
-          style={[styles.button, styles.userButton, { backgroundColor: surfaceSecondary, borderColor: borderStrong }]}
+          style={[styles.button, styles.userButton, { backgroundColor: surfaceSecondary }]}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
           <CopyIcon
@@ -70,6 +69,11 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
             color={copied ? brandBlue : mutedForeground}
           />
         </TouchableOpacity>
+        {message.metadata?.piiRedactionCounts?.length ? (
+          <View style={[styles.badge, { backgroundColor: brandBlue }]}>
+            <LockIcon size={12} color="#FFFFFF" />
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -116,14 +120,15 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
     marginLeft: 16,
-    marginTop: 6,
+    marginTop: 10,
   },
   userActionsContainer: {
-    marginLeft: 0,
+    marginLeft: 'auto',
     marginRight: 16,
     justifyContent: 'flex-end',
+    alignItems: 'center',
   },
   button: {
     padding: 4,
@@ -131,11 +136,17 @@ const styles = StyleSheet.create({
   userButton: {
     width: 28,
     height: 28,
-    borderRadius: 14,
-    borderWidth: 1,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 0,
+  },
+  badge: {
+    width: 28,
+    height: 28,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 0,
   },
 });
-

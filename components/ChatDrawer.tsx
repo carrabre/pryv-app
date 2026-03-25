@@ -1,131 +1,111 @@
-/**
- * Chat Drawer
- * Sliding drawer menu with chat history, search, and new chat
- */
-
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  TextInput,
+  Alert,
   FlatList,
   Modal,
-  Dimensions,
   Platform,
-  Alert,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
 } from 'react-native';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import Animated, {
-  useSharedValue,
+  runOnJS,
   useAnimatedStyle,
+  useSharedValue,
   withSpring,
   withTiming,
-  runOnJS,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
+
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { ChatHistoryItem } from '@/components/chat/ChatHistoryItem';
+import { AccountPanel } from '@/components/chat/AccountPanel';
+import { PryvBrandBall } from '@/components/chat/PryvBrandBall';
 import { PlusIcon, SearchIcon, SettingsIcon, XIcon } from '@/components/icons';
 import type { ChatSummary } from '@/hooks/useChatHistory';
 import { hapticLight, hapticMedium } from '@/utils/haptics';
-import Toast from 'react-native-toast-message';
 
-const DRAWER_WIDTH = Dimensions.get('window').width * 0.8;
-const MAX_DRAWER_WIDTH = 320;
-const FINAL_DRAWER_WIDTH = Math.min(DRAWER_WIDTH, MAX_DRAWER_WIDTH);
+export type ChatDrawerPanel = 'history' | 'account' | 'subscription';
 
 export interface ChatDrawerProps {
   isOpen: boolean;
+  panel: ChatDrawerPanel;
   onClose: () => void;
+  onPanelChange: (panel: ChatDrawerPanel) => void;
   onSelectChat: (chatId: string) => void;
   onNewChat: () => void;
-  onManage?: () => void;
+  onRequireAuth?: () => void;
+  isAuthenticated?: boolean;
   userId?: string;
   currentChatId?: string;
   streamingChatId?: string | null;
 }
 
+const HISTORY_PANEL_MAX = 317;
+
 export function ChatDrawer({
   isOpen,
+  panel,
   onClose,
+  onPanelChange,
   onSelectChat,
   onNewChat,
-  onManage,
+  onRequireAuth,
+  isAuthenticated = false,
   userId,
   currentChatId,
   streamingChatId,
 }: ChatDrawerProps) {
+  const { width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [searchQuery, setSearchQuery] = useState('');
   const [pinningChatIds, setPinningChatIds] = useState<Record<string, true>>({});
   const [deletingChatIds, setDeletingChatIds] = useState<Record<string, true>>({});
-  // Use global chat history context - data is already prefetched at app level
   const { chatHistory, isLoading, refreshHistory, setChatPinned, deleteChat } = useChatHistoryContext();
 
-  const background = useThemeColor({}, 'background');
+  const background = useThemeColor({}, 'surfaceOverlay');
+  const surface = useThemeColor({}, 'surface');
+  const surfaceElevated = useThemeColor({}, 'surfaceElevated');
+  const border = useThemeColor({}, 'border');
   const text = useThemeColor({}, 'text');
   const textSecondary = useThemeColor({}, 'textSecondary');
-  const border = useThemeColor({}, 'border');
-  const inputBackground = useThemeColor({}, 'inputBackground');
-  const brandBlue = useThemeColor({}, 'brandBlue');
+  const textTertiary = useThemeColor({}, 'textTertiary');
 
-  // Animation values
-  const translateX = useSharedValue(-FINAL_DRAWER_WIDTH);
+  const historyPanelWidth = Math.min(screenWidth * 0.82, HISTORY_PANEL_MAX);
+  const panelWidth = panel === 'history' ? historyPanelWidth : screenWidth;
+
+  const translateX = useSharedValue(-panelWidth);
   const backdropOpacity = useSharedValue(0);
 
-  // Refresh chat history when drawer opens (data is already prefetched)
   useEffect(() => {
     if (isOpen && userId) {
-      console.log('📂 [DRAWER] Opening, refreshing chat history');
       refreshHistory();
     }
-  }, [isOpen, userId, refreshHistory]);
+  }, [isOpen, refreshHistory, userId]);
 
-  // Animate drawer open/close
   useEffect(() => {
     if (isOpen) {
       translateX.value = withSpring(0, {
-        damping: 20,
-        stiffness: 90,
+        damping: 22,
+        stiffness: 160,
       });
-      backdropOpacity.value = withTiming(1, { duration: 300 });
-    } else {
-      translateX.value = withSpring(-FINAL_DRAWER_WIDTH, {
-        damping: 20,
-        stiffness: 90,
-      });
-      backdropOpacity.value = withTiming(0, { duration: 200 });
+      backdropOpacity.value = withTiming(1, { duration: 220 });
+      return;
     }
-  }, [backdropOpacity, isOpen, translateX]);
 
-  // Pan gesture for swipe
-  const panGesture = Gesture.Pan()
-    .onUpdate((event) => {
-      if (event.translationX < 0) {
-        translateX.value = Math.max(event.translationX, -FINAL_DRAWER_WIDTH);
-      }
-    })
-    .onEnd((event) => {
-      if (event.translationX < -FINAL_DRAWER_WIDTH / 3 || event.velocityX < -500) {
-        translateX.value = withSpring(-FINAL_DRAWER_WIDTH);
-        backdropOpacity.value = withTiming(0);
-        runOnJS(onClose)();
-      } else {
-        translateX.value = withSpring(0);
-        backdropOpacity.value = withTiming(1);
-      }
-    });
+    translateX.value = withTiming(-panelWidth, { duration: 220 });
+    backdropOpacity.value = withTiming(0, { duration: 180 });
+  }, [backdropOpacity, isOpen, panelWidth, translateX]);
 
-  const drawerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
-  }));
-
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
+  useEffect(() => {
+    translateX.value = isOpen ? 0 : -panelWidth;
+  }, [isOpen, panelWidth, translateX]);
 
   const displayChats = useMemo(() => {
     if (!currentChatId) {
@@ -148,20 +128,49 @@ export function ChatDrawer({
     return [placeholderChat, ...chatHistory];
   }, [chatHistory, currentChatId]);
 
-  // Filter chats by search query
-  const filteredChats = displayChats.filter((chat) =>
-    chat.title?.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredChats = useMemo(
+    () =>
+      displayChats.filter((chat) =>
+        chat.title?.toLowerCase().includes(searchQuery.toLowerCase())
+      ),
+    [displayChats, searchQuery]
   );
 
+  const drawerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+  }));
+
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacity.value,
+  }));
+
+  const panGesture = Gesture.Pan()
+    .onUpdate((event) => {
+      if (event.translationX < 0) {
+        translateX.value = Math.max(event.translationX, -panelWidth);
+      }
+    })
+    .onEnd((event) => {
+      if (event.translationX < -(panelWidth * 0.25) || event.velocityX < -420) {
+        translateX.value = withTiming(-panelWidth, { duration: 180 });
+        backdropOpacity.value = withTiming(0, { duration: 150 });
+        runOnJS(onClose)();
+      } else {
+        translateX.value = withSpring(0, {
+          damping: 22,
+          stiffness: 160,
+        });
+        backdropOpacity.value = withTiming(1, { duration: 180 });
+      }
+    });
+
   const handleSelectChat = (chatId: string) => {
-    console.log('📨 [DRAWER] Selected chat:', chatId);
     hapticLight();
     onSelectChat(chatId);
     onClose();
   };
 
   const handleNewChat = () => {
-    console.log('✨ [DRAWER] New chat requested');
     hapticMedium();
     onNewChat();
     onClose();
@@ -178,21 +187,12 @@ export function ChatDrawer({
         await setChatPinned(userId, chat.id, !Boolean(chat.isPinned));
         hapticLight();
       } catch (err: any) {
-        if (err?.code === 'MAX_PINNED_CHATS_REACHED') {
-          const maxPinnedChats =
-            typeof err?.maxPinnedChats === 'number' ? err.maxPinnedChats : 5;
-          Toast.show({
-            type: 'error',
-            text1: 'Pin limit reached',
-            text2: `You can pin up to ${maxPinnedChats} chats`,
-          });
-        } else {
-          Toast.show({
-            type: 'error',
-            text1: 'Unable to update pin',
-            text2: err?.message || 'Please try again.',
-          });
-        }
+        Toast.show({
+          type: 'error',
+          text1: 'Unable to update pin',
+          text2: err?.message || 'Please try again.',
+          position: 'bottom',
+        });
       } finally {
         setPinningChatIds((prev) => {
           const next = { ...prev };
@@ -216,17 +216,18 @@ export function ChatDrawer({
         if (currentChatId === chat.id) {
           onNewChat();
         }
-        hapticLight();
         Toast.show({
           type: 'success',
           text1: 'Chat deleted',
           text2: 'Conversation removed successfully.',
+          position: 'bottom',
         });
       } catch (err: any) {
         Toast.show({
           type: 'error',
           text1: 'Unable to delete chat',
           text2: err?.message || 'Please try again.',
+          position: 'bottom',
         });
       } finally {
         setDeletingChatIds((prev) => {
@@ -257,16 +258,20 @@ export function ChatDrawer({
               void performDeleteChat(chat);
             },
           },
-        ],
-        { cancelable: true }
+        ]
       );
     },
     [performDeleteChat, streamingChatId, userId]
   );
 
-  const handleClearSearch = () => {
-    setSearchQuery('');
+  const handleFooterPress = () => {
     hapticLight();
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      onClose();
+      return;
+    }
+    onPanelChange('account');
   };
 
   if (!isOpen) {
@@ -282,10 +287,7 @@ export function ChatDrawer({
       statusBarTranslucent
     >
       <View style={styles.container}>
-        {/* Backdrop */}
-        <Animated.View
-          style={[styles.backdrop, backdropStyle]}
-        >
+        <Animated.View style={[styles.backdrop, backdropStyle]}>
           <TouchableOpacity
             style={styles.backdropTouchable}
             activeOpacity={1}
@@ -296,110 +298,136 @@ export function ChatDrawer({
           />
         </Animated.View>
 
-        {/* Drawer */}
         <GestureDetector gesture={panGesture}>
           <Animated.View
             style={[
               styles.drawer,
-              {
-                width: FINAL_DRAWER_WIDTH,
-                backgroundColor: background,
-                paddingTop: insets.top,
-              },
               drawerStyle,
+              {
+                width: panelWidth,
+                backgroundColor: panel === 'history' ? background : surface,
+                paddingTop: panel === 'history' ? insets.top + 12 : 0,
+                borderTopRightRadius: panel === 'history' ? 32 : 0,
+                borderBottomRightRadius: panel === 'history' ? 32 : 0,
+              },
             ]}
           >
-            {/* Header */}
-            <View style={styles.header}>
-              <Text style={[styles.headerTitle, { color: text }]}>Chat History</Text>
-              <TouchableOpacity
-                onPress={handleNewChat}
-                style={[styles.newChatButton, { backgroundColor: brandBlue }]}
-                activeOpacity={0.7}
-              >
-                <PlusIcon size={16} color="#FFFFFF" />
-                <Text style={styles.newChatText}>New Chat</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Search */}
-            <View style={styles.searchContainer}>
-              <View style={[styles.searchInputWrapper, { backgroundColor: inputBackground, borderColor: border }]}>
-                <SearchIcon size={18} color={textSecondary} />
-                <TextInput
-                  style={[styles.searchInput, { color: text }]}
-                  placeholder="Search conversations..."
-                  placeholderTextColor={textSecondary}
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  returnKeyType="search"
-                  clearButtonMode="never"
-                />
-                {searchQuery.length > 0 && (
+            {panel === 'history' ? (
+              <View style={styles.historyFill}>
+                <View style={styles.historyTop}>
+                  <View style={styles.historyIdentity}>
+                    <PryvBrandBall size={44} glow={false} />
+                    <Text style={[styles.historyTitle, { color: text }]}>My chats</Text>
+                  </View>
                   <TouchableOpacity
-                    onPress={handleClearSearch}
-                    style={styles.clearButton}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    onPress={() => {
+                      hapticLight();
+                      onClose();
+                    }}
+                    style={[styles.iconCircle, { backgroundColor: surfaceElevated }]}
                   >
-                    <XIcon size={14} color={textSecondary} />
+                    <XIcon size={16} color={text} />
                   </TouchableOpacity>
-                )}
-              </View>
-              {searchQuery.length > 0 && (
-                <Text style={[styles.searchResults, { color: textSecondary }]}>
-                  {filteredChats.length} {filteredChats.length === 1 ? 'result' : 'results'}
-                </Text>
-              )}
-            </View>
-
-            {/* Chat List */}
-            <FlatList
-              data={filteredChats}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) => (
-                <ChatHistoryItem
-                  chat={item}
-                  onPress={handleSelectChat}
-                  onTogglePin={handleTogglePin}
-                  onDelete={handleDeleteChat}
-                  isPinning={Boolean(pinningChatIds[item.id])}
-                  isDeleting={Boolean(deletingChatIds[item.id])}
-                  isActive={item.id === currentChatId}
-                  isStreaming={streamingChatId === item.id}
-                />
-              )}
-              showsVerticalScrollIndicator={false}
-              ListEmptyComponent={
-                <View style={styles.emptyContainer}>
-                  <Text style={[styles.emptyText, { color: textSecondary }]}>
-                    {isLoading
-                      ? 'Loading chats...'
-                      : searchQuery
-                      ? 'No chats found'
-                      : 'No chat history yet'}
-                  </Text>
                 </View>
-              }
-            />
 
-            {onManage ? (
-              <View style={styles.footer}>
+                <View style={styles.searchSection}>
+                  <View
+                    style={[
+                      styles.searchInputWrapper,
+                      {
+                        backgroundColor: surfaceElevated,
+                        borderColor: border,
+                      },
+                    ]}
+                  >
+                    <SearchIcon size={18} color={textSecondary} />
+                    <TextInput
+                      style={[styles.searchInput, { color: text }]}
+                      placeholder="Search chats"
+                      placeholderTextColor={textTertiary}
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                    />
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={handleNewChat}
+                    style={[
+                      styles.newChatRow,
+                      {
+                        backgroundColor: surfaceElevated,
+                        borderColor: border,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.miniIcon, { backgroundColor: '#FFFFFF' }]}>
+                      <PlusIcon size={15} color={text} />
+                    </View>
+                    <Text style={[styles.newChatText, { color: text }]}>New chat</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.listHeader}>
+                  <Text style={[styles.listHeaderText, { color: textSecondary }]}>My chats</Text>
+                </View>
+
+                <FlatList
+                  data={filteredChats}
+                  keyExtractor={(item) => item.id}
+                  renderItem={({ item }) => (
+                    <ChatHistoryItem
+                      chat={item}
+                      onPress={handleSelectChat}
+                      onTogglePin={handleTogglePin}
+                      onDelete={handleDeleteChat}
+                      isPinning={Boolean(pinningChatIds[item.id])}
+                      isDeleting={Boolean(deletingChatIds[item.id])}
+                      isActive={item.id === currentChatId}
+                      isStreaming={streamingChatId === item.id}
+                    />
+                  )}
+                  contentContainerStyle={styles.listContent}
+                  showsVerticalScrollIndicator={false}
+                  ListEmptyComponent={
+                    <View style={styles.emptyContainer}>
+                      <Text style={[styles.emptyText, { color: textSecondary }]}>
+                        {isLoading
+                          ? 'Loading chats...'
+                          : searchQuery
+                          ? 'No chats found'
+                          : 'No chat history yet'}
+                      </Text>
+                    </View>
+                  }
+                />
+
                 <TouchableOpacity
-                  onPress={() => {
-                    hapticLight();
-                    onManage();
-                    onClose();
-                  }}
-                  style={[styles.manageButton, { borderColor: border, backgroundColor: inputBackground }]}
-                  activeOpacity={0.75}
+                  onPress={handleFooterPress}
+                  style={[
+                    styles.accountFooter,
+                    {
+                      backgroundColor: surfaceElevated,
+                      borderColor: border,
+                      marginBottom: Math.max(14, insets.bottom + 6),
+                    },
+                  ]}
                 >
-                  <SettingsIcon size={16} color={text} />
-                  <Text style={[styles.manageButtonText, { color: text }]}>Settings</Text>
+                  <View style={styles.accountFooterCopy}>
+                    <PryvBrandBall size={34} glow={false} />
+                    <Text style={[styles.accountFooterText, { color: text }]}>Private Account</Text>
+                  </View>
+                  <SettingsIcon size={18} color={text} />
                 </TouchableOpacity>
               </View>
-            ) : null}
+            ) : (
+              <AccountPanel
+                mode={panel === 'subscription' ? 'subscription' : 'account'}
+                onClose={onClose}
+                onRequireAuth={onRequireAuth}
+              />
+            )}
           </Animated.View>
         </GestureDetector>
       </View>
@@ -413,7 +441,7 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: 'rgba(0,0,0,0.42)',
   },
   backdropTouchable: {
     flex: 1,
@@ -423,105 +451,125 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-    borderTopRightRadius: 32,
-    borderBottomRightRadius: 32,
     overflow: 'hidden',
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 2, height: 0 },
-        shadowOpacity: 0.25,
-        shadowRadius: 8,
+        shadowColor: '#000000',
+        shadowOffset: { width: 3, height: 0 },
+        shadowOpacity: 0.14,
+        shadowRadius: 18,
       },
       android: {
-        elevation: 8,
+        elevation: 14,
       },
     }),
   },
-  header: {
-    paddingHorizontal: 16,
-    paddingVertical: 16,
+  historyFill: {
+    flex: 1,
+    paddingHorizontal: 12,
   },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: '600',
-    marginBottom: 12,
-  },
-  newChatButton: {
+  historyTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 18,
-    minHeight: 44,  // Touch target size
-  },
-  newChatText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    letterSpacing: -0.3,
-  },
-  searchContainer: {
-    paddingHorizontal: 16,
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 2,
     paddingBottom: 12,
   },
-  searchInputWrapper: {
+  historyIdentity: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: Platform.OS === 'ios' ? 12 : 8,
+    gap: 10,
+  },
+  historyTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+  },
+  iconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchSection: {
+    gap: 10,
+  },
+  searchInputWrapper: {
+    minHeight: 46,
     borderRadius: 18,
     borderWidth: 1,
-    minHeight: 44,  // Touch target size
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    gap: 10,
   },
   searchInput: {
     flex: 1,
-    fontSize: 16,
+    fontSize: 15,
     padding: 0,
-    fontWeight: '400',
   },
-  clearButton: {
-    padding: 8,
-    justifyContent: 'center',
+  newChatRow: {
+    minHeight: 46,
+    borderRadius: 18,
+    borderWidth: 1,
+    flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 32,  // Adequate touch target
-    minWidth: 32,
+    paddingHorizontal: 14,
+    gap: 10,
   },
-  searchResults: {
-    fontSize: 12,
-    marginTop: 8,
-    marginLeft: 0,
-    fontWeight: '500',
+  miniIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  newChatText: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+  },
+  listHeader: {
+    paddingTop: 24,
+    paddingBottom: 12,
+  },
+  listHeaderText: {
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  listContent: {
+    paddingBottom: 20,
   },
   emptyContainer: {
-    paddingVertical: 32,
-    paddingHorizontal: 16,
+    paddingVertical: 40,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyText: {
     fontSize: 14,
-    textAlign: 'center',
   },
-  footer: {
-    paddingHorizontal: 16,
-    paddingBottom: 20,
-    paddingTop: 12,
-  },
-  manageButton: {
+  accountFooter: {
+    marginTop: 'auto',
     minHeight: 48,
+    borderRadius: 22,
     borderWidth: 1,
-    borderRadius: 18,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  manageButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
+  accountFooterCopy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  accountFooterText: {
+    fontSize: 15,
+    fontWeight: '700',
     letterSpacing: -0.3,
   },
 });
