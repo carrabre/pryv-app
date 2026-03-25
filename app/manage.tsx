@@ -46,7 +46,7 @@ import {
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import { hapticLight } from '@/utils/haptics';
 
-type SectionKey = 'subscription' | 'preferences' | 'account' | 'rewards';
+type SectionKey = 'subscription' | 'preferences' | 'account';
 
 export default function ManageScreen() {
   const router = useRouter();
@@ -80,7 +80,6 @@ export default function ManageScreen() {
     subscription: false,
     preferences: false,
     account: false,
-    rewards: false,
   });
 
   // Refresh user data on mount so dashboard reflects latest state without auto-triggering the refresh CTA
@@ -422,6 +421,7 @@ export default function ManageScreen() {
   );
 
   const isDarkModeEnabled = themeMode === 'dark';
+  const isBasicTier = effectiveTier === 'basic';
   const isProTier = effectiveTier === 'pro';
   const accountSubtitle = account?.address || user?.email
     ? 'Wallet, email, and explorer link'
@@ -537,18 +537,6 @@ export default function ManageScreen() {
         )}
 
         {renderAccordionSection(
-          'rewards',
-          'Rewards',
-          'View points and membership NFTs',
-          <View style={[styles.card, { backgroundColor: card, borderColor: border }]}>
-            <Text style={[styles.cardValue, { color: text }]}>Rewards are not yet available in this build.</Text>
-            <Text style={[styles.helperText, { color: subtext }]}>
-              Your account and subscription are unaffected while rewards support is being added.
-            </Text>
-          </View>
-        )}
-
-        {renderAccordionSection(
           'preferences',
           'Preferences',
           'Theme and personal settings',
@@ -628,17 +616,27 @@ export default function ManageScreen() {
                     style={[
                       styles.planPill,
                       {
-                        backgroundColor: isProTier ? background : '#DFDFDF',
-                        borderColor: isProTier ? border : 'transparent',
+                        backgroundColor: isBasicTier ? brandBlue : background,
+                        borderColor: isBasicTier ? brandBlue : border,
                       },
                     ]}
                   >
-                    <Text style={[styles.planPillText, { color: text }]}>Basic</Text>
+                    <Text
+                      style={[
+                        styles.planPillText,
+                        { color: isBasicTier ? '#FFFFFF' : text },
+                      ]}
+                    >
+                      Basic
+                    </Text>
                   </View>
                   <View
                     style={[
                       styles.planPill,
-                      { backgroundColor: isProTier ? brandBlue : background, borderColor: border },
+                      {
+                        backgroundColor: isProTier ? brandBlue : background,
+                        borderColor: isProTier ? brandBlue : border,
+                      },
                     ]}
                   >
                     <Text

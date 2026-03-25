@@ -535,19 +535,26 @@ export function SubscriptionScreen() {
                   style={[
                     styles.planChip,
                     {
-                      backgroundColor: activePaidTier === 'pro' ? background : '#DFDFDF',
-                      borderColor: activePaidTier === 'pro' ? border : 'transparent',
+                      backgroundColor: activePaidTier === 'basic' ? brandBlue : background,
+                      borderColor: activePaidTier === 'basic' ? brandBlue : border,
                     },
                   ]}
                 >
-                  <Text style={[styles.planChipText, { color: text }]}>Basic</Text>
+                  <Text
+                    style={[
+                      styles.planChipText,
+                      { color: activePaidTier === 'basic' ? '#FFFFFF' : text },
+                    ]}
+                  >
+                    Basic
+                  </Text>
                 </View>
                 <View
                   style={[
                     styles.planChip,
                     {
                       backgroundColor: activePaidTier === 'pro' ? brandBlue : background,
-                      borderColor: border,
+                      borderColor: activePaidTier === 'pro' ? brandBlue : border,
                     },
                   ]}
                 >
