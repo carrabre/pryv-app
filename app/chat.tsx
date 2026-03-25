@@ -35,15 +35,15 @@ import { ModelSelector } from '@/components/chat/ModelSelector';
 import { PiiSettingsModal } from '@/components/chat/PiiSettingsModal';
 import { ChatDrawer, type ChatDrawerPanel } from '@/components/ChatDrawer';
 import { AuthSheet } from '@/components/AuthSheet';
-import { PiiInlineApprovalCard } from '@/components/chat/PiiInlineApprovalCard';
 import { ChevronDownIcon, LockIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
 import { MAX_PDF_PAGES } from '@/constants/api';
-import type { PiiSettings } from '@/constants/pii';
+import type { PiiEntity, PiiSettings } from '@/constants/pii';
 import type { Attachment } from '@/utils/attachments';
 import { getAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import { hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
+import { getPiiPreviewParameters, getPiiPreviewText } from '@/utils/piiPreview';
 import { buildAuthMessage, generateUuid, ChatSDKError } from '@/utils/api';
 import { piiPreview, piiApprove } from '@/lib/pii/client';
 import type { PromptRequest, PromptRequestBase, PiiPreviewResponse } from '@/lib/pii/types';
@@ -68,16 +68,17 @@ const WALLET_RECONNECTING_MESSAGE =
   'Wallet reconnecting... you can keep typing; send unlocks automatically.';
 const INTERRUPTED_PROMPT_MESSAGE = 'Connection interrupted. Please retry.';
 
-interface PiiPreviewKnobs {
-  redactText: boolean;
-  redactImage: boolean;
-  redactPdf: boolean;
-  includeRedactedMedia: boolean;
-  scoreThreshold: number;
-  faceBlur: boolean;
-  faceMethod: 'auto' | 'opencv';
-  faceDetectionStrength: number;
-  faceBlurStrength: number;
+type InlinePiiPreviewMode = 'manual' | 'required';
+
+interface InlinePiiPreviewState {
+  mode: InlinePiiPreviewMode;
+  preview: PiiPreviewResponse | null;
+  draftReq: PromptRequestBase | null;
+  requestId: string | null;
+  isPreviewing: boolean;
+  isApproving: boolean;
+  isSending: boolean;
+  errorMessage: string | null;
 }
 
 export default function ChatScreen() {
@@ -114,6 +115,7 @@ export default function ChatScreen() {
   const routeChatSelectionInFlightRef = useRef<string | null>(null);
   const lastHandledRouteChatIdRef = useRef<string | null>(null);
   const [input, setInput] = useState('');
+  const [draftAttachments, setDraftAttachments] = useState<Attachment[]>([]);
   const [selectedModel, setSelectedModel] = useState<ModelId>(DEFAULT_MODEL);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [drawerPanel, setDrawerPanel] = useState<ChatDrawerPanel>('history');
@@ -122,15 +124,7 @@ export default function ChatScreen() {
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessagePreview, setEditingMessagePreview] = useState<string | null>(null);
-  const [approveOpen, setApproveOpen] = useState(false);
-  const [approvePreview, setApprovePreview] = useState<PiiPreviewResponse | null>(null);
-  const [approveDraftReq, setApproveDraftReq] = useState<PromptRequestBase | null>(null);
-  const [approveRequestId, setApproveRequestId] = useState<string | null>(null);
-  const [approveError, setApproveError] = useState<string | null>(null);
-  const [approveAttachments, setApproveAttachments] = useState<Attachment[]>([]);
-  const [isPreviewing, setIsPreviewing] = useState(false);
-  const [isApproving, setIsApproving] = useState(false);
-  const [isSendingApproved, setIsSendingApproved] = useState(false);
+  const [inlinePreviewState, setInlinePreviewState] = useState<InlinePiiPreviewState | null>(null);
   const [asyncPending, setAsyncPending] = useState(false);
   const isWalletReadyForChat = canSignAuthenticatedRequests;
 
@@ -217,7 +211,6 @@ export default function ChatScreen() {
     toggleSkipAll,
     toggleEntity,
     toggleRequireApproval,
-    setSettings: setPiiSettings,
   } = usePiiSettings(userHash || undefined);
   const piiEnabled = !piiSettings.skipAll && piiSettings.entities.length > 0;
   const isAnotherChatStreaming = streamingChatId !== null && streamingChatId !== chatId;
@@ -240,15 +233,8 @@ export default function ChatScreen() {
     dataStream,
   });
 
-  const resetApprovalState = useCallback(() => {
-    setApprovePreview(null);
-    setApproveDraftReq(null);
-    setApproveRequestId(null);
-    setApproveError(null);
-    setApproveAttachments([]);
-    setIsPreviewing(false);
-    setIsApproving(false);
-    setIsSendingApproved(false);
+  const resetInlinePreviewState = useCallback(() => {
+    setInlinePreviewState(null);
   }, []);
 
   const normalizedRouteChatId = useMemo(() => {
@@ -279,11 +265,6 @@ export default function ChatScreen() {
     return value;
   }, [params?.overlay]);
 
-  const closeApprovalModal = useCallback(() => {
-    setApproveOpen(false);
-    resetApprovalState();
-  }, [resetApprovalState]);
-
   const clearShellRouteParams = useCallback(() => {
     if (normalizedRouteChatId) {
       router.replace({
@@ -295,37 +276,81 @@ export default function ChatScreen() {
     router.replace('/chat');
   }, [normalizedRouteChatId, router]);
 
-  const buildPreviewKnobsFromDraft = useCallback(
-    (draftReq: PromptRequestBase | null) => {
-      const skipPiiRedaction = (draftReq as any)?.skipPiiRedaction;
-      const imageConfig = (draftReq as any)?.piiConfig?.image;
-      const pdfConfig = (draftReq as any)?.piiConfig?.pdf;
-      const previewConfig = (draftReq as any)?.piiConfig?.preview;
-      const faceConfig = imageConfig?.faces;
+  const handleHideInlinePreview = useCallback(() => {
+    resetInlinePreviewState();
+  }, [resetInlinePreviewState]);
 
+  const invalidateInlinePreview = useCallback(() => {
+    setInlinePreviewState((current) => (current ? null : current));
+  }, []);
+
+  const getEffectivePiiSettings = useCallback(
+    (attachments: Attachment[]) => {
+      const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
+      if (!hasVideoAttachments) {
+        return piiSettings;
+      }
       return {
-        redactText:
-          skipPiiRedaction === true
-            ? false
-            : !Boolean((draftReq as any)?.noPiiRedaction || skipPiiRedaction?.text),
-        redactImage:
-          skipPiiRedaction === true ? false : !Boolean(skipPiiRedaction?.image),
-        redactPdf:
-          skipPiiRedaction === true ? false : !Boolean(skipPiiRedaction?.pdf),
-        includeRedactedMedia: previewConfig?.includeRedactedMedia ?? true,
-        scoreThreshold:
-          typeof imageConfig?.scoreThreshold === 'number'
-            ? imageConfig.scoreThreshold
-            : typeof pdfConfig?.scoreThreshold === 'number'
-            ? pdfConfig.scoreThreshold
-            : 0.5,
-        faceBlur: faceConfig?.blur ?? true,
-        faceMethod: faceConfig?.method ?? (__DEV__ ? 'opencv' : 'auto'),
-        faceDetectionStrength: faceConfig?.detectionStrength ?? 0.85,
-        faceBlurStrength: faceConfig?.blurStrength ?? 0.9,
+        ...piiSettings,
+        skipAll: true,
+        requireApproval: false,
       };
     },
-    []
+    [piiSettings]
+  );
+
+  const buildPreviewDraftRequest = useCallback(
+    (
+      prompt: string,
+      attachments: Attachment[],
+      webSearch: boolean,
+      effectivePiiSettings: PiiSettings
+    ) => {
+      const { promptPayload } = buildPromptRequest(prompt, {
+        modelId: selectedModel,
+        attachments,
+        webSearch,
+        piiSettings: effectivePiiSettings,
+      });
+
+      const skipAll = effectivePiiSettings.skipAll;
+      const defaultFaceMethod: 'auto' | 'opencv' = __DEV__ ? 'opencv' : 'auto';
+      const defaultScoreThreshold = 0.5;
+
+      const draftReq: PromptRequestBase = {
+        ...(promptPayload as PromptRequestBase),
+        noPiiRedaction: skipAll,
+        skipPiiRedaction: skipAll
+          ? true
+          : {
+              text: false,
+              image: false,
+              pdf: false,
+            },
+        piiEntities: skipAll ? undefined : effectivePiiSettings.entities,
+        piiConfig: {
+          preview: {
+            includeRedactedMedia: true,
+          },
+          image: {
+            scoreThreshold: defaultScoreThreshold,
+            faces: {
+              blur: true,
+              method: defaultFaceMethod,
+              detectionStrength: 0.85,
+              blurStrength: 0.9,
+            },
+          },
+          pdf: {
+            scoreThreshold: defaultScoreThreshold,
+            maxPages: MAX_PDF_PAGES,
+          },
+        },
+      };
+
+      return draftReq;
+    },
+    [buildPromptRequest, selectedModel]
   );
 
   const formatPiiError = useCallback((error: unknown) => {
@@ -614,9 +639,10 @@ export default function ChatScreen() {
 
   useEffect(() => {
     if (!selectedModelSupportsWebSearch && webSearchEnabled) {
+      invalidateInlinePreview();
       setWebSearchEnabled(false);
     }
-  }, [selectedModelSupportsWebSearch, webSearchEnabled]);
+  }, [invalidateInlinePreview, selectedModelSupportsWebSearch, webSearchEnabled]);
 
   // Auto-scroll to bottom when messages change, unless the user is reading older content
   useEffect(() => {
@@ -669,7 +695,96 @@ export default function ChatScreen() {
     }
   }, [isWalletReadyForChat, promptStatus]);
 
-  const handleSubmit = async (attachments: Attachment[], webSearch: boolean) => {
+  const handleRequestPreview = useCallback(
+    async (mode: InlinePiiPreviewMode) => {
+      if (input.trim().length === 0 && draftAttachments.length === 0) {
+        return;
+      }
+
+      if (!isWalletReadyForChat) {
+        setPromptStatus({
+          type: 'info',
+          message: WALLET_RECONNECTING_MESSAGE,
+        });
+        return;
+      }
+
+      const requestId = generateUuid();
+      let draftReq: PromptRequestBase;
+
+      try {
+        draftReq = buildPreviewDraftRequest(
+          input,
+          draftAttachments,
+          webSearchEnabled,
+          getEffectivePiiSettings(draftAttachments)
+        );
+      } catch (error) {
+        setInlinePreviewState({
+          mode,
+          preview: null,
+          draftReq: null,
+          requestId,
+          isPreviewing: false,
+          isApproving: false,
+          isSending: false,
+          errorMessage: formatPiiError(error),
+        });
+        return;
+      }
+
+      setInlinePreviewState({
+        mode,
+        preview: null,
+        draftReq,
+        requestId,
+        isPreviewing: true,
+        isApproving: false,
+        isSending: false,
+        errorMessage: null,
+      });
+
+      try {
+        const authPayload = await buildPiiAuthPayload('pii_preview');
+        const preview = await piiPreview({ ...draftReq, ...authPayload }, { requestId });
+        setInlinePreviewState((current) =>
+          current && current.requestId === requestId
+            ? {
+                ...current,
+                preview,
+                isPreviewing: false,
+                errorMessage: null,
+              }
+            : current
+        );
+      } catch (error) {
+        setInlinePreviewState((current) =>
+          current && current.requestId === requestId
+            ? {
+                ...current,
+                isPreviewing: false,
+                errorMessage: formatPiiError(error),
+              }
+            : current
+        );
+      }
+    },
+    [
+      buildPiiAuthPayload,
+      buildPreviewDraftRequest,
+      draftAttachments,
+      formatPiiError,
+      getEffectivePiiSettings,
+      input,
+      isWalletReadyForChat,
+      webSearchEnabled,
+    ]
+  );
+
+  const handleSubmit = async () => {
+    const attachments = draftAttachments;
+    const webSearch = webSearchEnabled;
+
     if (input.trim().length === 0 && attachments.length === 0) {
       console.log('⚠️ [CHAT SCREEN] Submit blocked - no input or attachments');
       return;
@@ -695,16 +810,34 @@ export default function ChatScreen() {
     }
 
     const submittedChatId = chatId;
+    const effectivePiiSettings = getEffectivePiiSettings(attachments);
     const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
-    const effectivePiiSettings = hasVideoAttachments
-      ? {
-          ...piiSettings,
-          skipAll: true,
-          requireApproval: false,
-        }
-      : piiSettings;
-    const wasEditingMessageId = editingMessageId;
     const prompt = input;
+
+    console.log('📤 [CHAT SCREEN] Submitting message:', {
+      model: selectedModel,
+      attachments: attachments.length,
+      webSearch,
+    });
+    if (hasVideoAttachments && (!piiSettings.skipAll || piiSettings.requireApproval)) {
+      console.log('🛡️ [CHAT SCREEN] PII redaction disabled for video upload');
+    }
+    setAsyncPending(false);
+
+    if (webSearch) {
+      console.log('🌐 [CHAT SCREEN] Web search ENABLED for this query');
+    }
+
+    if (attachments.length > 0) {
+      console.log('📎 [CHAT SCREEN] Sending attachments:', attachments.length);
+    }
+
+    if (effectivePiiSettings.requireApproval) {
+      await handleRequestPreview('required');
+      return;
+    }
+
+    const wasEditingMessageId = editingMessageId;
     const optimisticTitle = buildChatTitle(prompt);
     lastPromptTitleRef.current = optimisticTitle;
     if (submittedChatId) {
@@ -718,108 +851,13 @@ export default function ChatScreen() {
         isPlaceholder: true,
       });
     }
-    // Hide edit banner as soon as we submit a new request
+
     if (editingMessageId) {
       setEditingMessageId(null);
       setEditingMessagePreview(null);
     }
     setInput('');
-
-    console.log('📤 [CHAT SCREEN] Submitting message:', {
-      model: selectedModel,
-      attachments: attachments.length,
-      webSearch,
-    });
-    if (hasVideoAttachments && (!piiSettings.skipAll || piiSettings.requireApproval)) {
-      console.log('🛡️ [CHAT SCREEN] PII redaction disabled for video upload');
-    }
-    // setPromptStatus({
-    //   type: 'info',
-    //   message: piiSettings.requireApproval
-    //     ? 'Preparing preview...'
-    //     : 'Sending... keep streaming until response arrives',
-    // });
-    setAsyncPending(false);
-
-    // Log web search details
-    if (webSearch) {
-      console.log('🌐 [CHAT SCREEN] Web search ENABLED for this query');
-    }
-
-    // Log attachment details
-    if (attachments.length > 0) {
-      console.log('📎 [CHAT SCREEN] Sending attachments:', attachments.length);
-    }
-
-    if (effectivePiiSettings.requireApproval) {
-      const requestId = generateUuid();
-      setApproveRequestId(requestId);
-      setApproveOpen(true);
-      setApprovePreview(null);
-      setApproveError(null);
-      setApproveAttachments(attachments);
-      setIsPreviewing(true);
-
-      try {
-        const { promptPayload } = buildPromptRequest(prompt, {
-          modelId: selectedModel,
-          attachments,
-          webSearch,
-          piiSettings: effectivePiiSettings,
-        });
-
-        const skipAll = effectivePiiSettings.skipAll;
-        const redactText = !skipAll;
-        const redactImage = !skipAll;
-        const redactPdf = !skipAll;
-        const skipPiiRedaction = skipAll
-          ? true
-          : {
-              text: !redactText,
-              image: !redactImage,
-              pdf: !redactPdf,
-            };
-        const defaultFaceMethod: 'auto' | 'opencv' = __DEV__ ? 'opencv' : 'auto';
-        const defaultScoreThreshold = 0.5;
-
-        const draftReq: PromptRequestBase = {
-          ...(promptPayload as PromptRequestBase),
-          noPiiRedaction: skipAll || !redactText,
-          skipPiiRedaction,
-          piiEntities: skipAll ? undefined : effectivePiiSettings.entities,
-          piiConfig: {
-            preview: {
-              includeRedactedMedia: true,
-            },
-            image: {
-              scoreThreshold: defaultScoreThreshold,
-              faces: {
-                blur: true,
-                method: defaultFaceMethod,
-                detectionStrength: 0.85,
-                blurStrength: 0.9,
-              },
-            },
-            pdf: {
-              scoreThreshold: defaultScoreThreshold,
-              maxPages: MAX_PDF_PAGES,
-            },
-          },
-        };
-
-        setApproveDraftReq(draftReq);
-
-        const authPayload = await buildPiiAuthPayload('pii_preview');
-        const preview = await piiPreview({ ...draftReq, ...authPayload }, { requestId });
-        setApprovePreview(preview);
-      } catch (error) {
-        setApproveError(formatPiiError(error));
-        setApproveOpen(true);
-      } finally {
-        setIsPreviewing(false);
-      }
-      return;
-    }
+    setDraftAttachments([]);
 
     let submittedRequestId: string | null = null;
 
@@ -916,259 +954,298 @@ export default function ChatScreen() {
     }
   };
 
-  const handleRepreview = useCallback(
-    async (nextSettings: PiiSettings, knobs: PiiPreviewKnobs, nextContent?: string) => {
-      if (!approveDraftReq) {
-        return;
-      }
+  const handlePreviewSend = useCallback(async () => {
+    if (!inlinePreviewState?.preview || !inlinePreviewState.draftReq) {
+      return;
+    }
 
-      const requestId = generateUuid();
-      setApproveRequestId(requestId);
+    if (isSubscriptionBlocked) {
+      setPromptStatus({
+        type: 'error',
+        message: 'Subscription required to send messages. View plans to continue.',
+      });
+      setShowUpgradeModal(true);
+      return;
+    }
 
-      setIsPreviewing(true);
-      setApproveError(null);
+    if (!isWalletReadyForChat) {
+      setInlinePreviewState((current) =>
+        current
+          ? {
+              ...current,
+              errorMessage: WALLET_RECONNECTING_MESSAGE,
+            }
+          : current
+      );
+      return;
+    }
 
-      const skipPiiRedaction = nextSettings.skipAll
-        ? true
-        : {
-            text: !knobs.redactText,
-            image: !knobs.redactImage,
-            pdf: !knobs.redactPdf,
-          };
-      const pdfMaxPages =
-        (approveDraftReq as any)?.piiConfig?.pdf?.maxPages ?? MAX_PDF_PAGES;
-      const faceMethod = __DEV__ ? 'opencv' : knobs.faceMethod;
+    const previewState = inlinePreviewState;
+    const preview = previewState.preview as PiiPreviewResponse;
+    const draftReq = previewState.draftReq as PromptRequestBase;
+    const submittedChatId = chatId;
+    const requestId = previewState.requestId || generateUuid();
+    const piiParameters = getPiiPreviewParameters(preview);
+    const redactedPrompt = getPiiPreviewText(preview, draftReq);
+    const hydratedPrompt = hydrateContentWithPii(redactedPrompt, piiParameters).text;
+    const resolvedContent = ensureAttachmentPrompt(
+      hydratedPrompt,
+      draftReq,
+      draftAttachments
+    );
+    const nextDraftReq: PromptRequestBase = {
+      ...(draftReq as PromptRequestBase),
+      message: {
+        ...draftReq.message,
+        content: resolvedContent,
+      },
+    };
+    const optimisticTitle = buildChatTitle(input);
+    const hasPiiParameters = Object.keys(piiParameters).length > 0;
+    const wasEditingMessageId = editingMessageId;
 
-      const baseContent =
-        typeof nextContent === 'string'
-          ? nextContent
-          : (approveDraftReq as PromptRequestBase).message?.content ?? '';
-      const resolvedContent = ensureAttachmentPrompt(baseContent, approveDraftReq, approveAttachments);
-      const nextReq: PromptRequestBase = {
-        ...(approveDraftReq as PromptRequestBase),
-        message: {
-          ...(approveDraftReq as PromptRequestBase).message,
-          content: resolvedContent,
+    lastPromptTitleRef.current = optimisticTitle;
+    setInlinePreviewState((current) =>
+      current
+        ? {
+            ...current,
+            requestId,
+            draftReq: nextDraftReq,
+            isApproving: true,
+            isSending: false,
+            errorMessage: null,
+          }
+        : current
+    );
+
+    try {
+      const authPayload = await buildPiiAuthPayload('pii_approve');
+      const approval = await piiApprove(
+        {
+          draftId: preview.draftId,
+          clientDigest: preview.draftDigest,
+          ...authPayload,
         },
-        noPiiRedaction: nextSettings.skipAll || !knobs.redactText,
-        skipPiiRedaction,
-        piiEntities: nextSettings.skipAll ? undefined : nextSettings.entities,
-        piiConfig: {
-          preview: {
-            includeRedactedMedia: knobs.includeRedactedMedia,
-          },
-          image: {
-            scoreThreshold: knobs.scoreThreshold,
-            faces: knobs.faceBlur
-              ? {
-                  blur: true,
-                  method: faceMethod,
-                  detectionStrength: knobs.faceDetectionStrength,
-                  blurStrength: knobs.faceBlurStrength,
-                }
-              : { blur: false },
-          },
-          pdf: {
-            scoreThreshold: knobs.scoreThreshold,
-            maxPages: pdfMaxPages,
-          },
-        },
+        { requestId }
+      );
+
+      const promptReq: PromptRequest = {
+        ...(nextDraftReq as PromptRequest),
+        piiDraftId: approval.draftId,
+        piiApprovalToken: approval.approvalToken,
       };
 
-      setApproveDraftReq(nextReq);
+      const userMessage: ChatHookMessage = {
+        id: nextDraftReq.message.id,
+        role: 'user',
+        content: redactedPrompt,
+        createdAt: nextDraftReq.message.createdAt,
+        attachments: draftAttachments.length > 0 ? draftAttachments : undefined,
+        metadata: hasPiiParameters
+          ? {
+              piiParameters,
+              piiRedactionCounts: summarizePiiPlaceholders(Object.keys(piiParameters)),
+            }
+          : undefined,
+      };
 
-      try {
-        const authPayload = await buildPiiAuthPayload('pii_preview');
-        const preview = await piiPreview({ ...nextReq, ...authPayload }, { requestId });
-        setApprovePreview(preview);
-        setPiiSettings(nextSettings);
-      } catch (error) {
-        setApproveError(formatPiiError(error));
-      } finally {
-        setIsPreviewing(false);
+      setInlinePreviewState((current) =>
+        current && current.requestId === requestId
+          ? {
+              ...current,
+              isApproving: false,
+              isSending: true,
+            }
+          : current
+      );
+
+      if (submittedChatId) {
+        registerPendingTitle(submittedChatId, optimisticTitle);
+        const now = Date.now();
+        upsertLocalChat({
+          id: submittedChatId,
+          title: optimisticTitle,
+          createdAt: now,
+          updatedAt: now,
+          isPlaceholder: true,
+        });
       }
-    },
-    [
-      approveAttachments,
-      approveDraftReq,
-      buildPiiAuthPayload,
-      ensureAttachmentPrompt,
-      formatPiiError,
-      setPiiSettings,
-    ]
-  );
 
-  const handleApproveAndSend = useCallback(
-    async ({
-      redactedPrompt,
-      hydratedPrompt,
-      piiParameters,
-    }: {
-      redactedPrompt: string;
-      hydratedPrompt: string;
-      piiParameters?: Record<string, string>;
-    }) => {
-      if (!isWalletReadyForChat) {
-        setApproveError(WALLET_RECONNECTING_MESSAGE);
-        setApproveOpen(true);
+      inFlightChatIdRef.current = submittedChatId;
+      inFlightUserMessageIdRef.current = userMessage.id;
+      inFlightStartedAtRef.current = userMessage.createdAt;
+
+      const preferAsync = false;
+      setPromptStatus(null);
+      await clearPendingRequestForChat(submittedChatId);
+      await rememberPendingRequest({
+        requestId,
+        chatId: submittedChatId,
+        userMessageId: userMessage.id,
+        startedAt: userMessage.createdAt,
+        requestMode: 'stream',
+        title: optimisticTitle,
+      });
+      const result = await sendPromptRequest({
+        promptPayload: promptReq,
+        userMessage,
+        requestId,
+        preferAsync,
+      });
+
+      if (wasEditingMessageId) {
+        setEditingMessageId(null);
+        setEditingMessagePreview(null);
+      }
+      setInput('');
+      setDraftAttachments([]);
+      resetInlinePreviewState();
+
+      if (result?.mode === 'pending_recovery') {
+        await markPendingRequestRecovering(requestId, {
+          jobId: result.jobId,
+        });
+      } else if (result?.mode === 'async') {
+        await failPendingPrompt(requestId, {
+          error: new Error('Foreground approved prompt unexpectedly switched to async mode.'),
+          jobId: result.jobId,
+        });
+      } else if (result?.mode === 'stream') {
+        setAsyncPending(false);
+        await clearPendingRequest(requestId);
+      } else {
+        setAsyncPending(false);
+        await clearPendingRequest(requestId);
+      }
+    } catch (error) {
+      const caughtError = error as { name?: string };
+      const recoverableTransportError = isRecoverableNdjsonTransportError(error);
+      const shouldRecoverPendingAbort =
+        caughtError?.name === 'AbortError' &&
+        (appStateRef.current !== 'active' || backgroundAbortedRef.current);
+
+      if (recoverableTransportError) {
+        console.warn('⚠️ [CHAT SCREEN] Recoverable approved-send interruption:', error);
+      } else if (shouldRecoverPendingAbort) {
+        console.log('⏯️ [CHAT SCREEN] Background approved-send interruption will recover after resume');
+      }
+
+      if (recoverableTransportError || shouldRecoverPendingAbort) {
+        if (wasEditingMessageId) {
+          setEditingMessageId(null);
+          setEditingMessagePreview(null);
+        }
+        setInput('');
+        setDraftAttachments([]);
+        resetInlinePreviewState();
+        await markPendingRequestRecovering(requestId);
         return;
       }
 
-      if (!approvePreview || !approveDraftReq) {
-        return;
-      }
-
-      const submittedChatId = chatId;
-      const requestId = approveRequestId || generateUuid();
-      if (!approveRequestId) {
-        setApproveRequestId(requestId);
-      }
-
-      setIsApproving(true);
-      setApproveError(null);
-
-      try {
-        const authPayload = await buildPiiAuthPayload('pii_approve');
-        const approval = await piiApprove(
-          { draftId: approvePreview.draftId, clientDigest: approvePreview.draftDigest, ...authPayload },
-          { requestId }
-        );
-
-        const resolvedContent = ensureAttachmentPrompt(hydratedPrompt, approveDraftReq, approveAttachments);
-        const nextDraftReq: PromptRequestBase = {
-          ...(approveDraftReq as PromptRequestBase),
-          message: {
-            ...approveDraftReq.message,
-            content: resolvedContent,
-          },
-        };
-
-        setApproveDraftReq(nextDraftReq);
-
-        const promptReq: PromptRequest = {
-          ...(nextDraftReq as PromptRequest),
-          piiDraftId: approval.draftId,
-          piiApprovalToken: approval.approvalToken,
-        };
-
-        const hasPiiParameters = Boolean(piiParameters && Object.keys(piiParameters).length > 0);
-        const userMessage: ChatHookMessage = {
-          id: nextDraftReq.message.id,
-          role: 'user',
-          content: redactedPrompt,
-          createdAt: nextDraftReq.message.createdAt,
-          attachments: approveAttachments.length > 0 ? approveAttachments : undefined,
-          metadata: hasPiiParameters
+      if (caughtError?.name === 'AbortError') {
+        setAsyncPending(false);
+        await clearPendingRequest(requestId);
+        setInlinePreviewState((current) =>
+          current && current.requestId === requestId
             ? {
-                piiParameters,
-                piiRedactionCounts: summarizePiiPlaceholders(Object.keys(piiParameters || {})),
+                ...current,
+                isApproving: false,
+                isSending: false,
               }
-            : undefined,
-        };
-
-        setIsSendingApproved(true);
-        if (submittedChatId) {
-          registerPendingTitle(submittedChatId, lastPromptTitleRef.current);
-        }
-        setApproveOpen(false);
-        inFlightChatIdRef.current = submittedChatId;
-        inFlightUserMessageIdRef.current = userMessage.id;
-        inFlightStartedAtRef.current = userMessage.createdAt;
-
-        const preferAsync = false;
-        setPromptStatus(null);
-        await clearPendingRequestForChat(submittedChatId);
-        await rememberPendingRequest({
-          requestId,
-          chatId: submittedChatId,
-          userMessageId: userMessage.id,
-          startedAt: userMessage.createdAt,
-          requestMode: 'stream',
-          title: lastPromptTitleRef.current,
-        });
-        const result = await sendPromptRequest({
-          promptPayload: promptReq,
-          userMessage,
-          requestId,
-          preferAsync,
-        });
-
-        resetApprovalState();
-        if (result?.mode === 'pending_recovery') {
-          await markPendingRequestRecovering(requestId, {
-            jobId: result.jobId,
-          });
-        } else if (result?.mode === 'async') {
-          await failPendingPrompt(requestId, {
-            error: new Error('Foreground approved prompt unexpectedly switched to async mode.'),
-            jobId: result.jobId,
-          });
-        } else if (result?.mode === 'stream') {
-          setAsyncPending(false);
-          await clearPendingRequest(requestId);
-        } else {
-          setAsyncPending(false);
-          await clearPendingRequest(requestId);
-        }
-      } catch (error) {
-        const caughtError = error as { name?: string };
-        const recoverableTransportError = isRecoverableNdjsonTransportError(error);
-        const shouldRecoverPendingAbort =
-          caughtError?.name === 'AbortError' &&
-          (appStateRef.current !== 'active' || backgroundAbortedRef.current);
-        if (recoverableTransportError) {
-          console.warn('⚠️ [CHAT SCREEN] Recoverable approved-send interruption:', error);
-        } else if (shouldRecoverPendingAbort) {
-          console.log('⏯️ [CHAT SCREEN] Background approved-send interruption will recover after resume');
-        }
-
-        if (recoverableTransportError || shouldRecoverPendingAbort) {
-          resetApprovalState();
-          await markPendingRequestRecovering(requestId);
-          return;
-        }
-
-        if (caughtError?.name === 'AbortError') {
-          setAsyncPending(false);
-          await clearPendingRequest(requestId);
-        } else {
-          await failPendingPrompt(requestId, { error });
-          setApproveError(formatPiiError(error));
-          setApproveOpen(true);
-        }
-      } finally {
-        setIsApproving(false);
-        setIsSendingApproved(false);
+            : current
+        );
+        return;
       }
+
+      await failPendingPrompt(requestId, { error });
+      setInlinePreviewState((current) =>
+        current && current.requestId === requestId
+          ? {
+              ...current,
+              isApproving: false,
+              isSending: false,
+              errorMessage: formatPiiError(error),
+            }
+          : current
+      );
+    }
+  }, [
+    buildChatTitle,
+    buildPiiAuthPayload,
+    chatId,
+    clearPendingRequest,
+    clearPendingRequestForChat,
+    draftAttachments,
+    editingMessageId,
+    ensureAttachmentPrompt,
+    failPendingPrompt,
+    formatPiiError,
+    inlinePreviewState,
+    input,
+    isSubscriptionBlocked,
+    isWalletReadyForChat,
+    markPendingRequestRecovering,
+    registerPendingTitle,
+    rememberPendingRequest,
+    resetInlinePreviewState,
+    sendPromptRequest,
+    upsertLocalChat,
+  ]);
+
+  const handleDraftTextChange = useCallback(
+    (nextText: string) => {
+      invalidateInlinePreview();
+      setInput(nextText);
     },
-    [
-      isWalletReadyForChat,
-      approveAttachments,
-      approveDraftReq,
-      approvePreview,
-      approveRequestId,
-      chatId,
-      ensureAttachmentPrompt,
-      buildPiiAuthPayload,
-      formatPiiError,
-      failPendingPrompt,
-      registerPendingTitle,
-      rememberPendingRequest,
-      resetApprovalState,
-      sendPromptRequest,
-      clearPendingRequest,
-      clearPendingRequestForChat,
-      markPendingRequestRecovering,
-    ]
+    [invalidateInlinePreview]
   );
 
-  const handleInlineApprovalRepreview = useCallback(
-    (nextSettings: PiiSettings, nextContent?: string) => {
-      const knobs = buildPreviewKnobsFromDraft(approveDraftReq);
-      void handleRepreview(nextSettings, knobs, nextContent);
+  const handlePreviewTextChange = useCallback(
+    (nextText: string) => {
+      const piiParameters = getPiiPreviewParameters(inlinePreviewState?.preview ?? null);
+      const hydratedText = hydrateContentWithPii(nextText, piiParameters).text;
+      resetInlinePreviewState();
+      setInput(hydratedText);
     },
-    [approveDraftReq, buildPreviewKnobsFromDraft, handleRepreview]
+    [inlinePreviewState?.preview, resetInlinePreviewState]
   );
+
+  const handleAddDraftAttachments = useCallback(
+    (nextAttachments: Attachment[]) => {
+      if (nextAttachments.length === 0) {
+        return;
+      }
+      invalidateInlinePreview();
+      setDraftAttachments((current) => [...current, ...nextAttachments]);
+    },
+    [invalidateInlinePreview]
+  );
+
+  const handleRemoveDraftAttachment = useCallback(
+    (index: number) => {
+      invalidateInlinePreview();
+      setDraftAttachments((current) => current.filter((_, currentIndex) => currentIndex !== index));
+    },
+    [invalidateInlinePreview]
+  );
+
+  const handleToggleSkipAll = useCallback(() => {
+    invalidateInlinePreview();
+    toggleSkipAll();
+  }, [invalidateInlinePreview, toggleSkipAll]);
+
+  const handleToggleEntity = useCallback(
+    (entity: PiiEntity) => {
+      invalidateInlinePreview();
+      toggleEntity(entity);
+    },
+    [invalidateInlinePreview, toggleEntity]
+  );
+
+  const handleToggleRequireApproval = useCallback(() => {
+    invalidateInlinePreview();
+    toggleRequireApproval();
+  }, [invalidateInlinePreview, toggleRequireApproval]);
 
   const handleThemeToggle = () => {
     // Toggle between light and dark, keeping system as an option in settings
@@ -1179,6 +1256,7 @@ export default function ChatScreen() {
     if (!selectedModelSupportsWebSearch) {
       return;
     }
+    invalidateInlinePreview();
     setWebSearchEnabled((prev) => !prev);
   };
 
@@ -1187,6 +1265,7 @@ export default function ChatScreen() {
     if (webSearchEnabled && !modelSupportsSearch) {
       return;
     }
+    invalidateInlinePreview();
     setSelectedModel(modelId);
   };
 
@@ -1201,6 +1280,7 @@ export default function ChatScreen() {
       }
 
       console.log('✏️ [CHAT SCREEN] Editing message', message.id);
+      resetInlinePreviewState();
       setEditingMessageId(message.id);
       setEditingMessagePreview(message.content);
       setInput(message.content);
@@ -1221,7 +1301,7 @@ export default function ChatScreen() {
       shouldAutoScrollRef.current = true;
       setShowScrollToBottom(false);
     },
-    [setMessages, status, stop, setPromptStatus, setShowScrollToBottom]
+    [resetInlinePreviewState, setMessages, status, stop, setPromptStatus, setShowScrollToBottom]
   );
 
   const handleCancelEdit = useCallback(() => {
@@ -1384,11 +1464,13 @@ export default function ChatScreen() {
   }, [applyFetchedChatData, fetchChat, userHash]);
 
   const handleSelectChat = useCallback((selectedChatId: string) => {
+    resetInlinePreviewState();
     void selectChatById(selectedChatId, { respectStreamingGuard: true });
-  }, [selectChatById]);
+  }, [resetInlinePreviewState, selectChatById]);
 
   const handleNewChat = () => {
     console.log('✨ [CHAT SCREEN] Creating new chat');
+    resetInlinePreviewState();
     setPromptStatus(null);
     autoScrollPausedRef.current = false;
     shouldAutoScrollRef.current = true;
@@ -2021,7 +2103,8 @@ export default function ChatScreen() {
     !editingMessageId &&
     status !== 'streaming' &&
     status !== 'submitted' &&
-    approveAttachments.length === 0;
+    draftAttachments.length === 0 &&
+    !inlinePreviewState;
 
   return (
     <GestureDetector gesture={edgeSwipeGesture}>
@@ -2170,24 +2253,6 @@ export default function ChatScreen() {
                 {WALLET_RECONNECTING_MESSAGE}
               </Text>
             ) : null}
-            {approveOpen ? (
-              <View style={styles.inlineApprovalWrap}>
-                <PiiInlineApprovalCard
-                  preview={approvePreview}
-                  draftReq={approveDraftReq}
-                  piiSettings={piiSettings}
-                  isPreviewing={isPreviewing}
-                  isApproving={isApproving}
-                  isSending={isSendingApproved}
-                  errorMessage={approveError}
-                  onCancel={closeApprovalModal}
-                  onPersistSettings={setPiiSettings}
-                  onRepreview={handleInlineApprovalRepreview}
-                  onApproveAndSend={handleApproveAndSend}
-                  onOpenSettings={() => setShowPiiModal(true)}
-                />
-              </View>
-            ) : null}
             {editingMessageId && (
               <View
                 style={[
@@ -2219,9 +2284,34 @@ export default function ChatScreen() {
             )}
             <MultimodalInput
               value={input}
-              onChangeText={setInput}
+              attachments={draftAttachments}
+              previewState={
+                inlinePreviewState
+                  ? {
+                      mode: inlinePreviewState.mode,
+                      preview: inlinePreviewState.preview,
+                      draftReq: inlinePreviewState.draftReq,
+                      isPreviewing: inlinePreviewState.isPreviewing,
+                      isSending:
+                        inlinePreviewState.isApproving || inlinePreviewState.isSending,
+                      errorMessage: inlinePreviewState.errorMessage,
+                    }
+                  : null
+              }
+              onChangeText={handleDraftTextChange}
+              onAddAttachments={handleAddDraftAttachments}
+              onRemoveAttachment={handleRemoveDraftAttachment}
               onSubmit={handleSubmit}
               onStop={handleStopStreaming}
+              onRequestPreview={() => {
+                void handleRequestPreview('manual');
+              }}
+              onHidePreview={handleHideInlinePreview}
+              onPreviewTextChange={handlePreviewTextChange}
+              onPreviewSend={() => {
+                void handlePreviewSend();
+              }}
+              onPreviewRemoveAttachment={handleRemoveDraftAttachment}
               status={status}
               disabled={
                 !isAuthenticated || isAnotherChatStreaming
@@ -2269,9 +2359,9 @@ export default function ChatScreen() {
           visible={showPiiModal}
           onClose={() => setShowPiiModal(false)}
           settings={piiSettings}
-          toggleSkipAll={toggleSkipAll}
-          toggleEntity={toggleEntity}
-          toggleRequireApproval={toggleRequireApproval}
+          toggleSkipAll={handleToggleSkipAll}
+          toggleEntity={handleToggleEntity}
+          toggleRequireApproval={handleToggleRequireApproval}
         />
 
         <Modal
@@ -2407,9 +2497,6 @@ const styles = StyleSheet.create({
     height: 132,
     borderRadius: 28,
     opacity: 0.88,
-  },
-  inlineApprovalWrap: {
-    marginBottom: 12,
   },
   walletReconnectText: {
     marginBottom: 12,
