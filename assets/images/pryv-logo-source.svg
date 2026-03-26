@@ -1,0 +1,44 @@
+<svg width="100%" height="100%" viewBox="0 0 58 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <image x="-3.984" y="-3.068" width="65.467" height="65.467" href="pryv-logo-background.png" />
+  <g clip-path="url(#clip0)">
+    <rect x="-4.42" y="0" width="92.8" height="58" fill="white" />
+    <g transform="translate(-7.279 -18.179)" filter="url(#filterCircle)">
+      <circle cx="53.7144" cy="53.7144" r="27.9367" fill="#5AD3FF" />
+    </g>
+    <g transform="translate(-16.109 13.661)" filter="url(#filterCircle)">
+      <circle cx="53.7144" cy="53.7144" r="27.9367" fill="#D5ECFF" />
+    </g>
+    <g transform="translate(-32.927 -61.214)" filter="url(#filterTall)">
+      <ellipse cx="43.6289" cy="65.25" rx="17.8511" ry="39.4722" fill="url(#paint0_linear)" />
+    </g>
+    <g transform="translate(48.593 -46.714)" filter="url(#filterTall)">
+      <ellipse cx="43.6289" cy="65.25" rx="17.8511" ry="39.4722" fill="#7F9FFF" />
+    </g>
+  </g>
+  <g transform="translate(15.04 12.89)">
+    <path
+      d="M14.166 0C21.9899 0 28.333 6.34214 28.333 14.166V29.9648H0V14.166C6.64541e-06 6.34229 6.34235 0.000259248 14.166 0ZM14.1504 5.3584C11.7893 5.39706 9.538 6.36471 7.88477 8.05078C6.74311 9.21188 5.94717 10.6681 5.58594 12.2559C5.29267 13.5204 5.34665 14.9255 5.34668 16.2236V26.2979C5.34624 27.4981 5.33067 28.7344 5.35156 29.9326H10.2012C10.1845 29.1114 10.1982 28.2457 10.1982 27.4219L10.1943 22.1338C11.6005 22.7289 12.7224 23.1013 14.2852 23.083C16.6395 23.0608 18.8902 22.1105 20.5479 20.4385C22.1935 18.7637 23.107 16.5041 23.0879 14.1562C23.0708 11.7803 22.0952 9.51138 20.3818 7.86523C18.9739 6.49874 17.149 5.64273 15.1982 5.43262C14.8575 5.3929 14.4922 5.35233 14.1504 5.3584ZM13.9375 11.3379C15.5136 11.197 16.9054 12.3621 17.0439 13.9385C17.1824 15.5149 16.015 16.9049 14.4385 17.041C12.8655 17.1764 11.48 16.0122 11.3418 14.4395C11.2037 12.8667 12.365 11.4788 13.9375 11.3379Z"
+      fill="white"
+    />
+  </g>
+  <defs>
+    <filter id="filterCircle" x="0" y="0" width="107.429" height="107.429" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix" />
+      <feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+      <feGaussianBlur stdDeviation="12.8889" result="effect1_foregroundBlur" />
+    </filter>
+    <filter id="filterTall" x="0" y="0" width="87.2577" height="130.5" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix" />
+      <feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape" />
+      <feGaussianBlur stdDeviation="12.8889" result="effect1_foregroundBlur" />
+    </filter>
+    <linearGradient id="paint0_linear" x1="14.8688" y1="66.6111" x2="64.851" y2="66.39" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D3EFFC" />
+      <stop offset="0.504808" stop-color="#57BCFF" />
+      <stop offset="1" stop-color="#96D5FF" />
+    </linearGradient>
+    <clipPath id="clip0">
+      <rect width="58" height="58" rx="15.86" fill="white" />
+    </clipPath>
+  </defs>
+</svg>

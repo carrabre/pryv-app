@@ -6,6 +6,7 @@ import {
 import {
   APP_ACCOUNT_TOKEN_PREFIX,
   AppleEnvironment,
+  APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   DEFAULT_APPLE_ENVIRONMENT,
   SUBSCRIPTION_API_BASE,
   Tier,
@@ -346,7 +347,7 @@ export function getAppleVerifyErrorMessage(
   }
 
   if (parsedError.code === 'APPLE_VERIFICATION_RETRYABLE' || parsedError.retryable) {
-    return 'Apple server verification is temporarily unavailable. Your purchase has not synced yet. Pull to refresh or use Restore Purchases in a moment.';
+    return APPLE_PURCHASE_SYNC_PENDING_MESSAGE;
   }
 
   if (

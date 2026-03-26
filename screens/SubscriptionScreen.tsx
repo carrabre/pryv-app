@@ -26,6 +26,7 @@ import { LoadingScreen } from '@/components/LoadingScreen';
 import { formatHumanDate } from '@/utils/time';
 import {
   APPLE_IAP_ENABLED,
+  APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   STRIPE_CHECKOUT_ENABLED,
   resolveSubscriptionPurchasePlatform,
   type Tier,
@@ -225,7 +226,8 @@ export function SubscriptionScreen() {
     pricingPlans.length === 0;
   const hasRetryableAppleVerificationError =
     typeof error === 'string' &&
-    error.toLowerCase().includes('server verification is temporarily unavailable');
+    (error === APPLE_PURCHASE_SYNC_PENDING_MESSAGE ||
+      error.toLowerCase().includes('server verification is temporarily unavailable'));
   const showAppleDiagnostics =
     Platform.OS === 'ios' &&
     Boolean(diagnostics) &&
@@ -308,6 +310,11 @@ export function SubscriptionScreen() {
           'Subscription Updated',
           'Thank you for purchasing. Your subscription will be active shortly.',
           [{ text: 'OK' }]
+        );
+      } else if (result === 'error') {
+        Alert.alert(
+          'Purchase Not Confirmed',
+          error || APPLE_PURCHASE_SYNC_PENDING_MESSAGE
         );
       } else if (result === 'cancelled') {
         console.log('⚠️ [SUBSCRIPTION_SCREEN] User cancelled checkout');
@@ -898,7 +905,7 @@ export function SubscriptionScreen() {
         <View style={styles.helpContainer}>
           <Text style={[styles.helpText, { color: subtext }]}>
             {hasRetryableAppleVerificationError
-              ? 'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Refresh after a moment or use Restore Purchases to replay the transaction.'
+              ? APPLE_PURCHASE_SYNC_PENDING_MESSAGE
               : isSubscriptionStatePending
               ? 'We are refreshing your billing state before showing Apple purchase options.'
               : stripeManagedAccount

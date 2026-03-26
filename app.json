@@ -26,8 +26,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/appLogo.png",
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./assets/images/pryv-logo-mark.png",
+        "backgroundColor": "#0A0A0A"
       },
       "permissions": [
         "RECORD_AUDIO"

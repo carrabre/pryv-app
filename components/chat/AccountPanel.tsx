@@ -35,6 +35,7 @@ import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useTheme, type ThemeMode } from '@/providers/ThemeProvider';
 import {
   APPLE_IAP_ENABLED,
+  APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   STRIPE_CHECKOUT_ENABLED,
   resolveSubscriptionPurchasePlatform,
   SUBSCRIPTION_PRODUCTS,
@@ -85,6 +86,7 @@ export function AccountPanel({
   const { deleteAllChats } = useChatHistoryContext();
   const { themeMode, setThemeMode } = useTheme();
   const {
+    error: billingError,
     status: subscriptionStatus,
     checking,
     manageSubscription,
@@ -275,7 +277,13 @@ export function AccountPanel({
 
     setBillingActionInFlight(`purchase:${tier}`);
     try {
-      await subscribe({ tier });
+      const result = await subscribe({ tier });
+      if (result === 'error') {
+        Alert.alert(
+          'Purchase Not Confirmed',
+          APPLE_PURCHASE_SYNC_PENDING_MESSAGE
+        );
+      }
     } catch (error: any) {
       Alert.alert('Unable to continue', error?.message || 'Please try again.');
     } finally {
@@ -501,6 +509,22 @@ export function AccountPanel({
                 </Text>
               </TouchableOpacity>
             </View>
+
+            {billingError ? (
+              <View
+                style={[
+                  styles.providerNoticeCard,
+                  { borderColor: destructive, backgroundColor: background },
+                ]}
+              >
+                <Text style={[styles.providerNoticeTitle, { color: text }]}>
+                  Billing needs attention
+                </Text>
+                <Text style={[styles.providerNoticeText, { color: textSecondary }]}>
+                  {billingError}
+                </Text>
+              </View>
+            ) : null}
 
             <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
               <Text style={[styles.cardTitle, { color: text }]}>
