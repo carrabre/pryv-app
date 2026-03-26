@@ -143,16 +143,16 @@ export function getSubscriptionPlanAction(params: {
   }
 
   if (!hasPaidSubscription && isApplePurchasePlatform) {
-    return { kind: 'subscribe', label: 'Subscribe with Apple', disabled: false };
+    return { kind: 'subscribe', label: `Purchase ${planLabel}`, disabled: false };
   }
 
   if (!activeTier || activeTier === 'free') {
-    return { kind: 'subscribe', label: `Subscribe to ${planLabel}`, disabled: false };
+    return { kind: 'subscribe', label: `Purchase ${planLabel}`, disabled: false };
   }
 
   return {
     kind: 'subscribe',
-    label: planTier === 'pro' ? 'Upgrade to Pro' : 'Switch to Basic',
+    label: planTier === 'pro' ? 'Purchase Pro' : 'Purchase Basic',
     disabled: false,
   };
 }

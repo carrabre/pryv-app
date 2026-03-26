@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -36,6 +37,7 @@ import {
   APPLE_IAP_ENABLED,
   STRIPE_CHECKOUT_ENABLED,
   resolveSubscriptionPurchasePlatform,
+  SUBSCRIPTION_PRODUCTS,
   type Tier,
 } from '@/subscriptions/constants';
 import {
@@ -69,6 +71,7 @@ export function AccountPanel({
   onRequireAuth,
 }: AccountPanelProps) {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
   const {
     account,
     canSignAuthenticatedRequests,
@@ -106,9 +109,8 @@ export function AccountPanel({
   const backgroundCanvas = useThemeColor({}, 'canvas');
   const sheetScrim = useThemeColor({}, 'sheetScrim');
 
-  const [selectedTier, setSelectedTier] = useState<Tier>('pro');
   const [isDeletingAllChats, setIsDeletingAllChats] = useState(false);
-  const [isSubmittingPlan, setIsSubmittingPlan] = useState(false);
+  const [billingActionInFlight, setBillingActionInFlight] = useState<string | null>(null);
 
   const hasSubscription = hasPaidEntitlement(subscriptionStatus);
   const activeTier = getEntitlementTier(subscriptionStatus);
@@ -122,7 +124,7 @@ export function AccountPanel({
   const usageSpent = user?.usdSpentInPeriod ?? subscriptionStatus.usdSpentInPeriod ?? 0;
   const usageMax = user?.maxUsdSpent ?? subscriptionStatus.maxUsdSpent ?? 0;
   const usagePercent = calculateUsagePercentage(usageSpent, usageMax);
-  const selectedProduct = productCatalog.find((product) => product.tier === selectedTier) ?? productCatalog[1] ?? productCatalog[0];
+  const planCatalog = productCatalog.length ? productCatalog : SUBSCRIPTION_PRODUCTS;
   const providerLabel =
     provider === 'apple'
       ? 'Apple'
@@ -140,6 +142,14 @@ export function AccountPanel({
   const renewalLabel = isEntitlementEndingSoon(subscriptionStatus)
     ? `Access until ${cancellationLabel}`
     : `Renews ${periodEndLabel}`;
+  const activePlanLabel =
+    hasSubscription && activeTier === 'basic'
+      ? 'Basic Plan'
+      : hasSubscription && activeTier === 'pro'
+      ? 'Pro Plan'
+      : 'Free Plan';
+  const subscriptionUnavailableInBuild = purchasePlatform === 'none';
+  const canRestorePurchases = purchasePlatform === 'apple' && Boolean(restorePurchases);
 
   const scrollToSubscriptionFirst = mode === 'subscription';
 
@@ -229,46 +239,96 @@ export function AccountPanel({
           text: 'Sign out',
           style: 'destructive',
           onPress: () => {
-            void logout().catch(() => {
-              Alert.alert('Sign out failed', 'Please try again.');
-            });
+            void logout()
+              .then(() => {
+                onClose();
+                router.replace('/');
+              })
+              .catch(() => {
+                Alert.alert('Sign out failed', 'Please try again.');
+              });
           },
         },
       ]
     );
-  }, [logout]);
+  }, [logout, onClose, router]);
 
   const handleRefresh = useCallback(() => {
     void Promise.allSettled([refresh(), refreshUser()]);
   }, [refresh, refreshUser]);
 
-  const handlePlanAction = useCallback(async () => {
+  const handlePurchasePlan = useCallback(async (tier: Tier) => {
     if (!isAuthenticated) {
       onRequireAuth?.();
       return;
     }
 
-    setIsSubmittingPlan(true);
+    if (!canSignAuthenticatedRequests) {
+      Alert.alert('Wallet required', 'Reconnect your wallet before continuing to billing.');
+      return;
+    }
+
+    if (subscriptionUnavailableInBuild) {
+      Alert.alert('Subscriptions unavailable', 'This build cannot start a new subscription.');
+      return;
+    }
+
+    setBillingActionInFlight(`purchase:${tier}`);
     try {
-      if (hasSubscription) {
-        await manageSubscription();
-        return;
-      }
-      const tier = selectedProduct?.tier ?? 'pro';
       await subscribe({ tier });
     } catch (error: any) {
       Alert.alert('Unable to continue', error?.message || 'Please try again.');
     } finally {
-      setIsSubmittingPlan(false);
+      setBillingActionInFlight(null);
     }
   }, [
-    hasSubscription,
+    canSignAuthenticatedRequests,
+    isAuthenticated,
+    onRequireAuth,
+    subscriptionUnavailableInBuild,
+    subscribe,
+  ]);
+
+  const handleManagePlan = useCallback(async () => {
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
+
+    if (!canSignAuthenticatedRequests) {
+      Alert.alert('Wallet required', 'Reconnect your wallet before managing billing.');
+      return;
+    }
+
+    setBillingActionInFlight('manage');
+    try {
+      await manageSubscription();
+    } catch (error: any) {
+      Alert.alert('Unable to continue', error?.message || 'Please try again.');
+    } finally {
+      setBillingActionInFlight(null);
+    }
+  }, [
+    canSignAuthenticatedRequests,
     isAuthenticated,
     manageSubscription,
     onRequireAuth,
-    selectedProduct?.tier,
-    subscribe,
   ]);
+
+  const handleRestorePurchases = useCallback(async () => {
+    if (!restorePurchases) {
+      return;
+    }
+
+    setBillingActionInFlight('restore');
+    try {
+      await restorePurchases();
+    } catch (error: any) {
+      Alert.alert('Unable to continue', error?.message || 'Please try again.');
+    } finally {
+      setBillingActionInFlight(null);
+    }
+  }, [restorePurchases]);
 
   const themeOptions = useMemo<{ mode: ThemeMode; label: string }[]>(
     () => [
@@ -401,46 +461,13 @@ export function AccountPanel({
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: text }]}>Subscription</Text>
             <Text style={[styles.sectionSubtitle, { color: textTertiary }]}>
-              See plan status, usage, and manage billing
+              See plan status, purchase Basic or Pro, and manage billing
             </Text>
 
             <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
-              <View style={[styles.planToggleRow, { backgroundColor: surfaceElevated }]}>
-                {(['basic', 'pro'] as Tier[]).map((tier) => {
-                  const active = selectedTier === tier;
-                  return (
-                    <TouchableOpacity
-                      key={tier}
-                      onPress={() => {
-                        hapticLight();
-                        setSelectedTier(tier);
-                      }}
-                      style={[
-                        styles.planToggleButton,
-                        {
-                          backgroundColor: active ? brandBlueStrong : 'transparent',
-                        },
-                      ]}
-                    >
-                      <LockIcon size={12} color={active ? '#FFFFFF' : iconStrong} />
-                      <Text
-                        style={[
-                          styles.planToggleText,
-                          { color: active ? '#FFFFFF' : text },
-                        ]}
-                      >
-                        {tier === 'basic' ? 'Basic' : 'Pro'}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
               <View style={styles.infoRow}>
                 <Text style={[styles.infoLabel, { color: textTertiary }]}>Current Plan</Text>
-                <Text style={[styles.infoValue, { color: text }]}>
-                  {hasSubscription ? (activeTier === 'basic' ? 'Basic Plan' : 'Pro Plan') : 'Free Plan'}
-                </Text>
+                <Text style={[styles.infoValue, { color: text }]}>{activePlanLabel}</Text>
               </View>
               <View style={styles.infoRow}>
                 <Text style={[styles.infoLabel, { color: textTertiary }]}>Status</Text>
@@ -476,6 +503,126 @@ export function AccountPanel({
             </View>
 
             <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
+              <Text style={[styles.cardTitle, { color: text }]}>
+                {hasSubscription ? 'Current billing setup' : 'Available plans'}
+              </Text>
+              <Text style={[styles.termsBody, { color: textSecondary }]}>
+                {hasSubscription
+                  ? provider === 'apple'
+                    ? 'Your current plan is managed through Apple In-App Purchase. Plan switching is locked here; use Apple subscription management for changes.'
+                    : provider === 'stripe'
+                    ? 'This account is billed through Stripe. New Apple purchases are disabled here so billing stays on one provider.'
+                    : 'Your current paid access is already active on this account.'
+                  : subscriptionUnavailableInBuild
+                  ? 'This build cannot start a new subscription right now.'
+                  : purchasePlatform === 'apple'
+                  ? 'Choose the Apple subscription you want to purchase. Both buttons use the existing StoreKit flow.'
+                  : 'Choose the plan you want to purchase for this account.'}
+              </Text>
+
+              <View style={styles.planCardColumn}>
+                {planCatalog.map((plan) => {
+                  const isCurrentPlan = hasSubscription && activeTier === plan.tier;
+                  const planStatusLabel = isCurrentPlan
+                    ? provider === 'apple'
+                      ? 'Current Apple Plan'
+                      : provider === 'stripe'
+                      ? 'Current Plan on Stripe'
+                      : 'Current Plan'
+                    : hasSubscription
+                    ? provider === 'apple'
+                      ? 'Managed in Apple'
+                      : provider === 'stripe'
+                      ? 'Managed in Stripe'
+                      : 'Not Active'
+                    : 'Available Now';
+                  const isPurchaseDisabled =
+                    Boolean(billingActionInFlight) ||
+                    hasSubscription ||
+                    !canSignAuthenticatedRequests ||
+                    subscriptionUnavailableInBuild;
+
+                  return (
+                    <View
+                      key={plan.tier}
+                      style={[
+                        styles.subscriptionPlanCard,
+                        { backgroundColor: surfaceElevated, borderColor: border },
+                        isCurrentPlan && {
+                          borderColor: brandBlueStrong,
+                          backgroundColor: surfaceBrandMuted,
+                        },
+                      ]}
+                    >
+                      <View style={styles.subscriptionPlanHeader}>
+                        <View style={styles.subscriptionPlanCopy}>
+                          <Text style={[styles.subscriptionPlanTitle, { color: text }]}>
+                            {plan.tier === 'basic' ? 'Pryv Basic' : 'Pryv Pro'}
+                          </Text>
+                          <Text style={[styles.subscriptionPlanPrice, { color: brandBlue }]}>
+                            {plan.formattedPrice}
+                          </Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.planStatePill,
+                            {
+                              backgroundColor: isCurrentPlan ? brandBlueStrong : 'transparent',
+                              borderColor: isCurrentPlan ? brandBlueStrong : border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.planStateText,
+                              { color: isCurrentPlan ? '#FFFFFF' : textSecondary },
+                            ]}
+                          >
+                            {planStatusLabel}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={[styles.subscriptionPlanSubtitle, { color: textSecondary }]}>
+                        {plan.subtitle}
+                      </Text>
+
+                      <View style={styles.featureList}>
+                        {plan.features.map((feature) => (
+                          <Text key={feature} style={[styles.featureText, { color: textSecondary }]}>
+                            • {feature}
+                          </Text>
+                        ))}
+                      </View>
+
+                      {!hasSubscription ? (
+                        <TouchableOpacity
+                          onPress={() => {
+                            hapticLight();
+                            void handlePurchasePlan(plan.tier);
+                          }}
+                          disabled={isPurchaseDisabled}
+                          style={[
+                            styles.planActionButton,
+                            { backgroundColor: brandBlueStrong },
+                            isPurchaseDisabled && styles.planActionButtonDisabled,
+                          ]}
+                        >
+                          <LockIcon size={14} color="#FFFFFF" />
+                          <Text style={styles.planActionButtonText}>
+                            {billingActionInFlight === `purchase:${plan.tier}`
+                              ? 'Opening purchase…'
+                              : `Purchase ${plan.tier === 'basic' ? 'Basic' : 'Pro'}`}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
               <Text style={[styles.cardTitle, { color: text }]}>Subscription Terms</Text>
               <Text style={[styles.termsBody, { color: textSecondary }]}>
                 Subscriptions auto-renew until canceled. Manage in Apple or Stripe settings depending on your provider. Review our policies any time:
@@ -490,29 +637,42 @@ export function AccountPanel({
               </View>
             </View>
 
-            <TouchableOpacity
-              onPress={() => {
-                hapticLight();
-                void handlePlanAction();
-              }}
-              disabled={isSubmittingPlan}
-              style={[styles.primaryButton, { backgroundColor: brandBlueStrong }]}
-            >
-              <LockIcon size={14} color="#FFFFFF" />
-              <Text style={styles.primaryButtonText}>
-                {hasSubscription ? 'Manage Subscription' : `Upgrade to ${selectedProduct?.tier === 'basic' ? 'Basic' : 'Pro'}`}
-              </Text>
-            </TouchableOpacity>
-
-            {purchasePlatform === 'apple' && restorePurchases ? (
+            {hasSubscription ? (
               <TouchableOpacity
                 onPress={() => {
                   hapticLight();
-                  void restorePurchases();
+                  void handleManagePlan();
                 }}
-                style={[styles.secondaryButton, { borderColor: border, backgroundColor: surfaceBrandMuted }]}
+                disabled={Boolean(billingActionInFlight)}
+                style={[
+                  styles.primaryButton,
+                  { backgroundColor: brandBlueStrong },
+                  Boolean(billingActionInFlight) && styles.planActionButtonDisabled,
+                ]}
               >
-                <Text style={[styles.secondaryButtonText, { color: text }]}>Restore Purchases</Text>
+                <LockIcon size={14} color="#FFFFFF" />
+                <Text style={styles.primaryButtonText}>
+                  {billingActionInFlight === 'manage' ? 'Opening billing…' : 'Manage Subscription'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {canRestorePurchases ? (
+              <TouchableOpacity
+                onPress={() => {
+                  hapticLight();
+                  void handleRestorePurchases();
+                }}
+                disabled={Boolean(billingActionInFlight)}
+                style={[
+                  styles.secondaryButton,
+                  { borderColor: border, backgroundColor: surfaceBrandMuted },
+                  Boolean(billingActionInFlight) && styles.planActionButtonDisabled,
+                ]}
+              >
+                <Text style={[styles.secondaryButtonText, { color: text }]}>
+                  {billingActionInFlight === 'restore' ? 'Restoring…' : 'Restore Purchases'}
+                </Text>
               </TouchableOpacity>
             ) : null}
           </View>
@@ -709,26 +869,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: -0.3,
   },
-  planToggleRow: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: 18,
-    gap: 6,
-  },
-  planToggleButton: {
-    flex: 1,
-    minHeight: 34,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  planToggleText: {
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-  },
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -776,6 +916,77 @@ const styles = StyleSheet.create({
   linkText: {
     fontSize: 15,
     fontWeight: '600',
+  },
+  planCardColumn: {
+    gap: 12,
+  },
+  subscriptionPlanCard: {
+    borderWidth: 1,
+    borderRadius: 22,
+    padding: 14,
+    gap: 12,
+  },
+  subscriptionPlanHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  subscriptionPlanCopy: {
+    flex: 1,
+    gap: 4,
+  },
+  subscriptionPlanTitle: {
+    fontSize: 19,
+    lineHeight: 22,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+  },
+  subscriptionPlanPrice: {
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  subscriptionPlanSubtitle: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  planStatePill: {
+    minHeight: 30,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  planStateText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  featureList: {
+    gap: 6,
+  },
+  featureText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  planActionButton: {
+    minHeight: 52,
+    borderRadius: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  planActionButtonDisabled: {
+    opacity: 0.55,
+  },
+  planActionButtonText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
   primaryButton: {
     minHeight: 66,

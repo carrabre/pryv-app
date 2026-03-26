@@ -1,56 +1,124 @@
 import React from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StyleSheet, View } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { ViewStyle } from 'react-native';
+
+import { useThemeColor } from '@/hooks/useThemeColor';
 
 interface PryvLogoProps {
   size?: number;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+  glow?: boolean;
 }
 
-export function PryvLogo({ size = 120, style }: PryvLogoProps) {
-  // Original viewBox is 334x354, we'll scale it proportionally
+function PryvGlyph({ size = 34 }: { size?: number }) {
   const aspectRatio = 334 / 354;
   const width = size;
   const height = size / aspectRatio;
-  
+
   return (
-    <Svg width={width} height={height} viewBox="0 0 334 354" fill="none" style={style}>
-      {/* White background rectangle */}
-      <Path 
-        d="M31.1261 168.335H178.242V353.645H31.1261V168.335Z" 
+    <Svg width={width} height={height} viewBox="0 0 334 354" fill="none">
+      <Path d="M31.1261 168.335H178.242V353.645H31.1261V168.335Z" fill="white" />
+      <Path
+        d="M0.000237099 167C0.000237099 145.069 4.31982 123.353 12.7123 103.092C21.1049 82.8304 33.406 64.4205 48.9134 48.9131C64.4207 33.4058 82.8307 21.1046 103.092 12.7121C123.353 4.31958 145.069 -9.58621e-07 167 0C188.931 9.58626e-07 210.647 4.31958 230.908 12.7121C251.17 21.1046 269.58 33.4058 285.087 48.9131C300.594 64.4205 312.895 82.8305 321.288 103.092C329.68 123.353 334 145.069 334 167H271.496C271.496 153.277 268.794 139.689 263.542 127.011C258.291 114.333 250.594 102.813 240.89 93.1098C231.187 83.4064 219.667 75.7093 206.989 70.4578C194.311 65.2064 180.723 62.5035 167 62.5035C153.277 62.5035 139.689 65.2064 127.011 70.4578C114.333 75.7093 102.813 83.4064 93.11 93.1098C83.4067 102.813 75.7095 114.333 70.4581 127.011C65.2066 139.689 62.5038 153.277 62.5038 167H0.000237099Z"
+        fill="#57BCFF"
+      />
+      <Path d="M0.000237099 167L62.5133 167V353.647H0L0.000237099 167Z" fill="#57BCFF" />
+      <Path d="M334 167L226.834 167L223.19 244.379L119.669 260.324V353.647H334V167Z" fill="#57BCFF" />
+      <Path
+        d="M272.384 167.446C272.384 225.399 225.404 272.379 167.451 272.379C109.498 272.379 62.5184 225.399 62.5184 167.446C62.5184 109.493 109.498 62.513 167.451 62.513C225.404 62.513 272.384 109.493 272.384 167.446Z"
         fill="white"
       />
-      
-      {/* Main arc and shapes in Pryv blue */}
-      <Path 
-        d="M0.000237099 167C0.000237099 145.069 4.31982 123.353 12.7123 103.092C21.1049 82.8304 33.406 64.4205 48.9134 48.9131C64.4207 33.4058 82.8307 21.1046 103.092 12.7121C123.353 4.31958 145.069 -9.58621e-07 167 0C188.931 9.58626e-07 210.647 4.31958 230.908 12.7121C251.17 21.1046 269.58 33.4058 285.087 48.9131C300.594 64.4205 312.895 82.8305 321.288 103.092C329.68 123.353 334 145.069 334 167H271.496C271.496 153.277 268.794 139.689 263.542 127.011C258.291 114.333 250.594 102.813 240.89 93.1098C231.187 83.4064 219.667 75.7093 206.989 70.4578C194.311 65.2064 180.723 62.5035 167 62.5035C153.277 62.5035 139.689 65.2064 127.011 70.4578C114.333 75.7093 102.813 83.4064 93.11 93.1098C83.4067 102.813 75.7095 114.333 70.4581 127.011C65.2066 139.689 62.5038 153.277 62.5038 167H0.000237099Z" 
-        fill="#87CEEE"
-      />
-      
-      {/* Left vertical bar */}
-      <Path 
-        d="M0.000237099 167L62.5133 167V353.647H0L0.000237099 167Z" 
-        fill="#87CEEE"
-      />
-      
-      {/* Right section */}
-      <Path 
-        d="M334 167L226.834 167L223.19 244.379L119.669 260.324V353.647H334V167Z" 
-        fill="#87CEEE"
-      />
-      
-      {/* White circle in center */}
-      <Path 
-        d="M272.384 167.446C272.384 225.399 225.404 272.379 167.451 272.379C109.498 272.379 62.5184 225.399 62.5184 167.446C62.5184 109.493 109.498 62.513 167.451 62.513C225.404 62.513 272.384 109.493 272.384 167.446Z" 
-        fill="white"
-      />
-      
-      {/* Blue circle in center (the "eye" of the P) */}
-      <Path 
-        d="M200.931 166.998C200.931 185.741 185.738 200.934 166.996 200.934C148.253 200.934 133.06 185.741 133.06 166.998C133.06 148.256 148.253 133.063 166.996 133.063C185.738 133.063 200.931 148.256 200.931 166.998Z" 
-        fill="#87CEEE"
+      <Path
+        d="M200.931 166.998C200.931 185.741 185.738 200.934 166.996 200.934C148.253 200.934 133.06 185.741 133.06 166.998C133.06 148.256 148.253 133.063 166.996 133.063C185.738 133.063 200.931 148.256 200.931 166.998Z"
+        fill="#57BCFF"
       />
     </Svg>
   );
 }
 
+export function PryvLogo({ size = 84, style, glow = false }: PryvLogoProps) {
+  const brandGradientStart = useThemeColor({}, 'brandGradientStart');
+  const brandGradientMid = useThemeColor({}, 'brandGradientMid');
+  const brandGradientEnd = useThemeColor({}, 'brandGradientEnd');
+  const brandBlueMuted = useThemeColor({}, 'brandBlueMuted');
+
+  return (
+    <View
+      style={[
+        styles.wrapper,
+        glow && {
+          shadowColor: brandGradientMid,
+          shadowOpacity: 0.34,
+          shadowRadius: size * 0.3,
+          shadowOffset: { width: 0, height: size * 0.08 },
+          elevation: 12,
+        },
+        style,
+      ]}
+    >
+      <View
+        pointerEvents="none"
+        style={[
+          styles.ring,
+          {
+            width: size * 1.08,
+            height: size * 1.08,
+            borderRadius: size * 0.54,
+            backgroundColor: brandBlueMuted,
+          },
+        ]}
+      />
+      <LinearGradient
+        colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
+        locations={[0, 0.55, 1]}
+        start={{ x: 0.05, y: 0.1 }}
+        end={{ x: 1, y: 0.9 }}
+        style={[
+          styles.mark,
+          {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.tile,
+            {
+              width: size * 0.48,
+              height: size * 0.48,
+              borderRadius: size * 0.14,
+            },
+          ]}
+        >
+          <PryvGlyph size={size * 0.36} />
+        </View>
+      </LinearGradient>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ring: {
+    position: 'absolute',
+    opacity: 0.3,
+    transform: [{ scale: 1.04 }],
+  },
+  mark: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tile: {
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+});
