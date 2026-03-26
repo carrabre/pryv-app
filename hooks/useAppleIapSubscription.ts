@@ -21,6 +21,7 @@ import {
 import { type SubscriptionStatus } from '@/services/stripeService';
 import {
   APPLE_IAP_ENABLED,
+  APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   DEFAULT_APPLE_ENVIRONMENT,
   SUBSCRIPTION_PRODUCTS,
   TIER_TO_PRODUCT_ID,
@@ -63,6 +64,7 @@ import type {
 
 type PurchaseResult = 'success' | 'cancelled' | 'error';
 type PurchasePhase = 'idle' | 'waiting_for_storekit' | 'verifying';
+type PurchaseVerificationOutcome = 'confirmed_paid' | 'sync_pending';
 type StoreKitConnectionState = 'idle' | 'connecting' | 'connected' | 'ended';
 
 const defaultStatus: SubscriptionStatus = {
@@ -120,6 +122,15 @@ const resolveEntitlementBranch = (entitlement?: ServerEntitlementPayload) => {
   }
 
   return 'free';
+};
+
+const resolveEffectiveEntitlementState = (entitlement?: ServerEntitlementPayload) => {
+  const subscription = mapEntitlementToSubscriptionStatus(entitlement);
+  return {
+    subscription,
+    hasPaidAccess: Boolean(subscription.hasSubscription),
+    updatedAt: getEntitlementUpdatedAt(entitlement),
+  };
 };
 
 const sanitizeDiagnosticValue = (key: string, value: unknown) => {
@@ -604,7 +615,7 @@ export function useAppleIapSubscription({
   ]);
 
   const pollForUpdatedStatus = useCallback(
-    async (previousUpdatedAt: number | null) => {
+    async (previousUpdatedAt: number | null): Promise<PurchaseVerificationOutcome> => {
       if (!shouldEnable || !userId) {
         throw new Error('Apple subscriptions not available');
       }
@@ -620,14 +631,21 @@ export function useAppleIapSubscription({
           previousUpdatedAt,
         });
         const entitlement = await fetchBestServerEntitlement();
-        const updatedAt = getEntitlementUpdatedAt(entitlement);
+        const resolvedEntitlement = resolveEffectiveEntitlementState(entitlement);
+        const hasAdvancedTimestamp =
+          previousUpdatedAt === null ||
+          resolvedEntitlement.updatedAt === null ||
+          resolvedEntitlement.updatedAt > previousUpdatedAt;
 
-        if (previousUpdatedAt === null || (updatedAt && updatedAt > previousUpdatedAt)) {
-          pushDiagnostic('info', 'status', 'Backend subscription confirmation advanced', {
+        if (resolvedEntitlement.hasPaidAccess && hasAdvancedTimestamp) {
+          pushDiagnostic('info', 'status', 'Backend confirmed paid subscription state', {
             previousUpdatedAt,
-            updatedAt,
+            updatedAt: resolvedEntitlement.updatedAt,
+            provider: resolvedEntitlement.subscription.provider ?? null,
+            tier: resolvedEntitlement.subscription.tier ?? null,
           });
-          return applyEntitlementResponse(entitlement);
+          applyEntitlementResponse(entitlement);
+          return 'confirmed_paid';
         }
 
         if (attempt < maxAttempts - 1) {
@@ -641,35 +659,40 @@ export function useAppleIapSubscription({
     [applyEntitlementResponse, fetchBestServerEntitlement, pushDiagnostic, shouldEnable, userId]
   );
 
-  const ensureServerUpdated = useCallback(
-    async (entitlement?: ServerEntitlementPayload) => {
+  const confirmPaidServerEntitlement = useCallback(
+    async (entitlement?: ServerEntitlementPayload): Promise<PurchaseVerificationOutcome> => {
       const previousUpdatedAt = lastServerUpdateRef.current;
-      const updatedAt = getEntitlementUpdatedAt(entitlement);
+      const resolvedEntitlement = resolveEffectiveEntitlementState(entitlement);
+      const hasAdvancedTimestamp =
+        previousUpdatedAt === null ||
+        resolvedEntitlement.updatedAt === null ||
+        resolvedEntitlement.updatedAt > previousUpdatedAt;
 
-      if (updatedAt && (!previousUpdatedAt || updatedAt > previousUpdatedAt)) {
-        return applyEntitlementResponse(entitlement);
+      if (resolvedEntitlement.hasPaidAccess && hasAdvancedTimestamp) {
+        applyEntitlementResponse(entitlement);
+        return 'confirmed_paid';
       }
 
       if (!shouldEnable || !userId) {
-        return applyEntitlementResponse(entitlement);
+        return resolvedEntitlement.hasPaidAccess ? 'confirmed_paid' : 'sync_pending';
       }
 
       logWhenChanged(
         'iap.poll_backend_confirmation',
-        '[IAP] Subscription timestamp did not advance, polling for backend confirmation'
+        '[IAP] Paid subscription state not yet confirmed, polling backend'
       );
 
       try {
         return await pollForUpdatedStatus(previousUpdatedAt);
       } catch (pollError) {
         console.warn(
-          '[IAP] Polling did not confirm subscription update, proceeding with optimistic state',
+          '[IAP] Polling did not confirm a paid subscription state',
           pollError
         );
         pushDiagnostic(
           'warn',
           'status',
-          'Backend confirmation did not advance; keeping optimistic subscription state',
+          'Backend confirmation did not resolve a paid subscription state',
           {
             message:
               pollError instanceof Error
@@ -677,7 +700,7 @@ export function useAppleIapSubscription({
                 : String(pollError),
           }
         );
-        return applyEntitlementResponse(entitlement);
+        return 'sync_pending';
       }
     },
     [
@@ -1278,18 +1301,34 @@ export function useAppleIapSubscription({
           tier: entitlement?.tier ?? null,
         });
 
-        await ensureServerUpdated(entitlement);
-        setError(null);
-        pushDiagnostic('info', 'purchase', 'Backend subscription state refreshed after purchase', {
-          productId: purchase.productId,
-        });
+        const verificationOutcome = await confirmPaidServerEntitlement(entitlement);
         await finishTransaction({ purchase, isConsumable: false });
         debugLog('[IAP] Finished transaction for', purchase.transactionId);
         pushDiagnostic('info', 'purchase', 'Finished StoreKit transaction', {
           productId: purchase.productId,
           transactionId: purchase.transactionId,
         });
-        settlePendingPurchase('success');
+
+        if (verificationOutcome === 'confirmed_paid') {
+          setError(null);
+          pushDiagnostic('info', 'purchase', 'Backend subscription state refreshed after purchase', {
+            productId: purchase.productId,
+          });
+          settlePendingPurchase('success');
+          return;
+        }
+
+        setError(APPLE_PURCHASE_SYNC_PENDING_MESSAGE);
+        pushDiagnostic(
+          'warn',
+          'purchase',
+          'Apple purchase completed, but Pryv has not confirmed a paid entitlement yet',
+          {
+            productId: purchase.productId,
+          }
+        );
+        settlePendingPurchase('error');
+        return;
       } catch (err: any) {
         const parsedVerifyError =
           err instanceof BillingApiError ? parseAppleVerifyError(err.body) : null;
@@ -1479,7 +1518,7 @@ export function useAppleIapSubscription({
       signMessage,
       settlePendingPurchase,
       hasStripeEntitlement,
-      ensureServerUpdated,
+      confirmPaidServerEntitlement,
       beginPendingPurchaseVerification,
       applyEntitlementResponse,
       buildBackendDiagnosticDetails,

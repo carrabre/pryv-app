@@ -134,7 +134,7 @@ describe('subscription api helpers', () => {
         verificationStatus: 'retryable_verification_failure',
       })
     ).toBe(
-      'Apple server verification is temporarily unavailable. Your purchase has not synced yet. Pull to refresh or use Restore Purchases in a moment.'
+      'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.'
     );
   });
 

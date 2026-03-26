@@ -558,6 +558,66 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it(
+    'treats a verified but still-free entitlement as sync pending instead of success',
+    async () => {
+    mockFetchSubscriptionStatus
+      .mockResolvedValueOnce(baseEntitlement as never)
+      .mockResolvedValue({
+        ...baseEntitlement,
+        updated_at: 2,
+      } as never);
+    mockVerifyApplePurchase.mockResolvedValueOnce({
+      ...baseEntitlement,
+      updated_at: 2,
+    } as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    await act(async () => {
+      subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
+      await Promise.resolve();
+    });
+
+    let verificationPromise!: Promise<void>;
+    await act(async () => {
+      verificationPromise = mockPurchaseUpdatedCallback!(purchase as any);
+      await Promise.resolve();
+    });
+
+      for (const delayMs of [2000, 4000, 8000, 16000]) {
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(delayMs);
+        });
+      }
+
+      await act(async () => {
+        await verificationPromise;
+        await subscribePromise;
+      });
+
+      await expect(subscribePromise).resolves.toBe('error');
+      expect(latestHookState?.error).toBe(
+        'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.'
+      );
+      expect(mockFinishTransaction).toHaveBeenCalledWith({
+        purchase,
+        isConsumable: false,
+      });
+      expect(latestHookState?.subscription?.hasSubscription).toBe(false);
+
+      act(() => {
+        tree!.unmount();
+      });
+    },
+    10000
+  );
+
   it('reattaches StoreKit purchase listeners after teardown and reconnect', async () => {
     function ToggleHarness({ enabled }: { enabled: boolean }) {
       latestHookState = useAppleIapSubscription({
@@ -639,7 +699,7 @@ describe('apple IAP subscription helpers', () => {
 
     await expect(subscribePromise).resolves.toBe('error');
     expect(latestHookState?.error).toBe(
-      'Apple server verification is temporarily unavailable. Your purchase has not synced yet. Pull to refresh or use Restore Purchases in a moment.'
+      'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.'
     );
 
     await act(async () => {
@@ -648,7 +708,7 @@ describe('apple IAP subscription helpers', () => {
     });
 
     expect(latestHookState?.error).toBe(
-      'Apple server verification is temporarily unavailable. Your purchase has not synced yet. Pull to refresh or use Restore Purchases in a moment.'
+      'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.'
     );
 
     act(() => {

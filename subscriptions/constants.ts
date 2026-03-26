@@ -24,6 +24,8 @@ export interface SubscriptionProduct {
 
 export const SUBSCRIPTION_GROUP = 'Pryv';
 export const SUBSCRIPTION_DURATION = '1 Month';
+export const APPLE_PURCHASE_SYNC_PENDING_MESSAGE =
+  'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.';
 
 export const TIER_TO_PRODUCT_ID: Record<Tier, string> = {
   basic: 'pryv.basic',
