@@ -12,8 +12,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   TouchableOpacity,
-  Modal,
-  Pressable,
   Text,
   AppState,
   AppStateStatus,
@@ -66,6 +64,8 @@ import type { PendingPromptRequest } from '@/utils/pendingPromptRequests';
 
 const WALLET_RECONNECTING_MESSAGE =
   'Wallet reconnecting... you can keep typing; send unlocks automatically.';
+const SUBSCRIPTION_CHECKING_MESSAGE =
+  'Checking your subscription status. Please wait a moment.';
 const INTERRUPTED_PROMPT_MESSAGE = 'Connection interrupted. Please retry.';
 
 type InlinePiiPreviewMode = 'manual' | 'required';
@@ -101,7 +101,11 @@ export default function ChatScreen() {
     canSignAuthenticatedRequests,
     isWalletAutoConnecting,
   } = useAccount();
-  const { subscription: subscriptionAccess } = useSubscriptionContext();
+  const {
+    subscription: subscriptionAccess,
+    checking: isSubscriptionChecking,
+    isLoading: isSubscriptionLoading,
+  } = useSubscriptionContext();
   const { colorScheme, setThemeMode } = useTheme();
   const chatIdRef = useRef<string | null>(null);
   const lastPromptTitleRef = useRef('New chat');
@@ -222,11 +226,20 @@ export default function ChatScreen() {
   const backgroundAbortedRef = useRef(false);
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
-  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const hasActiveSubscription = hasPaidEntitlement(subscriptionAccess);
+  const isSubscriptionGatePending =
+    isAuthenticated &&
+    isWalletReadyForChat &&
+    (isSubscriptionChecking || isSubscriptionLoading);
+  const requiresPaidPlanToSend =
+    isAuthenticated &&
+    !isSubscriptionGatePending &&
+    !hasActiveSubscription;
   const isSubscriptionBlocked =
-    !hasActiveSubscription &&
-    (Boolean(limitInfo?.limitReached) || entitlementState?.state === 'subscription_required');
+    requiresPaidPlanToSend ||
+    (!hasActiveSubscription &&
+      (Boolean(limitInfo?.limitReached) ||
+        entitlementState?.state === 'subscription_required'));
   const shouldShowThinking = shouldShowThinkingAnimation({
     asyncPending,
     status,
@@ -236,6 +249,18 @@ export default function ChatScreen() {
   const resetInlinePreviewState = useCallback(() => {
     setInlinePreviewState(null);
   }, []);
+
+  const openSubscriptionPaywall = useCallback(
+    (message = 'Subscription required to send messages. View plans to continue.') => {
+      setPromptStatus({
+        type: 'error',
+        message,
+      });
+      setDrawerPanel('subscription');
+      setIsDrawerOpen(true);
+    },
+    []
+  );
 
   const normalizedRouteChatId = useMemo(() => {
     const rawChatId = params?.chatId;
@@ -607,10 +632,7 @@ export default function ChatScreen() {
     }
 
     if (entitlementState.state === 'subscription_required') {
-      setPromptStatus({
-        type: 'error',
-        message: 'Subscription required to send messages. View plans to continue.',
-      });
+      openSubscriptionPaywall();
       return;
     }
 
@@ -620,14 +642,13 @@ export default function ChatScreen() {
         message: 'We could not verify your subscription. Please retry in a moment.',
       });
     }
-  }, [entitlementState]);
+  }, [entitlementState, openSubscriptionPaywall]);
 
   useEffect(() => {
     if (!hasActiveSubscription) {
       return;
     }
 
-    setShowUpgradeModal(false);
     setPromptStatus((current) => {
       if (!current) {
         return null;
@@ -790,13 +811,17 @@ export default function ChatScreen() {
       return;
     }
 
-    if (isSubscriptionBlocked) {
-      console.warn('🚫 [CHAT SCREEN] Usage limit reached - blocking submission');
+    if (isSubscriptionGatePending) {
       setPromptStatus({
-        type: 'error',
-        message: 'Subscription required to send messages. View plans to continue.',
+        type: 'info',
+        message: SUBSCRIPTION_CHECKING_MESSAGE,
       });
-      setShowUpgradeModal(true);
+      return;
+    }
+
+    if (isSubscriptionBlocked) {
+      console.warn('🚫 [CHAT SCREEN] Subscription gate blocked submission');
+      openSubscriptionPaywall();
       return;
     }
 
@@ -959,12 +984,16 @@ export default function ChatScreen() {
       return;
     }
 
-    if (isSubscriptionBlocked) {
+    if (isSubscriptionGatePending) {
       setPromptStatus({
-        type: 'error',
-        message: 'Subscription required to send messages. View plans to continue.',
+        type: 'info',
+        message: SUBSCRIPTION_CHECKING_MESSAGE,
       });
-      setShowUpgradeModal(true);
+      return;
+    }
+
+    if (isSubscriptionBlocked) {
+      openSubscriptionPaywall();
       return;
     }
 
@@ -1183,8 +1212,10 @@ export default function ChatScreen() {
     inlinePreviewState,
     input,
     isSubscriptionBlocked,
+    isSubscriptionGatePending,
     isWalletReadyForChat,
     markPendingRequestRecovering,
+    openSubscriptionPaywall,
     registerPendingTitle,
     rememberPendingRequest,
     resetInlinePreviewState,
@@ -2215,8 +2246,7 @@ export default function ChatScreen() {
               <TouchableOpacity
                 onPress={() => {
                   hapticLight();
-                  setDrawerPanel('subscription');
-                  setIsDrawerOpen(true);
+                  openSubscriptionPaywall();
                 }}
                 style={[styles.subscriptionBannerButton, { backgroundColor: brandBlue }]}
               >
@@ -2316,7 +2346,7 @@ export default function ChatScreen() {
               disabled={
                 !isAuthenticated || isAnotherChatStreaming
               }
-              sendDisabled={!isWalletReadyForChat}
+              sendDisabled={!isWalletReadyForChat || isSubscriptionGatePending}
               onPressPiiSettings={() => setShowPiiModal(true)}
               piiEnabled={piiEnabled}
               piiCount={piiSettings.entities.length}
@@ -2363,45 +2393,6 @@ export default function ChatScreen() {
           toggleEntity={handleToggleEntity}
           toggleRequireApproval={handleToggleRequireApproval}
         />
-
-        <Modal
-          visible={showUpgradeModal}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setShowUpgradeModal(false)}
-        >
-          <Pressable style={styles.upgradeModalOverlay} onPress={() => setShowUpgradeModal(false)}>
-            <Pressable
-              onPress={(event) => event.stopPropagation()}
-              style={[styles.upgradeModalContent, { backgroundColor: card, borderColor: border }]}
-            >
-              <Text style={[styles.upgradeModalTitle, { color: text }]}>Subscription required</Text>
-              <Text style={[styles.upgradeModalDescription, { color: subtleText }]}>
-                You can type and review your prompt, but sending messages requires an active subscription.
-              </Text>
-              <View style={styles.upgradeModalActions}>
-                <TouchableOpacity
-                  style={[styles.upgradeModalButtonSecondary, { borderColor: border }]}
-                  onPress={() => setShowUpgradeModal(false)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.upgradeModalButtonSecondaryText, { color: text }]}>Not now</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.upgradeModalButtonPrimary, { backgroundColor: brandBlue }]}
-                  onPress={() => {
-                    setShowUpgradeModal(false);
-                    setDrawerPanel('subscription');
-                    setIsDrawerOpen(true);
-                  }}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.upgradeModalButtonPrimaryText}>View Plans</Text>
-                </TouchableOpacity>
-              </View>
-            </Pressable>
-          </Pressable>
-        </Modal>
       </SafeAreaView>
     </GestureDetector>
   );

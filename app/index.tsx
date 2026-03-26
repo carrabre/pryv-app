@@ -1,18 +1,19 @@
-/**
- * Index Screen
- * Redirects to appropriate screen based on auth state
- */
-
 import { Redirect } from 'expo-router';
+
 import { LoadingScreen } from '@/components/LoadingScreen';
 import { useAccount } from '@/providers/AccountProvider';
+import { HomeScreen } from '@/screens/HomeScreen';
 
 export default function Index() {
-  const { hasResolvedAuth } = useAccount();
+  const { hasResolvedAuth, isAuthenticated } = useAccount();
 
   if (!hasResolvedAuth) {
     return <LoadingScreen />;
   }
 
-  return <Redirect href="/chat" />;
+  if (isAuthenticated) {
+    return <Redirect href="/chat" />;
+  }
+
+  return <HomeScreen />;
 }

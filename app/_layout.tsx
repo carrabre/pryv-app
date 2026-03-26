@@ -180,14 +180,16 @@ export function RootLayoutNav() {
 		const inAuthGroup = firstSegment === 'login';
 		const inCompatibilityRoute =
 			firstSegment === "manage" || firstSegment === "subscription";
-		const allowGuestRoute =
-			firstSegment === undefined ||
-			firstSegment === "chat" ||
-			inAuthGroup ||
-			inCompatibilityRoute;
+		const inPublicHomeRoute = firstSegment === undefined;
+		const allowGuestRoute = inPublicHomeRoute || inAuthGroup;
+
+		if (!isAuthenticated && (firstSegment === 'chat' || inCompatibilityRoute)) {
+			router.replace('/');
+			return;
+		}
 
 		if (!isAuthenticated && !allowGuestRoute) {
-			router.replace('/chat');
+			router.replace('/');
 			return;
 		}
 

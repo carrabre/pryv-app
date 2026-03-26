@@ -252,8 +252,8 @@ export function SubscriptionScreen() {
     : subscriptionUnavailableInThisBuild
     ? 'Subscriptions Unavailable'
     : canRestore
-    ? 'Choose an Apple Plan'
-    : 'Choose a Paid Plan';
+    ? 'Purchase an Apple Plan'
+    : 'Purchase a Paid Plan';
   const screenSubtitle = isSubscriptionStatePending
     ? 'We are reconnecting your wallet to refresh billing state before showing purchase or management options.'
     : stripeManagedAccount
@@ -264,7 +264,7 @@ export function SubscriptionScreen() {
     ? 'New subscriptions are disabled in this build. Existing Stripe subscribers can still manage billing from the app.'
     : canRestore
     ? 'New iPhone subscriptions use Apple In-App Purchase. If this account already has a web Stripe subscription, the app will unlock automatically instead of offering Apple checkout.'
-    : 'Pryv is paid-only. Subscribe to unlock chat access.';
+    : 'Pryv is paid-only. Purchase a plan to unlock chat access.';
 
   const handleSubscribe = async (tier: Tier, priceId?: string) => {
     if (!isAuthenticated) {
@@ -306,7 +306,7 @@ export function SubscriptionScreen() {
         await Promise.all([refresh(), refreshUser()]);
         Alert.alert(
           'Subscription Updated',
-          'Thank you for subscribing! Your subscription will be active shortly.',
+          'Thank you for purchasing. Your subscription will be active shortly.',
           [{ text: 'OK' }]
         );
       } else if (result === 'cancelled') {
