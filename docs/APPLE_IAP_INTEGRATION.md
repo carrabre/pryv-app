@@ -29,7 +29,7 @@ The client uses [`react-native-iap@14`](https://github.com/dooboolab/react-nativ
 
 1. Call `initConnection()` on startup and fetch metadata for `pryv.basic` and `pryv.pro`.
 2. Generate (or load) a stable `appAccountToken` per user hash so App Store Server Notifications can map back to Pryv users.
-3. Request purchases with `requestSubscription({ sku, appAccountToken })`.
+3. Request purchases with `requestPurchase({ request: { apple: { sku, appAccountToken }}})`.
 4. Convert StoreKit 2 transactions to JWS blobs via `getTransactionJwsIOS`.
 5. Send the signed transaction to `POST https://api.pryv.ai/apple-iap/verify`.
 6. Refresh UI state using `GET https://api.pryv.ai/subscription-status?userId=<hash>&walletAddress=<address>&message=<authMessage>&signature=<signature>` (message format: `Pryv TEE | action=subscription_status | nonce=... | ts=...`).
@@ -73,6 +73,7 @@ On non-iOS builds everything falls back to the previous Stripe deep-link flow.
 
 ```
 EXPO_PUBLIC_APPLE_IAP_ENABLED=true   # default; set to 'false' to force Stripe even on iOS
+EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox
 EXPO_PUBLIC_TEE_ENCLAVE_URL=https://api.pryv.ai
 EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID=price_xxx   # still required for Stripe platforms
 EXPO_PUBLIC_STRIPE_PRO_PRICE_ID=price_yyy
@@ -80,16 +81,25 @@ EXPO_PUBLIC_STRIPE_PRO_PRICE_ID=price_yyy
 
 Setting `EXPO_PUBLIC_APPLE_IAP_ENABLED=false` is useful if you need to ship a build before App Store Connect products are ready. The hook will automatically fall back to Stripe in that scenario.
 
+Use `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox` for development and TestFlight, and `Production` for App Store release builds. The EAS profiles in `eas.json` now set those values explicitly, including a dedicated `testflight` profile for App Store-distributed beta builds.
+
 ---
 
 ## 6. Testing
 
 1. **Create a StoreKit Configuration** in Xcode with the Pryv products. Point your simulator/dev client to it via `Scheme → Edit Scheme → Run → Options → StoreKit Configuration`.
-2. Build an Expo Dev Client (`yarn ios` or `eas build --profile development --platform ios`). Pure Expo Go does **not** bundle the native `react-native-iap` module.
-3. In the app, sign in, navigate to `/subscription`, and purchase `Pryv Basic` or `Pryv Pro`.
-4. After Apple confirms the purchase, the app sends the StoreKit JWS to `/apple-iap/verify`. The backend will return the canonical entitlement JSON, which instantly updates the UI.
-5. Test “Restore purchases” by uninstalling/reinstalling or logging out, then using the restore button. You should see the UI refresh without buying again.
-6. Monitor backend logs for `/apple-iap/verify` and `/subscription-status` along with App Store Server Notifications.
+2. Build an Expo Dev Client (`yarn ios` or `eas build --profile development --platform ios`) for local/native checks, or use `eas build --profile testflight --platform ios` for the real TestFlight sandbox path. Pure Expo Go does **not** bundle the native `react-native-iap` module.
+3. Use `https://api.pryv.ai` for `EXPO_PUBLIC_TEE_ENCLAVE_URL` when testing Apple purchase verification or restore. Loopback and LAN backends are intentionally rejected by the Apple subscription hook.
+4. In the app, sign in, navigate to `/subscription`, and purchase `Pryv Basic` or `Pryv Pro`.
+5. After Apple confirms the purchase, the app sends the StoreKit JWS to `/apple-iap/verify`. The backend will return the canonical entitlement JSON, which instantly updates the UI.
+6. Test “Restore purchases” by uninstalling/reinstalling or logging out, then using the restore button. You should see the UI refresh without buying again.
+7. Monitor backend logs for `/apple-iap/verify` and `/subscription-status` along with App Store Server Notifications.
+
+Important testing boundary:
+
+- Xcode-local StoreKit configuration is supported for UI and native purchase-flow checks.
+- Xcode-local StoreKit transactions are not supported for backend receipt verification.
+- End-to-end billing verification must use real Apple Sandbox, TestFlight, or App Store transactions.
 
 **Architecture note:** `react-native-iap@14` ships NitroModules. Android stays on React Native's new architecture, but iOS is intentionally pinned to the legacy architecture in this repo because `whisper.rn@0.5.5` does not currently generate a working iOS TurboModule build on React Native 0.79. Nitro still works on iOS through the legacy bridge fallback, so purchases remain functional. After changing native dependencies, regenerate the native projects:
 
@@ -100,6 +110,8 @@ yarn ios                # or eas build --profile development --platform ios
 ```
 
 Skip these steps and the dev client can fail to load updated Nitro/native modules.
+
+The generated iOS project also preserves the In-App Purchase capability through `plugins/withAppleIapCapability.js`, so `expo prebuild --clean` keeps the target metadata aligned with Apple IAP requirements.
 
 ---
 

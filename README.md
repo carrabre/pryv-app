@@ -97,11 +97,14 @@ EXPO_PUBLIC_THIRDWEB_CLIENT_ID=your_client_id
 EXPO_PUBLIC_TEE_ENCLAVE_URL=http://127.0.0.1:8787
 ```
 
+Use a public Apple-IAP-enabled backend for iOS billing work. Local loopback backends are fine for general app development, but Apple purchase verification and restore flows should point at `https://api.pryv.ai`.
+
 Useful optional values:
 
 ```env
 EXPO_PUBLIC_APP_SCHEME=pryvapp
 EXPO_PUBLIC_APPLE_IAP_ENABLED=true
+EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox
 EXPO_PUBLIC_STRIPE_CHECKOUT_ENABLED=true
 EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID=price_basic
 EXPO_PUBLIC_STRIPE_PRO_PRICE_ID=price_pro
@@ -145,10 +148,18 @@ Common EAS commands:
 ```bash
 eas build --platform ios --profile development
 eas build --platform ios --profile preview
+eas build --platform ios --profile testflight
 eas build --platform ios --profile production
 ```
 
-`eas.json` also includes a `local` profile for simulator-oriented local builds.
+`eas.json` pins Apple IAP to `Sandbox` for `local`, `development`, `preview`, and `testflight`, and to `Production` for the `production` profile.
+
+For iOS purchase testing:
+
+- Xcode-local StoreKit configuration is useful for UI and native module checks.
+- Use `eas build --platform ios --profile testflight` when you want the real App Store-distributed beta path for Apple Sandbox purchases.
+- End-to-end backend verification is only supported for real Apple Sandbox, TestFlight, or App Store transactions.
+- The generated iOS project keeps the In-App Purchase capability enabled through the local Expo config plugin in `plugins/withAppleIapCapability.js`.
 
 ## Reference backend
 

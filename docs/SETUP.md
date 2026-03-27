@@ -21,6 +21,8 @@ EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend.com
 
 # Optional: force Stripe flow even on iOS
 # EXPO_PUBLIC_APPLE_IAP_ENABLED=false
+# Apple Sandbox for development/TestFlight, Production for App Store release
+EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox
 ```
 
 ## 2. Install Dependencies
@@ -45,6 +47,10 @@ npm install --legacy-peer-deps
 > (cd ios && pod install) # ensures Pods pick up new modules
 > yarn ios                # rebuild the dev client / run on simulator
 > ```
+>
+> Apple IAP note:
+> - Keep `EXPO_PUBLIC_TEE_ENCLAVE_URL` on a public Apple-enabled backend such as `https://api.pryv.ai` when testing purchases or restores on iOS.
+> - Xcode-local StoreKit configuration is useful for UI and native testing, but it is not supported for backend receipt verification.
 
 ### Start Metro bundler:
 ```bash
@@ -109,6 +115,8 @@ expo start -c
 - Add your own branding/logo
 - Configure additional AI models in `constants/models.ts`
 - If you plan to test in-app purchases, build an Expo Dev Client with StoreKit support (`yarn expo run:ios`) so `react-native-iap` can access native APIs.
+- For a real TestFlight Apple Sandbox run, use `eas build --platform ios --profile testflight` so the beta build stays on `Sandbox` while the release profile remains `Production`.
+- The generated iOS project keeps the In-App Purchase capability enabled through `plugins/withAppleIapCapability.js`, so re-running prebuild preserves the native Apple IAP setup.
 
 ## Getting Help
 
@@ -121,4 +129,3 @@ If you encounter issues:
 ---
 
 Happy coding! 🚀
-

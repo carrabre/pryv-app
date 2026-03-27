@@ -23,6 +23,21 @@ This document lists all environment variables required to run the PryvChat mobil
 - **Description:** Base URL for the TEE (Trusted Execution Environment) backend API
 - **Example:** `EXPO_PUBLIC_TEE_ENCLAVE_URL=https://api.pryv.com`
 - **Note:** Do not include a trailing slash
+- **Apple IAP note:** For iOS purchase verification and restore flows, use a public Apple-enabled backend such as `https://api.pryv.ai`. Loopback or LAN URLs are intentionally blocked by the Apple subscription hook.
+
+#### `EXPO_PUBLIC_APPLE_IAP_ENABLED`
+- **Required:** No
+- **Type:** Boolean string (`true`/`false`)
+- **Default:** `true`
+- **Description:** Enables native Apple IAP on iOS. Set to `false` only if you need to force Stripe or hide Apple billing while App Store Connect products are not ready.
+- **Example:** `EXPO_PUBLIC_APPLE_IAP_ENABLED=true`
+
+#### `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT`
+- **Required:** No
+- **Type:** `Sandbox` or `Production`
+- **Default:** `Sandbox` in development, `Production` otherwise
+- **Description:** Controls which Apple environment the app sends to `/apple-iap/verify`. Use `Sandbox` for development and TestFlight builds, and `Production` for App Store release builds.
+- **Example:** `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox`
 
 #### `EXPO_PUBLIC_APP_SCHEME`
 - **Required:** No
@@ -79,6 +94,12 @@ EXPO_PUBLIC_THIRDWEB_CLIENT_ID=your_thirdweb_client_id_here
 # URL for the TEE (Trusted Execution Environment) backend
 EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-backend-api.com
 
+# Apple billing
+# Keep Apple IAP enabled on iOS unless you need to force the Stripe fallback.
+EXPO_PUBLIC_APPLE_IAP_ENABLED=true
+# Use Sandbox for development/TestFlight, Production for App Store release.
+EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox
+
 # App URL Scheme for Deep Linking
 # Used for Stripe payment redirects and other navigation
 # Should match the "scheme" value in app.json
@@ -111,7 +132,9 @@ Edit `.env` and replace the placeholder values:
 
 ```bash
 EXPO_PUBLIC_THIRDWEB_CLIENT_ID=your_actual_client_id
-EXPO_PUBLIC_TEE_ENCLAVE_URL=https://your-actual-backend.com
+EXPO_PUBLIC_TEE_ENCLAVE_URL=https://api.pryv.ai
+EXPO_PUBLIC_APPLE_IAP_ENABLED=true
+EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox
 EXPO_PUBLIC_APP_SCHEME=pryvapp
 ```
 
@@ -133,6 +156,7 @@ npx expo start --clear
 // In any TypeScript file
 const clientId = process.env.EXPO_PUBLIC_THIRDWEB_CLIENT_ID;
 const backendUrl = process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL;
+const appleIapEnvironment = process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT;
 const appScheme = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
 ```
 
@@ -220,7 +244,8 @@ Configure in `eas.json`:
   "build": {
     "production": {
       "env": {
-        "EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.com"
+        "EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.com",
+        "EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Production"
       }
     }
   }

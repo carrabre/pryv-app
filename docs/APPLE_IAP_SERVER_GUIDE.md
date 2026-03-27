@@ -61,21 +61,25 @@ Add the following env vars to your server deployment:
 ```
 APPLE_IAP_ENABLED=true
 APPLE_APP_BUNDLE_ID=ai.pryv...
-APPLE_APP_APPLE_ID=1234567890
+APPLE_APP_ID=1234567890
+APPLE_ENV_DEFAULT=Production
 
 # App Store Server API credentials
 APPLE_IAP_KEY_ID=...
 APPLE_IAP_ISSUER_ID=...
 APPLE_IAP_PRIVATE_KEY='-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----'
-
-# App Store Server Notifications (ASSN v2)
-APPLE_IAP_NOTIFICATION_SECRET=shared-secret
 ```
 
 Uses:
 - Build JWTs for App Store Server API (`/inApps/v1/history` etc.).
-- Validate ASSN webhooks.
+- Pick the default Apple verification environment for the server.
 - Feature-flag rollout (`APPLE_IAP_ENABLED`).
+
+Operational note:
+
+- Use `APPLE_ENV_DEFAULT=Sandbox` only for local or dedicated sandbox deployments.
+- Use `APPLE_ENV_DEFAULT=Production` for deployed production backends.
+- TestFlight purchases still arrive as sandbox transactions, so the mobile build should send `Sandbox` during TestFlight testing even when the backend is otherwise production-like.
 
 ---
 
@@ -241,15 +245,13 @@ Expose a webhook to keep records in sync even when the user manages subscription
 
 ```
 POST /apple-iap/notifications
-Headers: 
-  X-Apple-Notification-Secret: APPLE_IAP_NOTIFICATION_SECRET
 Body:
   { "signedPayload": "<JWS>" }
 ```
 
 Handler outline:
 
-1. Verify secret header + JWS (Apple root certificates).
+1. Verify the JWS with Apple root certificates.
 2. Extract `notificationType`, `subtype`, `data.originalTransactionId`, `data.appAccountToken`, `data.signedTransactionInfo.signedTransaction`.
 3. Resolve `userId` via:
    - App account token lookup (`app_account_token` stored when user buys).
