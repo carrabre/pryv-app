@@ -9,10 +9,15 @@
 			},
 			"ios": {
 				"simulator": true
+			},
+			"env": {
+				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
+				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
 			}
 		},
 		"development": {
 			"env": {
+				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
 				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
 			},
 			"developmentClient": true,
@@ -20,12 +25,20 @@
 		},
 		"preview": {
 			"env": {
+				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
 				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
 			},
 			"distribution": "internal"
 		},
+		"testflight": {
+			"env": {
+				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
+				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
+			}
+		},
 		"production": {
 			"env": {
+				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Production",
 				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
 			}
 		}

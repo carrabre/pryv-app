@@ -90,4 +90,33 @@ describe('subscription purchase platform', () => {
     expect(resolveAppleEnvironment('Sandbox')).toBe('Sandbox');
     expect(resolveAppleEnvironment('Production')).toBe('Production');
   });
+
+  it('derives the default Apple IAP environment from EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT', () => {
+    const originalEnv = process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT;
+
+    try {
+      process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT = 'Production';
+      jest.resetModules();
+
+      jest.isolateModules(() => {
+        const constants = require('@/subscriptions/constants');
+        expect(constants.DEFAULT_APPLE_ENVIRONMENT).toBe('Production');
+      });
+
+      process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT = 'Sandbox';
+      jest.resetModules();
+
+      jest.isolateModules(() => {
+        const constants = require('@/subscriptions/constants');
+        expect(constants.DEFAULT_APPLE_ENVIRONMENT).toBe('Sandbox');
+      });
+    } finally {
+      if (originalEnv === undefined) {
+        delete process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT;
+      } else {
+        process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT = originalEnv;
+      }
+      jest.resetModules();
+    }
+  });
 });
