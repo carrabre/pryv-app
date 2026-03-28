@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState, type ReactNode } from 'react';
+import React, { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -161,6 +162,7 @@ export function AuthSheet({
   const insets = useSafeAreaInsets();
   const { account, hasResolvedAuth, isLoading, isWalletAutoConnecting } = useAccount();
   const { connect, isConnecting } = useConnect();
+  const scrollViewRef = useRef<ScrollView>(null);
   const emailInputRef = useRef<TextInput>(null);
   const codeInputRef = useRef<TextInput>(null);
   const [emailPanelState, setEmailPanelState] = useState<EmailPanelState>('closed');
@@ -189,6 +191,12 @@ export function AuthSheet({
   const normalizedEmail = emailAddress.trim();
   const hasSocialProviders = SOCIAL_AUTH_TILES.length > 0;
 
+  const scrollEmailPanelIntoView = useCallback((animated = true) => {
+    requestAnimationFrame(() => {
+      scrollViewRef.current?.scrollToEnd({ animated });
+    });
+  }, []);
+
   useEffect(() => {
     if (emailPanelState === 'closed' || showAuthProgress) {
       return;
@@ -197,13 +205,31 @@ export function AuthSheet({
     const timeoutId = setTimeout(() => {
       if (emailPanelState === 'verify') {
         codeInputRef.current?.focus();
-        return;
+      } else {
+        emailInputRef.current?.focus();
       }
-      emailInputRef.current?.focus();
+      scrollEmailPanelIntoView(false);
     }, 80);
 
     return () => clearTimeout(timeoutId);
-  }, [emailPanelState, showAuthProgress]);
+  }, [emailPanelState, scrollEmailPanelIntoView, showAuthProgress]);
+
+  useEffect(() => {
+    if (emailPanelState === 'closed') {
+      return;
+    }
+
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const keyboardListener = Keyboard.addListener(showEvent, () => {
+      setTimeout(() => {
+        scrollEmailPanelIntoView();
+      }, Platform.OS === 'ios' ? 70 : 130);
+    });
+
+    return () => {
+      keyboardListener.remove();
+    };
+  }, [emailPanelState, scrollEmailPanelIntoView]);
 
   const closeEmailPanel = () => {
     setEmailPanelState('closed');
@@ -357,7 +383,7 @@ export function AuthSheet({
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={0}
+        keyboardVerticalOffset={Math.max(insets.bottom, 10)}
         style={styles.keyboardAvoidingView}
       >
         <Pressable
@@ -380,14 +406,16 @@ export function AuthSheet({
             ]}
           >
             <ScrollView
+              ref={scrollViewRef}
+              automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
               bounces={false}
               contentContainerStyle={[
                 styles.sheetContent,
                 {
-                  paddingBottom: Math.max(insets.bottom + 18, 24),
+                  paddingBottom: Math.max(insets.bottom + 28, 36),
                 },
               ]}
-              keyboardDismissMode="on-drag"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
@@ -502,6 +530,9 @@ export function AuthSheet({
                         editable={!isBusy && emailPanelState !== 'verify'}
                         keyboardType="email-address"
                         onChangeText={setEmailAddress}
+                        onFocus={() => {
+                          scrollEmailPanelIntoView();
+                        }}
                         onSubmitEditing={() => {
                           if (emailPanelState !== 'verify') {
                             void handleSendEmailCode();
@@ -534,6 +565,9 @@ export function AuthSheet({
                           maxLength={EMAIL_CODE_LENGTH}
                           onChangeText={(value) => {
                             setVerificationCode(value.replace(/\D/g, '').slice(0, EMAIL_CODE_LENGTH));
+                          }}
+                          onFocus={() => {
+                            scrollEmailPanelIntoView();
                           }}
                           onSubmitEditing={() => {
                             void handleVerifyEmailCode();

@@ -17,7 +17,7 @@ export function PryvLogo({
   glow = false,
   radius,
 }: PryvLogoProps) {
-  const resolvedRadius = radius ?? Math.min(22, Math.max(14, Math.round(size * 0.4)));
+  const resolvedRadius = radius ?? Math.min(32, Math.max(16, Math.round(size * 0.32)));
 
   return (
     <View
