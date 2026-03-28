@@ -23,6 +23,8 @@ import {
   APPLE_IAP_ENABLED,
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   DEFAULT_APPLE_ENVIRONMENT,
+  getExistingSubscriptionMessage,
+  isExistingSubscriptionErrorMessage,
   SUBSCRIPTION_PRODUCTS,
   TIER_TO_PRODUCT_ID,
   isIos,
@@ -1546,33 +1548,63 @@ export function useAppleIapSubscription({
         throw new Error('Apple subscriptions not available');
       }
 
-      if (hasStripeEntitlement) {
-        try {
-          debugLog(
-            '[IAP] Stripe subscription detected – opening customer portal instead of Apple purchase'
+      const localSubscriptionMessage = subscription?.hasSubscription
+        ? getExistingSubscriptionMessage(subscription.provider)
+        : null;
+
+      if (localSubscriptionMessage) {
+        pushDiagnostic(
+          'warn',
+          'purchase',
+          'Blocked Apple purchase because the account already has an active subscription',
+          {
+            provider: subscription?.provider ?? null,
+            source: 'local_state',
+          }
+        );
+        setError(localSubscriptionMessage);
+        throw new Error(localSubscriptionMessage);
+      }
+
+      try {
+        const latestEntitlement = await fetchBestServerEntitlement();
+        const latestStatus = mapEntitlementToSubscriptionStatus(latestEntitlement);
+
+        applyEntitlementResponse(latestEntitlement);
+
+        if (latestStatus.hasSubscription) {
+          const existingSubscriptionMessage = getExistingSubscriptionMessage(
+            latestStatus.provider
           );
           pushDiagnostic(
-            'info',
+            'warn',
             'purchase',
-            'Opening Stripe billing portal instead of Apple purchase because Stripe owns billing'
+            'Blocked Apple purchase because the server already reports a paid subscription',
+            {
+              provider: latestStatus.provider ?? null,
+              source: 'server_refresh',
+            }
           );
-          await openStripePortal();
-          return 'success';
-        } catch (err: any) {
-          console.error(
-            '[IAP] Failed to open Stripe customer portal from subscribe() guard',
-            err
-          );
-          pushDiagnostic('error', 'purchase', 'Failed to open Stripe billing portal', {
-            message: err?.message ?? String(err),
-          });
-          setError(err?.message || 'Unable to open Stripe customer portal');
-          Alert.alert(
-            'Subscription Error',
-            err?.message || 'Unable to open Stripe portal'
-          );
-          return 'error';
+          setError(existingSubscriptionMessage);
+          throw new Error(existingSubscriptionMessage);
         }
+      } catch (preflightError: any) {
+        if (isExistingSubscriptionErrorMessage(preflightError?.message)) {
+          throw preflightError;
+        }
+
+        console.warn(
+          '[IAP] Failed to preflight active subscription state before purchase',
+          preflightError
+        );
+        pushDiagnostic(
+          'warn',
+          'purchase',
+          'Could not confirm the latest subscription state before starting Apple checkout',
+          {
+            message: preflightError?.message ?? String(preflightError),
+          }
+        );
       }
 
       if (!APPLE_IAP_ENABLED) {
@@ -1748,21 +1780,22 @@ export function useAppleIapSubscription({
       }
     },
     [
+      applyEntitlementResponse,
       appleBillingBackendError,
       shouldEnable,
       userId,
       approvedProductIds,
       buildBackendDiagnosticDetails,
+      fetchBestServerEntitlement,
       hasResolvedAppleProductIds,
       purchaseListenersReady,
       productCatalog,
-      storeKitReady,
-      refresh,
-      waitForPurchaseResult,
       settlePendingPurchase,
-      hasStripeEntitlement,
-      openStripePortal,
+      storeKitReady,
       pushDiagnostic,
+      refresh,
+      subscription,
+      waitForPurchaseResult,
     ]
   );
 
