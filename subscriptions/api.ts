@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  attachWalletQueryAuth,
   buildAuthMessage,
+  buildWalletAuthHeaders,
   generateUuid,
 } from '@/utils/api';
 import {
@@ -381,15 +383,18 @@ export async function fetchSubscriptionStatus(
   const signature = await signMessage(authMessage);
   const url = new URL(buildUrl(SUBSCRIPTION_STATUS_PATH));
   url.searchParams.set('userId', userId);
-  url.searchParams.set('walletAddress', normalizedWalletAddress);
-  url.searchParams.set('message', authMessage);
-  url.searchParams.set('signature', signature);
+  attachWalletQueryAuth(url, normalizedWalletAddress, authMessage, signature);
 
   const { response, payload } = await fetchJsonWithTimeout<SubscriptionStatusResponse>({
     url: url.toString(),
     init: {
       headers: {
         Accept: 'application/json',
+        ...(buildWalletAuthHeaders(
+          normalizedWalletAddress,
+          authMessage,
+          signature
+        ) as Record<string, string>),
       },
     },
     timeoutMessage: 'Timed out while checking subscription status. Please try again.',
@@ -424,6 +429,11 @@ export async function createStripePortalSession(params: {
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...(buildWalletAuthHeaders(
+        normalizedWalletAddress,
+        authMessage,
+        signature
+      ) as Record<string, string>),
     },
     body: JSON.stringify({
       userId: params.userId,
@@ -485,6 +495,12 @@ export async function verifyApplePurchase(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(buildWalletAuthHeaders(
+          normalizedWalletAddress,
+          authMessage,
+          signature
+        ) as Record<string, string>),
       },
       body: JSON.stringify(body),
     },

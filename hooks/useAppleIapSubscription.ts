@@ -685,12 +685,8 @@ export function useAppleIapSubscription({
         });
         const entitlement = await fetchBestServerEntitlement();
         const resolvedEntitlement = resolveEffectiveEntitlementState(entitlement);
-        const hasAdvancedTimestamp =
-          previousUpdatedAt === null ||
-          resolvedEntitlement.updatedAt === null ||
-          resolvedEntitlement.updatedAt > previousUpdatedAt;
 
-        if (resolvedEntitlement.hasPaidAccess && hasAdvancedTimestamp) {
+        if (resolvedEntitlement.hasPaidAccess) {
           pushDiagnostic('info', 'status', 'Backend confirmed paid subscription state', {
             previousUpdatedAt,
             updatedAt: resolvedEntitlement.updatedAt,
@@ -714,14 +710,9 @@ export function useAppleIapSubscription({
 
   const confirmPaidServerEntitlement = useCallback(
     async (entitlement?: ServerEntitlementPayload): Promise<PurchaseVerificationOutcome> => {
-      const previousUpdatedAt = lastServerUpdateRef.current;
       const resolvedEntitlement = resolveEffectiveEntitlementState(entitlement);
-      const hasAdvancedTimestamp =
-        previousUpdatedAt === null ||
-        resolvedEntitlement.updatedAt === null ||
-        resolvedEntitlement.updatedAt > previousUpdatedAt;
 
-      if (resolvedEntitlement.hasPaidAccess && hasAdvancedTimestamp) {
+      if (resolvedEntitlement.hasPaidAccess) {
         applyEntitlementResponse(entitlement);
         return 'confirmed_paid';
       }
@@ -736,7 +727,7 @@ export function useAppleIapSubscription({
       );
 
       try {
-        return await pollForUpdatedStatus(previousUpdatedAt);
+        return await pollForUpdatedStatus(lastServerUpdateRef.current);
       } catch (pollError) {
         console.warn(
           '[IAP] Polling did not confirm a paid subscription state',

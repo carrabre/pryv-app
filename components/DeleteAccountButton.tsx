@@ -49,8 +49,8 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
     }
     if (!walletAddress || !signMessage) {
       Alert.alert(
-        'Wallet Required',
-        'Connect your wallet to authorize account deletion.'
+        'Authentication Required',
+        'Reconnect your account to authorize account deletion.'
       );
       return;
     }

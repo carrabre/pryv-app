@@ -11,15 +11,12 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Toast from 'react-native-toast-message';
 
 import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import {
   CheckIcon,
   ChevronDownIcon,
-  CopyIcon,
   LogOutIcon,
   LockIcon,
   MoonIcon,
@@ -82,7 +79,6 @@ export function AccountPanel({
     refreshUser,
     user,
     userHash,
-    walletAddressDisplayString,
   } = useAccount();
   const { deleteAllChats } = useChatHistoryContext();
   const { themeMode, setThemeMode } = useTheme();
@@ -168,24 +164,6 @@ export function AccountPanel({
     }
   }, []);
 
-  const handleCopyWallet = useCallback(async () => {
-    if (!account?.address) {
-      return;
-    }
-    try {
-      await Clipboard.setStringAsync(account.address);
-      Toast.show({
-        type: 'success',
-        text1: 'Wallet copied',
-        text2: account.address,
-        position: 'bottom',
-        visibilityTime: 1800,
-      });
-    } catch {
-      Alert.alert('Copy failed', 'Unable to copy your wallet address right now.');
-    }
-  }, [account?.address]);
-
   const performDeleteAllChats = useCallback(async () => {
     if (!userHash) {
       throw new Error('Missing user ID');
@@ -193,12 +171,7 @@ export function AccountPanel({
     setIsDeletingAllChats(true);
     try {
       await deleteAllChats(userHash);
-      Toast.show({
-        type: 'success',
-        text1: 'All chats deleted',
-        text2: 'Your chat history has been permanently removed.',
-        position: 'bottom',
-      });
+      Alert.alert('All chats deleted', 'Your chat history has been permanently removed.');
     } finally {
       setIsDeletingAllChats(false);
     }
@@ -206,11 +179,11 @@ export function AccountPanel({
 
   const handleDeleteAllChats = useCallback(() => {
     if (!userHash) {
-      Alert.alert('Missing account', 'Connect your wallet to manage chat history.');
+      Alert.alert('Missing account', 'Reconnect your account to manage chat history.');
       return;
     }
     if (!canSignAuthenticatedRequests) {
-      Alert.alert('Wallet required', 'Reconnect your wallet to authorize chat deletion.');
+      Alert.alert('Authentication required', 'Reconnect your account to authorize chat deletion.');
       return;
     }
 
@@ -267,7 +240,7 @@ export function AccountPanel({
     }
 
     if (!canSignAuthenticatedRequests) {
-      Alert.alert('Wallet required', 'Reconnect your wallet before continuing to billing.');
+      Alert.alert('Authentication required', 'Reconnect your account before continuing to billing.');
       return;
     }
 
@@ -311,7 +284,7 @@ export function AccountPanel({
     }
 
     if (!canSignAuthenticatedRequests) {
-      Alert.alert('Wallet required', 'Reconnect your wallet before managing billing.');
+      Alert.alert('Authentication required', 'Reconnect your account before managing billing.');
       return;
     }
 
@@ -711,24 +684,8 @@ export function AccountPanel({
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: text }]}>Account</Text>
             <Text style={[styles.sectionSubtitle, { color: textTertiary }]}>
-              Wallet, chat history, and support
+              Chat history and support
             </Text>
-
-            <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
-              <Text style={[styles.cardTitle, { color: text }]}>Wallet</Text>
-              <TouchableOpacity
-                onPress={() => {
-                  hapticLight();
-                  void handleCopyWallet();
-                }}
-                style={[styles.walletRow, { backgroundColor: surfaceElevated }]}
-              >
-                <Text style={[styles.walletValue, { color: text }]} numberOfLines={1}>
-                  {walletAddressDisplayString || 'Wallet unavailable'}
-                </Text>
-                <CopyIcon size={15} color={iconStrong} />
-              </TouchableOpacity>
-            </View>
 
             <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
               <TouchableOpacity
@@ -1057,21 +1014,6 @@ const styles = StyleSheet.create({
   secondaryButtonText: {
     fontSize: 15,
     fontWeight: '600',
-  },
-  walletRow: {
-    minHeight: 52,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  walletValue: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: -0.2,
   },
   actionRow: {
     minHeight: 76,

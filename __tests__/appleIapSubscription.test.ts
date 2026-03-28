@@ -618,6 +618,51 @@ describe('apple IAP subscription helpers', () => {
     10000
   );
 
+  it('accepts a paid Apple verify response immediately even when updated_at does not advance', async () => {
+    mockFetchSubscriptionStatus.mockResolvedValue({
+      ...baseEntitlement,
+      updated_at: 2,
+    } as never);
+    mockVerifyApplePurchase.mockResolvedValueOnce({
+      ...baseEntitlement,
+      has_subscription: true,
+      provider: 'apple',
+      status: 'active',
+      tier: 'basic',
+      updated_at: 2,
+    } as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    await act(async () => {
+      subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await mockPurchaseUpdatedCallback!(purchase as any);
+      await subscribePromise;
+    });
+
+    await expect(subscribePromise).resolves.toBe('success');
+    expect(latestHookState?.subscription?.hasSubscription).toBe(true);
+    expect(latestHookState?.subscription?.provider).toBe('apple');
+    expect(latestHookState?.error).toBeNull();
+    expect(mockFinishTransaction).toHaveBeenCalledWith({
+      purchase,
+      isConsumable: false,
+    });
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('reattaches StoreKit purchase listeners after teardown and reconnect', async () => {
     function ToggleHarness({ enabled }: { enabled: boolean }) {
       latestHookState = useAppleIapSubscription({
