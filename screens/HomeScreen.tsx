@@ -11,22 +11,14 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 export function HomeScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const canvas = useThemeColor({}, 'canvas');
   const surface = useThemeColor({}, 'surface');
   const border = useThemeColor({}, 'border');
-  const text = useThemeColor({}, 'text');
   const textSecondary = useThemeColor({}, 'textSecondary');
-  const brandGradientStart = useThemeColor({}, 'brandGradientStart');
-  const brandGradientMid = useThemeColor({}, 'brandGradientMid');
-  const brandGradientEnd = useThemeColor({}, 'brandGradientEnd');
-  const heroGlow = useThemeColor(
-    { light: 'rgba(92,190,254,0.16)', dark: 'rgba(92,190,254,0.18)' },
-    'brandBlueMuted'
-  );
-  const heroGlowSoft = useThemeColor(
-    { light: 'rgba(92,190,254,0.1)', dark: 'rgba(92,190,254,0.12)' },
-    'surfaceBrandMuted'
-  );
+  const primaryForeground = useThemeColor({}, 'primaryForeground');
+  const brandBlue = useThemeColor({}, 'brandBlue');
+  const brandGradientStart = useThemeColor({}, 'canvas');
+  const brandGradientMid = useThemeColor({}, 'surfaceBrandMuted');
+  const brandGradientEnd = useThemeColor({}, 'surfaceBrand');
 
   const rawOverlay = params?.overlay;
   const overlay =
@@ -46,10 +38,12 @@ export function HomeScreen() {
   }, [router]);
 
   return (
-    <View style={[styles.screen, { backgroundColor: canvas }]}>
-      <View pointerEvents="none" style={[styles.heroGlowOne, { backgroundColor: heroGlow }]} />
-      <View pointerEvents="none" style={[styles.heroGlowTwo, { backgroundColor: heroGlowSoft }]} />
-
+    <LinearGradient
+      colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
+      start={{ x: 0, y: 0.02 }}
+      end={{ x: 1, y: 1 }}
+      style={styles.screen}
+    >
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
         <View style={styles.content}>
           <View style={[styles.logoShell, { backgroundColor: surface, borderColor: border }]}>
@@ -59,14 +53,9 @@ export function HomeScreen() {
             Private AI chat, built to feel clean and calm from the first screen.
           </Text>
           <TouchableOpacity activeOpacity={0.9} onPress={handleOpenAuth} style={styles.primaryButtonWrap}>
-            <LinearGradient
-              colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
-              start={{ x: 0, y: 0.15 }}
-              end={{ x: 1, y: 0.95 }}
-              style={styles.primaryButton}
-            >
-              <Text style={[styles.primaryButtonText, { color: text }]}>Sign In</Text>
-            </LinearGradient>
+            <View style={[styles.primaryButton, { backgroundColor: brandBlue }]}>
+              <Text style={[styles.primaryButtonText, { color: primaryForeground }]}>Sign In</Text>
+            </View>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -74,7 +63,7 @@ export function HomeScreen() {
       {showAuthOverlay ? (
         <AuthSheet allowDismiss onDismiss={handleDismissAuth} />
       ) : null}
-    </View>
+    </LinearGradient>
   );
 }
 
@@ -91,22 +80,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
     gap: 18,
-  },
-  heroGlowOne: {
-    position: 'absolute',
-    top: 80,
-    right: -42,
-    width: 250,
-    height: 250,
-    borderRadius: 125,
-  },
-  heroGlowTwo: {
-    position: 'absolute',
-    bottom: 110,
-    left: -70,
-    width: 230,
-    height: 230,
-    borderRadius: 115,
   },
   logoShell: {
     borderWidth: 1,
@@ -131,6 +104,8 @@ const styles = StyleSheet.create({
     width: '100%',
     minHeight: 62,
     borderRadius: 22,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#57BCFF',

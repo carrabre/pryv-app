@@ -167,7 +167,6 @@ export default function ChatScreen() {
   const subtleText = useThemeColor({}, 'textSecondary');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const brandBlueStrong = useThemeColor({}, 'brandBlueStrong');
-  const surfaceElevated = useThemeColor({}, 'surfaceElevated');
   const bottomOverlay = useThemeColor({}, 'bottomOverlay');
   const destructive = useThemeColor({}, 'destructive');
 
@@ -2440,6 +2439,7 @@ const styles = StyleSheet.create({
     height: 40,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'transparent',
   },
   messagesContainer: {
     flex: 1,
