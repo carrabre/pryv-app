@@ -81,7 +81,7 @@ EXPO_PUBLIC_STRIPE_PRO_PRICE_ID=price_yyy
 
 Setting `EXPO_PUBLIC_APPLE_IAP_ENABLED=false` is useful if you need to ship a build before App Store Connect products are ready. The hook will automatically fall back to Stripe in that scenario.
 
-Use `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox` for development and TestFlight, and `Production` for App Store release builds. The EAS profiles in `eas.json` now set those values explicitly, including a dedicated `testflight` profile for App Store-distributed beta builds.
+Use `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox` for development and TestFlight, and `Production` for App Store release builds. Set it explicitly for any release-style local/Xcode build too, so billing verification cannot silently fall back to the wrong Apple environment. The EAS profiles in `eas.json` already set those values explicitly, including a dedicated `testflight` profile for App Store-distributed beta builds.
 
 ---
 

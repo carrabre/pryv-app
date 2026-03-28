@@ -88,10 +88,12 @@ export function normalizeAppleEnvironment(
 export function resolveAppleEnvironment(
   rawValue = process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT
 ): AppleEnvironment {
-  return normalizeAppleEnvironment(rawValue) ?? (__DEV__ ? 'Sandbox' : 'Production');
+  return normalizeAppleEnvironment(rawValue) ?? 'Sandbox';
 }
 
 export const DEFAULT_APPLE_ENVIRONMENT = resolveAppleEnvironment();
+export const APPLE_IAP_ENVIRONMENT_IS_EXPLICIT =
+  normalizeAppleEnvironment(process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT) !== null;
 
 export const APPLE_IAP_ENABLED =
   process.env.EXPO_PUBLIC_APPLE_IAP_ENABLED !== 'false';

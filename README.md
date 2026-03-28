@@ -104,6 +104,7 @@ Useful optional values:
 ```env
 EXPO_PUBLIC_APP_SCHEME=pryvapp
 EXPO_PUBLIC_APPLE_IAP_ENABLED=true
+# Set explicitly: Sandbox for local/TestFlight, Production for App Store release.
 EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox
 EXPO_PUBLIC_STRIPE_CHECKOUT_ENABLED=true
 EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID=price_basic

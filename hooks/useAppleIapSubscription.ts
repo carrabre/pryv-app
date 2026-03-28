@@ -20,6 +20,7 @@ import {
 } from 'react-native-iap';
 import { type SubscriptionStatus } from '@/services/stripeService';
 import {
+  APPLE_IAP_ENVIRONMENT_IS_EXPLICIT,
   APPLE_IAP_ENABLED,
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   DEFAULT_APPLE_ENVIRONMENT,
@@ -97,6 +98,10 @@ const APPLE_BACKEND_URL_MISSING_MESSAGE =
   'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.';
 const APPLE_BACKEND_URL_LOCAL_MESSAGE =
   'Apple IAP sync must use https://api.pryv.ai. This build is pointing to a local backend.';
+const APPLE_ENVIRONMENT_UNSET_MESSAGE =
+  'Apple billing is not configured correctly in this build. Set EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT to Sandbox for local/TestFlight or Production for App Store release builds.';
+const APPLE_ENVIRONMENT_DEFAULTED_MESSAGE =
+  'Apple billing environment is not set, so Pryv is defaulting verification to Sandbox. Set EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT explicitly before shipping.';
 const FALLBACK_APPLE_PRODUCT_IDS = Object.values(TIER_TO_PRODUCT_ID);
 const MAX_DIAGNOSTIC_EVENTS = 40;
 
@@ -212,6 +217,8 @@ export function useAppleIapSubscription({
   const subscriptionApiTarget = useMemo(() => resolveSubscriptionApiTarget(), []);
   const shouldEnable = enabled && isIos && Boolean(userId && walletAddress && signMessage);
   const canUseApplePurchaseFlow = shouldEnable && APPLE_IAP_ENABLED;
+  const appleEnvironmentConfigError =
+    !__DEV__ && !APPLE_IAP_ENVIRONMENT_IS_EXPLICIT ? APPLE_ENVIRONMENT_UNSET_MESSAGE : null;
   const appleBillingBackendError = useMemo(() => {
     if (subscriptionApiTarget.isMissing) {
       return APPLE_BACKEND_URL_MISSING_MESSAGE;
@@ -221,6 +228,8 @@ export function useAppleIapSubscription({
     }
     return null;
   }, [subscriptionApiTarget]);
+  const appleBillingConfigError =
+    appleEnvironmentConfigError ?? appleBillingBackendError;
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(
     null
   );
@@ -292,6 +301,8 @@ export function useAppleIapSubscription({
   const buildBackendDiagnosticDetails = useCallback(
     () => ({
       appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
+      appleEnvironmentIsExplicit: APPLE_IAP_ENVIRONMENT_IS_EXPLICIT,
+      environmentConfigError: appleEnvironmentConfigError,
       subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
       subscriptionApiTarget: subscriptionApiTarget.target,
       isLoopbackBackend: subscriptionApiTarget.isLoopback,
@@ -299,6 +310,7 @@ export function useAppleIapSubscription({
     }),
     [
       DEFAULT_APPLE_ENVIRONMENT,
+      appleEnvironmentConfigError,
       subscriptionApiTarget.baseUrl,
       subscriptionApiTarget.isLoopback,
       subscriptionApiTarget.isMissing,
@@ -402,11 +414,31 @@ export function useAppleIapSubscription({
   ]);
 
   useEffect(() => {
+    if (APPLE_IAP_ENVIRONMENT_IS_EXPLICIT || !isIos) {
+      return;
+    }
+
+    pushDiagnostic(
+      __DEV__ ? 'warn' : 'error',
+      'config',
+      __DEV__
+        ? APPLE_ENVIRONMENT_DEFAULTED_MESSAGE
+        : APPLE_ENVIRONMENT_UNSET_MESSAGE,
+      {
+        appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
+        appleEnvironmentIsExplicit: APPLE_IAP_ENVIRONMENT_IS_EXPLICIT,
+      }
+    );
+  }, [pushDiagnostic]);
+
+  useEffect(() => {
     pushDiagnostic('info', 'hook', 'Apple IAP prerequisites evaluated', {
       enabled,
       shouldEnable,
       appleIapEnabled: APPLE_IAP_ENABLED,
       canUseApplePurchaseFlow,
+      appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
+      appleEnvironmentIsExplicit: APPLE_IAP_ENVIRONMENT_IS_EXPLICIT,
       hasUserId: Boolean(userId),
       hasWalletAddress: Boolean(walletAddress),
       hasSignMessage: Boolean(signMessage),
@@ -418,6 +450,7 @@ export function useAppleIapSubscription({
   }, [
     canUseApplePurchaseFlow,
     enabled,
+    DEFAULT_APPLE_ENVIRONMENT,
     pushDiagnostic,
     subscriptionApiTarget.baseUrl,
     subscriptionApiTarget.isLoopback,
@@ -468,6 +501,24 @@ export function useAppleIapSubscription({
     subscriptionApiTarget.isLoopback,
     subscriptionApiTarget.isMissing,
     subscriptionApiTarget.target,
+  ]);
+
+  useEffect(() => {
+    if (!shouldEnable || !appleEnvironmentConfigError) {
+      return;
+    }
+
+    pushDiagnostic(
+      'error',
+      'config',
+      'Apple billing environment is missing for this release-style build',
+      buildBackendDiagnosticDetails()
+    );
+  }, [
+    appleEnvironmentConfigError,
+    buildBackendDiagnosticDetails,
+    pushDiagnostic,
+    shouldEnable,
   ]);
 
   useEffect(() => {
@@ -1202,14 +1253,14 @@ export function useAppleIapSubscription({
         return;
       }
 
-      if (appleBillingBackendError) {
+      if (appleBillingConfigError) {
         pushDiagnostic(
           'error',
           'purchase',
-          'Ignoring StoreKit purchase update because the billing backend target is invalid',
+          'Ignoring StoreKit purchase update because Apple billing is misconfigured',
           buildBackendDiagnosticDetails()
         );
-        setError(appleBillingBackendError);
+        setError(appleBillingConfigError);
         settlePendingPurchase('error');
         return;
       }
@@ -1513,7 +1564,7 @@ export function useAppleIapSubscription({
       }
     },
     [
-      appleBillingBackendError,
+      appleBillingConfigError,
       shouldEnable,
       userId,
       walletAddress,
@@ -1614,15 +1665,15 @@ export function useAppleIapSubscription({
         throw new Error(message);
       }
 
-      if (appleBillingBackendError) {
+      if (appleBillingConfigError) {
         pushDiagnostic(
           'error',
           'purchase',
-          'Apple purchase blocked because the billing backend target is invalid',
+          'Apple purchase blocked because Apple billing is misconfigured',
           buildBackendDiagnosticDetails()
         );
-        setError(appleBillingBackendError);
-        throw new Error(appleBillingBackendError);
+        setError(appleBillingConfigError);
+        throw new Error(appleBillingConfigError);
       }
 
       const tier = params?.tier ?? 'basic';
@@ -1781,7 +1832,7 @@ export function useAppleIapSubscription({
     },
     [
       applyEntitlementResponse,
-      appleBillingBackendError,
+      appleBillingConfigError,
       shouldEnable,
       userId,
       approvedProductIds,
@@ -1851,15 +1902,15 @@ export function useAppleIapSubscription({
       return;
     }
 
-    if (appleBillingBackendError) {
+    if (appleBillingConfigError) {
       pushDiagnostic(
         'error',
         'restore',
-        'Restore blocked because the billing backend target is invalid',
+        'Restore blocked because Apple billing is misconfigured',
         buildBackendDiagnosticDetails()
       );
-      setError(appleBillingBackendError);
-      throw new Error(appleBillingBackendError);
+      setError(appleBillingConfigError);
+      throw new Error(appleBillingConfigError);
     }
 
     setLoading(true);
@@ -1943,7 +1994,7 @@ export function useAppleIapSubscription({
       setLoading(false);
     }
   }, [
-    appleBillingBackendError,
+    appleBillingConfigError,
     shouldEnable,
     userId,
     refresh,
@@ -1975,10 +2026,12 @@ export function useAppleIapSubscription({
         shouldEnable,
         canUseApplePurchaseFlow,
         appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
+        appleEnvironmentIsExplicit: APPLE_IAP_ENVIRONMENT_IS_EXPLICIT,
         subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
         subscriptionApiTarget: subscriptionApiTarget.target,
         isLoopbackBackend: subscriptionApiTarget.isLoopback,
         isMissingBackend: subscriptionApiTarget.isMissing,
+        environmentConfigError: appleEnvironmentConfigError,
         hasUserId: Boolean(userId),
         hasWalletAddress: Boolean(walletAddress),
         hasSignMessage: Boolean(signMessage),
@@ -2002,6 +2055,7 @@ export function useAppleIapSubscription({
         subscriptionProvider: subscription?.provider ?? null,
         subscriptionStatus: subscription?.status ?? null,
         backendTargetError: appleBillingBackendError ?? null,
+        billingConfigError: appleBillingConfigError ?? null,
         lastError: error ?? null,
       },
       events: diagnosticEvents,
@@ -2011,6 +2065,8 @@ export function useAppleIapSubscription({
       shouldEnable,
       canUseApplePurchaseFlow,
       DEFAULT_APPLE_ENVIRONMENT,
+      appleEnvironmentConfigError,
+      appleBillingConfigError,
       subscriptionApiTarget.baseUrl,
       subscriptionApiTarget.isLoopback,
       subscriptionApiTarget.isMissing,
