@@ -88,9 +88,10 @@ describe('subscription purchase platform', () => {
     expect(normalizeAppleEnvironment('testflight')).toBeNull();
   });
 
-  it('prefers explicit Apple IAP environment overrides over __DEV__ defaults', () => {
+  it('prefers explicit Apple IAP environment overrides over the safe fallback', () => {
     expect(resolveAppleEnvironment('Sandbox')).toBe('Sandbox');
     expect(resolveAppleEnvironment('Production')).toBe('Production');
+    expect(resolveAppleEnvironment(undefined)).toBe('Sandbox');
   });
 
   it('builds provider-aware existing subscription messages', () => {
@@ -126,6 +127,16 @@ describe('subscription purchase platform', () => {
       jest.isolateModules(() => {
         const constants = require('@/subscriptions/constants');
         expect(constants.DEFAULT_APPLE_ENVIRONMENT).toBe('Sandbox');
+        expect(constants.APPLE_IAP_ENVIRONMENT_IS_EXPLICIT).toBe(true);
+      });
+
+      delete process.env.EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT;
+      jest.resetModules();
+
+      jest.isolateModules(() => {
+        const constants = require('@/subscriptions/constants');
+        expect(constants.DEFAULT_APPLE_ENVIRONMENT).toBe('Sandbox');
+        expect(constants.APPLE_IAP_ENVIRONMENT_IS_EXPLICIT).toBe(false);
       });
     } finally {
       if (originalEnv === undefined) {

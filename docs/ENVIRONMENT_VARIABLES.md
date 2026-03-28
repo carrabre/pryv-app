@@ -35,8 +35,8 @@ This document lists all environment variables required to run the PryvChat mobil
 #### `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT`
 - **Required:** No
 - **Type:** `Sandbox` or `Production`
-- **Default:** `Sandbox` in development, `Production` otherwise
-- **Description:** Controls which Apple environment the app sends to `/apple-iap/verify`. Use `Sandbox` for development and TestFlight builds, and `Production` for App Store release builds.
+- **Default:** `Sandbox` when unset
+- **Description:** Controls which Apple environment the app sends to `/apple-iap/verify`. Use `Sandbox` for development and TestFlight builds, and `Production` for App Store release builds. Set this explicitly for any release-style iOS build so billing cannot silently drift to the wrong verification environment.
 - **Example:** `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox`
 
 #### `EXPO_PUBLIC_APP_SCHEME`

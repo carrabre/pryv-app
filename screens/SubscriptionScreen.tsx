@@ -54,6 +54,7 @@ const DIAGNOSTIC_KEY_LABELS: Record<string, string> = {
   shouldEnable: 'Apple flow enabled',
   canUseApplePurchaseFlow: 'Apple purchase flow',
   appleEnvironment: 'Apple verify environment',
+  appleEnvironmentIsExplicit: 'Apple environment explicit',
   hasUserId: 'Has user ID',
   hasWalletAddress: 'Wallet connected',
   hasSignMessage: 'Wallet signing ready',
@@ -76,6 +77,8 @@ const DIAGNOSTIC_KEY_LABELS: Record<string, string> = {
   detectedEnvironment: 'Detected transaction environment',
   retriedEnvironment: 'Retried environment',
   attemptedEnvironments: 'Verification attempts',
+  environmentConfigError: 'Environment config error',
+  billingConfigError: 'Billing config error',
   lastError: 'Last error',
 };
 
