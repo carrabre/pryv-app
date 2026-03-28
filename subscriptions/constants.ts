@@ -26,6 +26,8 @@ export const SUBSCRIPTION_GROUP = 'Pryv';
 export const SUBSCRIPTION_DURATION = '1 Month';
 export const APPLE_PURCHASE_SYNC_PENDING_MESSAGE =
   'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.';
+export const GENERIC_EXISTING_SUBSCRIPTION_MESSAGE =
+  'This account already has an active subscription. Use Manage Subscription instead of purchasing again.';
 
 export const TIER_TO_PRODUCT_ID: Record<Tier, string> = {
   basic: 'pryv.basic',
@@ -179,4 +181,34 @@ export function resolveSubscriptionPurchasePlatform(params: {
   }
 
   return stripeCheckoutEnabled ? 'stripe' : 'none';
+}
+
+export function getExistingSubscriptionMessage(provider?: string | null) {
+  const normalizedProvider = String(provider ?? '').trim().toLowerCase();
+
+  if (normalizedProvider === 'apple') {
+    return 'This account already has an active Apple subscription. Open Apple subscription management instead of purchasing again.';
+  }
+
+  if (normalizedProvider === 'stripe') {
+    return 'This account already has an active Stripe subscription. Use Stripe billing management instead of purchasing again.';
+  }
+
+  return GENERIC_EXISTING_SUBSCRIPTION_MESSAGE;
+}
+
+export function isExistingSubscriptionErrorMessage(message?: string | null) {
+  const normalizedMessage = String(message ?? '').trim().toLowerCase();
+
+  if (!normalizedMessage) {
+    return false;
+  }
+
+  return (
+    normalizedMessage.includes('already has an active subscription') ||
+    normalizedMessage.includes('already has an active apple subscription') ||
+    normalizedMessage.includes('already has an active stripe subscription') ||
+    /already.*subscr/i.test(normalizedMessage) ||
+    normalizedMessage.includes('active subscription')
+  );
 }

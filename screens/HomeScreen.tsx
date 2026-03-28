@@ -6,12 +6,27 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthSheet } from '@/components/AuthSheet';
 import { PryvLogo } from '@/components/PryvLogo';
-
-const HOME_GRADIENT = ['#EDF9FF', '#CDEEFF', '#95D6FF', '#EAF7FF'] as const;
+import { useThemeColor } from '@/hooks/useThemeColor';
 
 export function HomeScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const canvas = useThemeColor({}, 'canvas');
+  const surface = useThemeColor({}, 'surface');
+  const border = useThemeColor({}, 'border');
+  const text = useThemeColor({}, 'text');
+  const textSecondary = useThemeColor({}, 'textSecondary');
+  const brandGradientStart = useThemeColor({}, 'brandGradientStart');
+  const brandGradientMid = useThemeColor({}, 'brandGradientMid');
+  const brandGradientEnd = useThemeColor({}, 'brandGradientEnd');
+  const heroGlow = useThemeColor(
+    { light: 'rgba(92,190,254,0.16)', dark: 'rgba(92,190,254,0.18)' },
+    'brandBlueMuted'
+  );
+  const heroGlowSoft = useThemeColor(
+    { light: 'rgba(92,190,254,0.1)', dark: 'rgba(92,190,254,0.12)' },
+    'surfaceBrandMuted'
+  );
 
   const rawOverlay = params?.overlay;
   const overlay =
@@ -31,15 +46,27 @@ export function HomeScreen() {
   }, [router]);
 
   return (
-    <LinearGradient colors={HOME_GRADIENT} start={{ x: 0.08, y: 0.02 }} end={{ x: 0.9, y: 1 }} style={styles.gradient}>
-      <View pointerEvents="none" style={styles.heroGlowOne} />
-      <View pointerEvents="none" style={styles.heroGlowTwo} />
+    <View style={[styles.screen, { backgroundColor: canvas }]}>
+      <View pointerEvents="none" style={[styles.heroGlowOne, { backgroundColor: heroGlow }]} />
+      <View pointerEvents="none" style={[styles.heroGlowTwo, { backgroundColor: heroGlowSoft }]} />
 
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
         <View style={styles.content}>
-          <PryvLogo size={140} glow style={styles.logo} />
-          <TouchableOpacity activeOpacity={0.9} onPress={handleOpenAuth} style={styles.primaryButton}>
-            <Text style={styles.primaryButtonText}>Sign In</Text>
+          <View style={[styles.logoShell, { backgroundColor: surface, borderColor: border }]}>
+            <PryvLogo size={140} glow style={styles.logo} />
+          </View>
+          <Text style={[styles.subtitle, { color: textSecondary }]}>
+            Private AI chat, built to feel clean and calm from the first screen.
+          </Text>
+          <TouchableOpacity activeOpacity={0.9} onPress={handleOpenAuth} style={styles.primaryButtonWrap}>
+            <LinearGradient
+              colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
+              start={{ x: 0, y: 0.15 }}
+              end={{ x: 1, y: 0.95 }}
+              style={styles.primaryButton}
+            >
+              <Text style={[styles.primaryButtonText, { color: text }]}>Sign In</Text>
+            </LinearGradient>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -47,14 +74,13 @@ export function HomeScreen() {
       {showAuthOverlay ? (
         <AuthSheet allowDismiss onDismiss={handleDismissAuth} />
       ) : null}
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  gradient: {
+  screen: {
     flex: 1,
-    backgroundColor: '#EAF7FF',
   },
   safeArea: {
     flex: 1,
@@ -64,45 +90,56 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    gap: 28,
+    gap: 18,
   },
   heroGlowOne: {
     position: 'absolute',
-    top: 54,
-    right: -18,
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    backgroundColor: 'rgba(255,255,255,0.48)',
+    top: 80,
+    right: -42,
+    width: 250,
+    height: 250,
+    borderRadius: 125,
   },
   heroGlowTwo: {
     position: 'absolute',
-    bottom: 120,
-    left: -54,
-    width: 218,
-    height: 218,
-    borderRadius: 109,
-    backgroundColor: 'rgba(120,205,255,0.22)',
+    bottom: 110,
+    left: -70,
+    width: 230,
+    height: 230,
+    borderRadius: 115,
+  },
+  logoShell: {
+    borderWidth: 1,
+    borderRadius: 32,
+    paddingHorizontal: 28,
+    paddingVertical: 24,
   },
   logo: {
     marginBottom: 6,
   },
-  primaryButton: {
+  subtitle: {
+    maxWidth: 280,
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  primaryButtonWrap: {
     width: '100%',
     maxWidth: 320,
-    minHeight: 58,
+  },
+  primaryButton: {
+    width: '100%',
+    minHeight: 62,
     borderRadius: 22,
-    backgroundColor: '#0D2F48',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#57BCFF',
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.22,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 12 },
     elevation: 8,
   },
   primaryButtonText: {
-    color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '800',
     letterSpacing: -0.4,

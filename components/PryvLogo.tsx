@@ -6,15 +6,23 @@ interface PryvLogoProps {
   size?: number;
   style?: StyleProp<ViewStyle>;
   glow?: boolean;
+  radius?: number;
 }
 
 const pryvLogoMark = require('../assets/images/pryv-logo-mark.png');
 
-export function PryvLogo({ size = 84, style, glow = false }: PryvLogoProps) {
+export function PryvLogo({
+  size = 84,
+  style,
+  glow = false,
+  radius,
+}: PryvLogoProps) {
+  const resolvedRadius = radius ?? Math.min(22, Math.max(14, Math.round(size * 0.4)));
+
   return (
     <View
       style={[
-        styles.wrapper,
+        styles.outer,
         glow && {
           shadowColor: '#6DD8FF',
           shadowOpacity: 0.28,
@@ -26,15 +34,26 @@ export function PryvLogo({ size = 84, style, glow = false }: PryvLogoProps) {
         style,
       ]}
     >
-      <Image source={pryvLogoMark} resizeMode="contain" style={styles.image} />
+      <View style={[styles.inner, { borderRadius: resolvedRadius }]}>
+        <Image
+          source={pryvLogoMark}
+          resizeMode="contain"
+          style={[styles.image, { borderRadius: resolvedRadius }]}
+        />
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
+  outer: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  inner: {
+    width: '100%',
+    height: '100%',
+    overflow: 'hidden',
   },
   image: {
     width: '100%',

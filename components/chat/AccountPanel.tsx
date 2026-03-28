@@ -36,6 +36,7 @@ import { useTheme, type ThemeMode } from '@/providers/ThemeProvider';
 import {
   APPLE_IAP_ENABLED,
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
+  isExistingSubscriptionErrorMessage,
   STRIPE_CHECKOUT_ENABLED,
   resolveSubscriptionPurchasePlatform,
   SUBSCRIPTION_PRODUCTS,
@@ -285,7 +286,13 @@ export function AccountPanel({
         );
       }
     } catch (error: any) {
-      Alert.alert('Unable to continue', error?.message || 'Please try again.');
+      const message = error?.message || 'Please try again.';
+      Alert.alert(
+        isExistingSubscriptionErrorMessage(message)
+          ? 'Subscription already active'
+          : 'Unable to continue',
+        message
+      );
     } finally {
       setBillingActionInFlight(null);
     }
@@ -874,6 +881,20 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     padding: 16,
     gap: 12,
+  },
+  providerNoticeCard: {
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 16,
+    gap: 6,
+  },
+  providerNoticeTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  providerNoticeText: {
+    fontSize: 14,
+    lineHeight: 20,
   },
   themeRow: {
     gap: 10,

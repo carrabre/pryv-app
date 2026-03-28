@@ -70,6 +70,18 @@ export function getChain(): Chain {
 export const client = getClient();
 export const chain = getChain();
 
+export const PRYV_IN_APP_AUTH_OPTIONS = [
+	"google",
+	"apple",
+	"facebook",
+	"email",
+	"x",
+	"telegram",
+] as const;
+
+export type PryvInAppAuthOption = (typeof PRYV_IN_APP_AUTH_OPTIONS)[number];
+export type PryvSocialAuthOption = Exclude<PryvInAppAuthOption, "email">;
+
 // Standardized deep link for wallet auth redirects so we only have to allowlist one URL
 const WALLET_REDIRECT_PATH = "/wallet-callback";
 export function getWalletRedirectUrl() {
@@ -77,13 +89,18 @@ export function getWalletRedirectUrl() {
 }
 export const walletRedirectUrl = getWalletRedirectUrl();
 
-export const wallets = [
-	inAppWallet({
+export function createAuthWallet() {
+	return inAppWallet({
 		auth: {
-			options: ["google", "apple", "facebook", "email", "x", "telegram"],
+			options: [...PRYV_IN_APP_AUTH_OPTIONS],
 			redirectUrl: walletRedirectUrl,
 		},
-	}),
-];
+		metadata: {
+			name: "Pryv",
+		},
+	});
+}
+
+export const wallets = [createAuthWallet()];
 
 export const WALLET_AUTO_CONNECT_TIMEOUT_MS = 8000;

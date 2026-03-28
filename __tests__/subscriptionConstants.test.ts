@@ -1,4 +1,6 @@
 import {
+  getExistingSubscriptionMessage,
+  isExistingSubscriptionErrorMessage,
   normalizeAppleEnvironment,
   resolveAppleEnvironment,
   resolveSubscriptionApiTarget,
@@ -89,6 +91,21 @@ describe('subscription purchase platform', () => {
   it('prefers explicit Apple IAP environment overrides over __DEV__ defaults', () => {
     expect(resolveAppleEnvironment('Sandbox')).toBe('Sandbox');
     expect(resolveAppleEnvironment('Production')).toBe('Production');
+  });
+
+  it('builds provider-aware existing subscription messages', () => {
+    expect(getExistingSubscriptionMessage('apple')).toContain('active Apple subscription');
+    expect(getExistingSubscriptionMessage('stripe')).toContain('active Stripe subscription');
+    expect(getExistingSubscriptionMessage('unknown')).toContain('active subscription');
+  });
+
+  it('recognizes duplicate-subscription errors', () => {
+    expect(
+      isExistingSubscriptionErrorMessage(
+        'This account already has an active Stripe subscription. Use Stripe billing management instead of purchasing again.'
+      )
+    ).toBe(true);
+    expect(isExistingSubscriptionErrorMessage('Network request failed')).toBe(false);
   });
 
   it('derives the default Apple IAP environment from EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT', () => {

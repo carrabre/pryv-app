@@ -27,6 +27,7 @@ import { formatHumanDate } from '@/utils/time';
 import {
   APPLE_IAP_ENABLED,
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
+  isExistingSubscriptionErrorMessage,
   STRIPE_CHECKOUT_ENABLED,
   resolveSubscriptionPurchasePlatform,
   type Tier,
@@ -321,7 +322,13 @@ export function SubscriptionScreen() {
       }
     } catch (err: any) {
       console.error('❌ [SUBSCRIPTION_SCREEN] Subscribe error:', err);
-      Alert.alert('Error', err.message || 'Failed to subscribe');
+      const message = err?.message || 'Failed to subscribe';
+      Alert.alert(
+        isExistingSubscriptionErrorMessage(message)
+          ? 'Subscription already active'
+          : 'Error',
+        message
+      );
     }
   };
 

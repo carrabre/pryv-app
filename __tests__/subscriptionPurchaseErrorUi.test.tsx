@@ -6,6 +6,7 @@ import { AccountPanel } from '@/components/chat/AccountPanel';
 import { SubscriptionScreen } from '@/screens/SubscriptionScreen';
 import {
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
+  getExistingSubscriptionMessage,
   SUBSCRIPTION_PRODUCTS,
 } from '@/subscriptions/constants';
 
@@ -244,6 +245,81 @@ describe('subscription purchase error UI', () => {
     expect(alertSpy).toHaveBeenCalledWith(
       'Purchase Not Confirmed',
       APPLE_PURCHASE_SYNC_PENDING_MESSAGE
+    );
+  });
+
+  it('shows a duplicate-subscription alert title on the subscription screen when subscribe throws an active subscription error', async () => {
+    const subscribe = jest
+      .fn()
+      .mockRejectedValue(new Error(getExistingSubscriptionMessage('stripe')));
+    const refreshUser = jest.fn();
+
+    mockUseAccount.mockReturnValue({
+      account: { address: '0xabc' },
+      userHash: 'a'.repeat(64),
+      hasResolvedAuth: true,
+      isAuthenticated: true,
+      canSignAuthenticatedRequests: true,
+      isLoading: false,
+      refreshUser,
+    });
+    mockUseSubscriptionContext.mockReturnValue(createSubscriptionContext(subscribe));
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<SubscriptionScreen />);
+    });
+
+    const purchaseBasic = findTouchableByText(tree!.root, 'Purchase Basic');
+    await act(async () => {
+      purchaseBasic.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Subscription already active',
+      getExistingSubscriptionMessage('stripe')
+    );
+  });
+
+  it('shows a duplicate-subscription alert title from the account panel when subscribe throws an active subscription error', async () => {
+    const subscribe = jest
+      .fn()
+      .mockRejectedValue(new Error(getExistingSubscriptionMessage('apple')));
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(createSubscriptionContext(subscribe));
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    const purchaseBasic = findTouchableByText(tree!.root, 'Purchase Basic');
+    await act(async () => {
+      purchaseBasic.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Subscription already active',
+      getExistingSubscriptionMessage('apple')
     );
   });
 });

@@ -22,6 +22,8 @@ import {
   APPLE_IAP_ENABLED,
   STRIPE_CHECKOUT_ENABLED,
   SUBSCRIPTION_PRODUCTS,
+  getExistingSubscriptionMessage,
+  isExistingSubscriptionErrorMessage,
   resolveSubscriptionPurchasePlatform,
   type SubscriptionProduct,
 } from '@/subscriptions/constants';
@@ -311,6 +313,39 @@ export function useStripeSubscription({
     setError(null);
 
     try {
+      const localSubscriptionMessage = subscription?.hasSubscription
+        ? getExistingSubscriptionMessage(subscription.provider)
+        : null;
+
+      if (localSubscriptionMessage) {
+        setError(localSubscriptionMessage);
+        throw new Error(localSubscriptionMessage);
+      }
+
+      try {
+        const entitlement = await fetchBestServerEntitlement();
+        const latestStatus = mapEntitlementToSubscriptionStatus(entitlement);
+
+        setSubscription(latestStatus);
+
+        if (latestStatus.hasSubscription) {
+          const existingSubscriptionMessage = getExistingSubscriptionMessage(
+            latestStatus.provider
+          );
+          setPendingActivation(false);
+          setError(existingSubscriptionMessage);
+          throw new Error(existingSubscriptionMessage);
+        }
+      } catch (preflightError: any) {
+        if (isExistingSubscriptionErrorMessage(preflightError?.message)) {
+          throw preflightError;
+        }
+        console.warn(
+          '⚠️ [SUBSCRIPTION] Unable to verify existing billing state before checkout:',
+          preflightError
+        );
+      }
+
       console.log('💳 [SUBSCRIPTION] Opening Stripe checkout');
       
       const checkoutParams: CreateCheckoutParams = {
@@ -339,7 +374,14 @@ export function useStripeSubscription({
     } finally {
       setLoading(false);
     }
-  }, [purchasePlatform, walletAddress, signMessage, pollForActivatedSubscription]);
+  }, [
+    fetchBestServerEntitlement,
+    pollForActivatedSubscription,
+    purchasePlatform,
+    signMessage,
+    subscription,
+    walletAddress,
+  ]);
 
   // Manage subscription (open customer portal)
   const manageSubscription = useCallback(async () => {

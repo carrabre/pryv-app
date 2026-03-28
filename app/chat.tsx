@@ -2176,7 +2176,7 @@ export default function ChatScreen() {
                 hapticLight();
                 handleThemeToggle();
               }}
-              style={[styles.themeButton, { backgroundColor: surfaceElevated }]}
+              style={styles.themeButton}
             >
               {colorScheme === 'dark' ? (
                 <SunIcon size={20} color={text} />
@@ -2438,7 +2438,7 @@ const styles = StyleSheet.create({
   themeButton: {
     width: 40,
     height: 40,
-    alignItems: 'flex-end',
+    alignItems: 'center',
     justifyContent: 'center',
   },
   messagesContainer: {

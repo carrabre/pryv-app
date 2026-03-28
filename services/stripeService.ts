@@ -6,6 +6,11 @@
 
 import * as WebBrowser from 'expo-web-browser';
 
+import {
+  getExistingSubscriptionMessage,
+  isExistingSubscriptionErrorMessage,
+} from '@/subscriptions/constants';
+
 const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
 const API_BASE_URL = (process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '').replace(/\/+$/, '');
 const SUCCESS_CLOSE_REDIRECT = API_BASE_URL
@@ -32,6 +37,15 @@ export interface CreateCheckoutParams {
 export interface CheckoutResponse {
   sessionId: string;
   url: string;
+}
+
+interface CheckoutErrorPayload {
+  error?: string;
+  message?: string;
+  provider?: string;
+  subscription?: {
+    provider?: string;
+  };
 }
 
 export interface SubscriptionStatus {
@@ -149,9 +163,31 @@ export async function createCheckoutSession(
   debugLog('📡 [STRIPE] Response status:', response.status);
   
   if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-    console.error('❌ [STRIPE] Checkout session creation failed:', errorData);
-    throw new Error(errorData.error || `HTTP ${response.status}: Failed to create checkout session`);
+    const responseText = await response.text().catch(() => '');
+    let errorData: CheckoutErrorPayload | null = null;
+
+    if (responseText) {
+      try {
+        errorData = JSON.parse(responseText) as CheckoutErrorPayload;
+      } catch {
+        errorData = null;
+      }
+    }
+
+    const rawMessage =
+      errorData?.error?.trim() ||
+      errorData?.message?.trim() ||
+      responseText.trim() ||
+      '';
+    const provider = errorData?.provider ?? errorData?.subscription?.provider;
+
+    console.error('❌ [STRIPE] Checkout session creation failed:', errorData ?? responseText);
+
+    if (response.status === 409 || isExistingSubscriptionErrorMessage(rawMessage)) {
+      throw new Error(getExistingSubscriptionMessage(provider));
+    }
+
+    throw new Error(rawMessage || `HTTP ${response.status}: Failed to create checkout session`);
   }
   
   const data = await response.json();
