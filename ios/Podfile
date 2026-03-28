@@ -13,6 +13,25 @@ install! 'cocoapods',
 
 prepare_react_native_project!
 
+FMT_CONSTEVAL_PARSE_OLD = '      detail::parse_format_string<true>(str_, checker(s));'
+FMT_CONSTEVAL_PARSE_NEW = '      detail::parse_format_string<true>(str_, checker(str_));'
+
+def patch_fmt_consteval!(installer)
+  fmt_base_header = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')
+
+  raise "fmt header not found at #{fmt_base_header}" unless File.exist?(fmt_base_header)
+
+  contents = File.read(fmt_base_header)
+  return if contents.include?(FMT_CONSTEVAL_PARSE_NEW)
+
+  unless contents.include?(FMT_CONSTEVAL_PARSE_OLD)
+    raise "Unable to apply fmt consteval patch: expected source not found in #{fmt_base_header}"
+  end
+
+  File.write(fmt_base_header, contents.sub(FMT_CONSTEVAL_PARSE_OLD, FMT_CONSTEVAL_PARSE_NEW))
+  Pod::UI.puts "Applied fmt consteval patch to #{fmt_base_header}"
+end
+
 target 'pryv' do
   use_expo_modules!
 
@@ -49,6 +68,8 @@ target 'pryv' do
       :mac_catalyst_enabled => false,
       :ccache_enabled => podfile_properties['apple.ccacheEnabled'] == 'true',
     )
+
+    patch_fmt_consteval!(installer)
 
     # This is necessary for Xcode 14, because it signs resource bundles by default
     # when building for devices.
