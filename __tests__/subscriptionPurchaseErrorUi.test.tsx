@@ -1,6 +1,6 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Alert, TouchableOpacity } from 'react-native';
+import { Alert, RefreshControl, TouchableOpacity } from 'react-native';
 
 import { AccountPanel } from '@/components/chat/AccountPanel';
 import { SubscriptionScreen } from '@/screens/SubscriptionScreen';
@@ -16,6 +16,7 @@ const mockUseSubscriptionContext = jest.fn();
 const mockUseThemeColor = jest.fn();
 const mockUseTheme = jest.fn();
 const mockUseChatHistoryContext = jest.fn();
+const mockArrowUpRightIcon = jest.fn(() => null);
 
 jest.mock('expo-router', () => ({
   useRouter: () => mockUseRouter(),
@@ -69,6 +70,7 @@ jest.mock('@/components/chat/PryvBrandBall', () => ({
 }));
 
 jest.mock('@/components/icons', () => ({
+  ArrowUpRightIcon: () => mockArrowUpRightIcon(),
   CheckIcon: () => null,
   ChevronDownIcon: () => null,
   CopyIcon: () => null,
@@ -102,24 +104,27 @@ const freeStatus = {
 const createSubscriptionContext = (
   subscribeImpl?: jest.Mock,
   billingError = APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
-  manageSubscriptionImpl?: jest.Mock
+  manageSubscriptionImpl?: jest.Mock,
+  refreshImpl?: jest.Mock,
+  restorePurchasesImpl?: jest.Mock,
+  subscriptionOverride?: Record<string, unknown> | null
 ) => ({
-  subscription: null,
-  status: freeStatus,
+  subscription: subscriptionOverride ?? null,
+  status: subscriptionOverride ?? freeStatus,
   loading: false,
   checking: false,
   error: billingError,
-  provider: 'apple' as const,
+  provider: (subscriptionOverride?.provider as 'apple' | 'stripe' | undefined) ?? 'apple',
   productCatalog: SUBSCRIPTION_PRODUCTS,
   diagnostics: null,
-  isSubscribed: false,
+  isSubscribed: Boolean(subscriptionOverride?.hasSubscription),
   isLoading: false,
   subscribe:
     subscribeImpl ??
     jest.fn().mockResolvedValue('error'),
   manageSubscription: manageSubscriptionImpl ?? jest.fn(),
-  refresh: jest.fn(),
-  restorePurchases: jest.fn(),
+  refresh: refreshImpl ?? jest.fn(),
+  restorePurchases: restorePurchasesImpl ?? jest.fn(),
 });
 
 const renderText = (node: unknown): string => {
@@ -255,7 +260,7 @@ describe('subscription purchase error UI', () => {
   it('shows the current billing error in the account panel purchase alert when subscribe resolves error', async () => {
     const subscribe = jest.fn().mockResolvedValue('error');
     const billingError =
-      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.';
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build, then refresh again.';
 
     mockUseAccount.mockReturnValue({
       account: {
@@ -295,7 +300,7 @@ describe('subscription purchase error UI', () => {
     const subscribe = jest.fn().mockResolvedValue('error');
     const manageSubscription = jest.fn().mockResolvedValue(undefined);
     const billingError =
-      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.';
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build, then refresh again.';
 
     mockUseAccount.mockReturnValue({
       account: { address: '0xabc' },
@@ -315,6 +320,8 @@ describe('subscription purchase error UI', () => {
       tree = renderer.create(<SubscriptionScreen />);
     });
 
+    expect(renderText(tree!.root)).not.toContain('Restore Purchases');
+
     const manageButton = findTouchableByText(tree!.root, 'Manage on Apple');
     await act(async () => {
       manageButton.props.onPress();
@@ -328,7 +335,7 @@ describe('subscription purchase error UI', () => {
     const subscribe = jest.fn().mockResolvedValue('error');
     const manageSubscription = jest.fn().mockResolvedValue(undefined);
     const billingError =
-      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.';
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build, then refresh again.';
 
     mockUseAccount.mockReturnValue({
       account: {
@@ -361,6 +368,183 @@ describe('subscription purchase error UI', () => {
     });
 
     expect(manageSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps manage subscription directly below refresh purchases in the account panel', async () => {
+    const activeAppleStatus = {
+      hasSubscription: true,
+      provider: 'apple' as const,
+      status: 'active',
+      tier: 'basic' as const,
+      currentPeriodEnd: 1_800_000_000,
+      expiresAt: 1_800_000_000,
+      willAutoRenew: true,
+      isActive: true,
+      usdLeftInPeriod: 0,
+      usdSpentInPeriod: 0,
+      maxUsdSpent: 0,
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('success'),
+        null as unknown as string,
+        jest.fn(),
+        jest.fn(),
+        jest.fn(),
+        activeAppleStatus
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    const actionTexts = tree!.root.findAllByType(TouchableOpacity).map((node) => renderText(node));
+    const refreshIndex = actionTexts.findIndex((text) => text.includes('Refresh Purchases'));
+    const manageIndex = actionTexts.findIndex((text) => text.includes('Manage Subscription'));
+
+    expect(refreshIndex).toBeGreaterThanOrEqual(0);
+    expect(manageIndex).toBe(refreshIndex + 1);
+  });
+
+  it('pull-to-refresh on the subscription screen runs Apple recovery and a live refresh', async () => {
+    const refresh = jest.fn().mockResolvedValue(undefined);
+    const restorePurchases = jest.fn().mockResolvedValue(undefined);
+    const refreshUser = jest.fn().mockResolvedValue(undefined);
+
+    mockUseAccount.mockReturnValue({
+      account: { address: '0xabc' },
+      userHash: 'a'.repeat(64),
+      hasResolvedAuth: true,
+      isAuthenticated: true,
+      canSignAuthenticatedRequests: true,
+      isLoading: false,
+      refreshUser,
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('error'),
+        APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
+        jest.fn(),
+        refresh,
+        restorePurchases
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<SubscriptionScreen />);
+    });
+
+    const refreshControl = tree!.root.findByType(RefreshControl);
+    await act(async () => {
+      refreshControl.props.onRefresh();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(restorePurchases).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith({ live: true });
+    expect(refreshUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows access-until copy for Apple subscriptions that will not auto-renew', async () => {
+    const activeAppleStatus = {
+      hasSubscription: true,
+      provider: 'apple' as const,
+      status: 'active',
+      tier: 'pro' as const,
+      currentPeriodEnd: 1_800_000_000,
+      expiresAt: 1_800_000_000,
+      willAutoRenew: false,
+      will_auto_renew: false,
+      cancelAtPeriodEnd: true,
+      cancel_at_period_end: true,
+      isActive: true,
+      usdLeftInPeriod: 0,
+      usdSpentInPeriod: 0,
+      maxUsdSpent: 0,
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: { address: '0xabc' },
+      userHash: 'a'.repeat(64),
+      hasResolvedAuth: true,
+      isAuthenticated: true,
+      canSignAuthenticatedRequests: true,
+      isLoading: false,
+      refreshUser: jest.fn(),
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('success'),
+        null as unknown as string,
+        jest.fn(),
+        jest.fn(),
+        jest.fn(),
+        activeAppleStatus
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<SubscriptionScreen />);
+    });
+
+    const screenText = renderText(tree!.root);
+    expect(screenText).toContain('Access until');
+    expect(screenText).not.toContain('Cancels on');
+  });
+
+  it('keeps delete my account below delete all chats and uses the Pryv site external-link icon', async () => {
+    const subscribe = jest.fn().mockResolvedValue('error');
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(createSubscriptionContext(subscribe));
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    const actionTexts = tree!.root.findAllByType(TouchableOpacity).map((node) => renderText(node));
+    const deleteAllChatsIndex = actionTexts.findIndex((text) => text.includes('Delete all chats'));
+    const deleteMyAccountIndex = actionTexts.findIndex((text) => text.includes('Delete my account'));
+
+    expect(deleteAllChatsIndex).toBeGreaterThanOrEqual(0);
+    expect(deleteMyAccountIndex).toBe(deleteAllChatsIndex + 1);
+    expect(mockArrowUpRightIcon).toHaveBeenCalled();
   });
 
   it('shows a duplicate-subscription alert title on the subscription screen when subscribe throws an active subscription error', async () => {

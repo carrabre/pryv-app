@@ -165,6 +165,7 @@ describe('apple IAP subscription helpers', () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.pryv.ai';
+    delete process.env.EXPO_PUBLIC_APPLE_IAP_ALLOW_LOCAL_BACKEND;
     latestHookState = null;
     signMessageMock = jest.fn().mockResolvedValue('signature');
     mockIapConnectionReady = false;
@@ -391,6 +392,26 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it('allows Apple restore against a local backend when explicitly enabled', async () => {
+    process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'http://127.0.0.1:5002';
+    process.env.EXPO_PUBLIC_APPLE_IAP_ALLOW_LOCAL_BACKEND = 'true';
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    await expect(latestHookState!.restorePurchases!()).resolves.toBeUndefined();
+
+    expect(mockGetAvailablePurchases).toHaveBeenCalled();
+    expect(latestHookState?.error).toBeNull();
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('registers StoreKit purchase listeners only after initConnection succeeds', async () => {
     let tree: renderer.ReactTestRenderer;
     await act(async () => {
@@ -604,7 +625,7 @@ describe('apple IAP subscription helpers', () => {
 
       await expect(subscribePromise).resolves.toBe('error');
       expect(latestHookState?.error).toBe(
-        'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.'
+        'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh in a moment.'
       );
       expect(mockFinishTransaction).toHaveBeenCalledWith({
         purchase,
@@ -745,7 +766,7 @@ describe('apple IAP subscription helpers', () => {
 
     await expect(subscribePromise).resolves.toBe('error');
     expect(latestHookState?.error).toBe(
-      'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.'
+      'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh in a moment.'
     );
 
     await act(async () => {
@@ -754,7 +775,7 @@ describe('apple IAP subscription helpers', () => {
     });
 
     expect(latestHookState?.error).toBe(
-      'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.'
+      'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh in a moment.'
     );
 
     act(() => {
@@ -822,7 +843,7 @@ describe('apple IAP subscription helpers', () => {
     await flushEffects();
 
     expect(latestHookState?.error).toBe(
-      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.'
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build, then refresh again.'
     );
     expect(latestHookState?.diagnostics?.summary.requestedEnvironment).toBe('Production');
     expect(latestHookState?.diagnostics?.summary.detectedEnvironment).toBe('Sandbox');

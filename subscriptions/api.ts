@@ -76,6 +76,10 @@ export interface SubscriptionStatusResponse {
   [key: string]: unknown;
 }
 
+export interface FetchSubscriptionStatusOptions {
+  live?: boolean;
+}
+
 export interface AppleIapContextResponse {
   appAccountToken?: string;
   app_account_token?: string;
@@ -364,7 +368,7 @@ export function getAppleVerifyErrorMessage(
     parsedError.detectedEnvironment &&
     parsedError.requestedEnvironment !== parsedError.detectedEnvironment
   ) {
-    return `Apple purchase verification used the ${parsedError.requestedEnvironment} environment, but the transaction looks like ${parsedError.detectedEnvironment}. Update the Apple IAP environment for this build and try Restore Purchases again.`;
+    return `Apple purchase verification used the ${parsedError.requestedEnvironment} environment, but the transaction looks like ${parsedError.detectedEnvironment}. Update the Apple IAP environment for this build, then refresh again.`;
   }
 
   return parsedError.error ?? null;
@@ -390,7 +394,8 @@ export function resolveAppleBillingApiError(
 export async function fetchSubscriptionStatus(
   userId: string,
   walletAddress: string,
-  signMessage: (message: string) => Promise<string>
+  signMessage: (message: string) => Promise<string>,
+  options: FetchSubscriptionStatusOptions = {}
 ): Promise<SubscriptionStatusResponse> {
   if (!walletAddress || !signMessage) {
     throw new Error('Wallet auth is required for subscription status');
@@ -405,6 +410,9 @@ export async function fetchSubscriptionStatus(
   const signature = await signMessage(authMessage);
   const url = new URL(buildUrl(SUBSCRIPTION_STATUS_PATH));
   url.searchParams.set('userId', userId);
+  if (options.live) {
+    url.searchParams.set('refresh', 'live');
+  }
   attachWalletQueryAuth(url, normalizedWalletAddress, authMessage, signature);
 
   const { response, payload } = await fetchJsonWithTimeout<SubscriptionStatusResponse>({

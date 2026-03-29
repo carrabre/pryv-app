@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  ArrowUpRightIcon,
   CheckIcon,
   LogOutIcon,
   LockIcon,
@@ -38,12 +39,11 @@ import {
   type Tier,
 } from '@/subscriptions/constants';
 import {
-  getEntitlementPeriodEnd,
   getEntitlementProvider,
+  getEntitlementRenewalDetails,
   getEntitlementStatusLabel,
   getEntitlementTier,
   hasPaidEntitlement,
-  isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
 import {
   deleteUserAccount,
@@ -136,16 +136,11 @@ export function AccountPanel({
       ? 'Stripe'
       : 'Not connected';
   const statusLabel = getEntitlementStatusLabel(subscriptionStatus);
-  const periodEndLabel = formatHumanDate(getEntitlementPeriodEnd(subscriptionStatus));
-  const cancellationLabel = formatHumanDate(
-    subscriptionStatus.cancelAt ??
-      subscriptionStatus.cancel_at ??
-      getEntitlementPeriodEnd(subscriptionStatus)
-  );
-  const showRenewal = Boolean(periodEndLabel) && hasSubscription;
-  const renewalLabel = isEntitlementEndingSoon(subscriptionStatus)
-    ? `Access until ${cancellationLabel}`
-    : `Renews ${periodEndLabel}`;
+  const renewalDetails = getEntitlementRenewalDetails(subscriptionStatus);
+  const renewalLabel = formatHumanDate(renewalDetails.primaryTimestamp);
+  const cancellationLabel = formatHumanDate(renewalDetails.cancellationTimestamp);
+  const showRenewal =
+    hasSubscription && Boolean(renewalDetails.primaryLabel) && Boolean(renewalLabel);
   const activePlanLabel =
     hasSubscription && activeTier === 'basic'
       ? 'Basic Plan'
@@ -249,7 +244,7 @@ export function AccountPanel({
       } catch {
         // Fall through to a normal refresh so the UI can still recover whatever state is available.
       } finally {
-        await Promise.allSettled([refresh(), refreshUser()]);
+        await Promise.allSettled([refresh({ live: true }), refreshUser()]);
         setBillingActionInFlight(null);
       }
     };
@@ -563,8 +558,16 @@ export function AccountPanel({
               </View>
               {showRenewal ? (
                 <View style={styles.infoRow}>
-                  <Text style={[styles.infoLabel, { color: textTertiary }]}>Renewal</Text>
+                  <Text style={[styles.infoLabel, { color: textTertiary }]}>
+                    {renewalDetails.primaryLabel}
+                  </Text>
                   <Text style={[styles.infoValue, { color: text }]}>{renewalLabel}</Text>
+                </View>
+              ) : null}
+              {cancellationLabel ? (
+                <View style={styles.infoRow}>
+                  <Text style={[styles.infoLabel, { color: textTertiary }]}>Cancels on</Text>
+                  <Text style={[styles.infoValue, { color: text }]}>{cancellationLabel}</Text>
                 </View>
               ) : null}
 
@@ -600,6 +603,30 @@ export function AccountPanel({
                   {billingError}
                 </Text>
               </View>
+            ) : null}
+
+            {hasSubscription || shouldShowAppleManageRecovery ? (
+              <TouchableOpacity
+                onPress={() => {
+                  hapticLight();
+                  void handleManagePlan();
+                }}
+                disabled={Boolean(billingActionInFlight)}
+                style={[
+                  styles.primaryButton,
+                  { backgroundColor: brandBlueStrong },
+                  Boolean(billingActionInFlight) && styles.planActionButtonDisabled,
+                ]}
+              >
+                <LockIcon size={14} color="#FFFFFF" />
+                <Text style={styles.primaryButtonText}>
+                  {billingActionInFlight === 'manage'
+                    ? 'Opening billing…'
+                    : shouldShowAppleManageRecovery
+                    ? 'Manage on Apple'
+                    : 'Manage Subscription'}
+                </Text>
+              </TouchableOpacity>
             ) : null}
 
             <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
@@ -737,30 +764,6 @@ export function AccountPanel({
               </View>
             </View>
 
-            {hasSubscription || shouldShowAppleManageRecovery ? (
-              <TouchableOpacity
-                onPress={() => {
-                  hapticLight();
-                  void handleManagePlan();
-                }}
-                disabled={Boolean(billingActionInFlight)}
-                style={[
-                  styles.primaryButton,
-                  { backgroundColor: brandBlueStrong },
-                  Boolean(billingActionInFlight) && styles.planActionButtonDisabled,
-                ]}
-              >
-                <LockIcon size={14} color="#FFFFFF" />
-                <Text style={styles.primaryButtonText}>
-                  {billingActionInFlight === 'manage'
-                    ? 'Opening billing…'
-                    : shouldShowAppleManageRecovery
-                    ? 'Manage on Apple'
-                    : 'Manage Subscription'}
-                </Text>
-              </TouchableOpacity>
-            ) : null}
-
           </View>
 
           <TouchableOpacity
@@ -819,7 +822,7 @@ export function AccountPanel({
                     View policies, updates, and the public product site.
                   </Text>
                 </View>
-                <LogOutIcon size={16} color={iconStrong} />
+                <ArrowUpRightIcon size={16} color={iconStrong} />
               </TouchableOpacity>
             </View>
           </View>

@@ -16,6 +16,7 @@ import {
 import {
   createStripePortalSession,
   fetchSubscriptionStatus,
+  type FetchSubscriptionStatusOptions,
   type SubscriptionStatusResponse,
 } from '@/subscriptions/api';
 import {
@@ -88,7 +89,7 @@ export interface UseSubscriptionReturn {
   // Actions
   subscribe: (params?: { priceId?: string; tier?: 'basic' | 'pro' }) => Promise<'success' | 'cancelled' | 'error'>;
   manageSubscription: () => Promise<void>;
-  refresh: () => Promise<void>;
+  refresh: (options?: FetchSubscriptionStatusOptions) => Promise<void>;
   restorePurchases?: () => Promise<void>;
 }
 
@@ -137,11 +138,13 @@ export function useStripeSubscription({
     console.log(message);
   }, []);
 
-  const fetchBestServerEntitlement = useCallback(async (): Promise<ServerEntitlementPayload> => {
+  const fetchBestServerEntitlement = useCallback(async (
+    options: FetchSubscriptionStatusOptions = {}
+  ): Promise<ServerEntitlementPayload> => {
     if (!enabled || !userId || !walletAddress || !signMessage) {
       return null;
     }
-    return fetchSubscriptionStatus(userId, walletAddress, signMessage);
+    return fetchSubscriptionStatus(userId, walletAddress, signMessage, options);
   }, [enabled, signMessage, userId, walletAddress]);
 
   const pollForActivatedSubscription = useCallback(async () => {
@@ -199,7 +202,9 @@ export function useStripeSubscription({
   ]);
 
   // Check subscription status with deduplication
-  const checkSubscription = useCallback(async () => {
+  const checkSubscription = useCallback(async (
+    options: FetchSubscriptionStatusOptions = {}
+  ) => {
     if (!enabled || !walletAddress || !signMessage) {
       logWhenChanged('stripe.skip_status', '⛔️ [SUBSCRIPTION] Skipping status check (missing auth)', {
         enabled,
@@ -221,7 +226,7 @@ export function useStripeSubscription({
 
     try {
       logWhenChanged('stripe.checking', '📊 [SUBSCRIPTION] Checking subscription status');
-      const entitlement = await fetchBestServerEntitlement();
+      const entitlement = await fetchBestServerEntitlement(options);
       const status = mapEntitlementToSubscriptionStatus(entitlement);
 
       logWhenChanged('stripe.status', '✅ [SUBSCRIPTION] Status retrieved:', status as any);
@@ -406,7 +411,7 @@ export function useStripeSubscription({
         returnUrl,
       });
       await WebBrowser.openAuthSessionAsync(portalUrl, returnUrl);
-      await checkSubscription();
+      await checkSubscription({ live: true });
     } catch (err: any) {
       console.error('❌ [SUBSCRIPTION] Error managing subscription:', err);
       setError(err.message || 'Failed to open customer portal');

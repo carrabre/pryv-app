@@ -25,7 +25,7 @@ export interface SubscriptionProduct {
 export const SUBSCRIPTION_GROUP = 'Pryv';
 export const SUBSCRIPTION_DURATION = '1 Month';
 export const APPLE_PURCHASE_SYNC_PENDING_MESSAGE =
-  'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.';
+  'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh in a moment.';
 export const GENERIC_EXISTING_SUBSCRIPTION_MESSAGE =
   'This account already has an active subscription. Use Manage Subscription instead of purchasing again.';
 
@@ -97,6 +97,13 @@ export const APPLE_IAP_ENVIRONMENT_IS_EXPLICIT =
 
 export const APPLE_IAP_ENABLED =
   process.env.EXPO_PUBLIC_APPLE_IAP_ENABLED !== 'false';
+export function isAppleIapLocalBackendAllowed(
+  rawValue = process.env.EXPO_PUBLIC_APPLE_IAP_ALLOW_LOCAL_BACKEND
+): boolean {
+  return rawValue === 'true';
+}
+
+export const APPLE_IAP_ALLOW_LOCAL_BACKEND = isAppleIapLocalBackendAllowed();
 export const STRIPE_CHECKOUT_ENABLED =
   process.env.EXPO_PUBLIC_STRIPE_CHECKOUT_ENABLED !== 'false';
 

@@ -22,6 +22,18 @@ export const ArrowUpIcon = ({ size = 16, color = 'currentColor' }: IconProps) =>
   </Svg>
 );
 
+export const ArrowUpRightIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
+  <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
+    <Path
+      d="M4 12L12 4M7 4H12V9"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
 export const StopIcon = ({ size = 16, color = 'currentColor' }: IconProps) => (
   <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
     <Path fillRule="evenodd" clipRule="evenodd" d="M3 3H13V13H3V3Z" fill={color} />

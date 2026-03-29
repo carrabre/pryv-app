@@ -15,6 +15,8 @@ type SubscriptionLike = {
   current_period_end?: number | null;
   expiresAt?: number | null;
   expires_at?: number | null;
+  willAutoRenew?: boolean;
+  will_auto_renew?: boolean;
 };
 
 const TITLE_CASE = (value?: string | null) =>
@@ -53,12 +55,20 @@ export function isEntitlementEndingSoon(subscription?: SubscriptionLike | null):
     return false;
   }
 
+  const explicitCancellation =
+    subscription?.cancelAtPeriodEnd ?? subscription?.cancel_at_period_end;
+  if (typeof explicitCancellation === 'boolean') {
+    return explicitCancellation;
+  }
+
+  const willAutoRenew =
+    subscription?.willAutoRenew ?? subscription?.will_auto_renew;
+  if (typeof willAutoRenew === 'boolean') {
+    return !willAutoRenew;
+  }
+
   const uiState = String(subscription?.ui_state ?? subscription?.uiState ?? '').toLowerCase();
-  return Boolean(
-    subscription?.cancelAtPeriodEnd ??
-      subscription?.cancel_at_period_end ??
-      uiState === 'cancelled_ending_soon'
-  );
+  return uiState === 'cancelled_ending_soon';
 }
 
 export function getEntitlementPeriodEnd(
@@ -74,6 +84,48 @@ export function getEntitlementPeriodEnd(
   return typeof candidate === 'number' && Number.isFinite(candidate)
     ? candidate
     : undefined;
+}
+
+export function getEntitlementCancelAt(
+  subscription?: SubscriptionLike | null
+): number | undefined {
+  const candidate = subscription?.cancelAt ?? subscription?.cancel_at;
+
+  return typeof candidate === 'number' && Number.isFinite(candidate)
+    ? candidate
+    : undefined;
+}
+
+export function getEntitlementRenewalDetails(
+  subscription?: SubscriptionLike | null
+): {
+  primaryLabel: 'Renews' | 'Access until' | null;
+  primaryTimestamp?: number;
+  cancellationTimestamp?: number;
+} {
+  if (!hasPaidEntitlement(subscription)) {
+    return { primaryLabel: null };
+  }
+
+  const periodEnd = getEntitlementPeriodEnd(subscription);
+  const cancelAt = getEntitlementCancelAt(subscription);
+
+  if (isEntitlementEndingSoon(subscription)) {
+    const primaryTimestamp = periodEnd ?? cancelAt;
+    return {
+      primaryLabel: primaryTimestamp ? 'Access until' : null,
+      primaryTimestamp,
+      cancellationTimestamp:
+        cancelAt && primaryTimestamp && cancelAt !== primaryTimestamp
+          ? cancelAt
+          : undefined,
+    };
+  }
+
+  return {
+    primaryLabel: periodEnd ? 'Renews' : null,
+    primaryTimestamp: periodEnd,
+  };
 }
 
 export function getEntitlementStatusLabel(subscription?: SubscriptionLike | null): string {

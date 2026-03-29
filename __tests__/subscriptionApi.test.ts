@@ -126,7 +126,7 @@ describe('subscription api helpers', () => {
     });
   });
 
-  it('formats retryable Apple verify errors with restore-oriented copy', () => {
+  it('formats retryable Apple verify errors with refresh-oriented copy', () => {
     expect(
       getAppleVerifyErrorMessage({
         code: 'APPLE_VERIFICATION_RETRYABLE',
@@ -134,7 +134,7 @@ describe('subscription api helpers', () => {
         verificationStatus: 'retryable_verification_failure',
       })
     ).toBe(
-      'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh or use Restore Purchases in a moment.'
+      'Apple finished the purchase flow, but Pryv could not confirm it with the server yet. Pull to refresh in a moment.'
     );
   });
 
@@ -148,7 +148,7 @@ describe('subscription api helpers', () => {
         detectedEnvironment: 'Sandbox',
       })
     ).toBe(
-      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.'
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build, then refresh again.'
     );
   });
 
@@ -249,6 +249,7 @@ describe('subscription api helpers', () => {
       const parsedUrl = new URL(String(requestUrl));
 
       expect(parsedUrl.searchParams.get('userId')).toBe('user-hash');
+      expect(parsedUrl.searchParams.get('refresh')).toBeNull();
       expect(parsedUrl.searchParams.get('walletAddress')).toBe(
         '0x0000000000000000000000000000000000000009'
       );
@@ -260,6 +261,33 @@ describe('subscription api helpers', () => {
         'x-auth-message': expect.stringContaining('action=subscription_status'),
         'x-auth-sig': 'signature',
       });
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('adds refresh=live when explicitly requesting a live subscription status refresh', async () => {
+    const originalFetch = global.fetch;
+    const signMessage = jest.fn().mockResolvedValue('signature');
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: jest.fn().mockResolvedValue({ has_subscription: false }),
+    }) as typeof global.fetch;
+
+    try {
+      await fetchSubscriptionStatus(
+        'user-hash',
+        '0x0000000000000000000000000000000000000009',
+        signMessage,
+        { live: true }
+      );
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [requestUrl] = (global.fetch as jest.Mock).mock.calls[0];
+      const parsedUrl = new URL(String(requestUrl));
+
+      expect(parsedUrl.searchParams.get('refresh')).toBe('live');
     } finally {
       global.fetch = originalFetch;
     }

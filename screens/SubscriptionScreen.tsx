@@ -3,7 +3,7 @@
  * Complete UI for viewing pricing plans, subscribing, and managing subscriptions
  */
 
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -14,6 +14,7 @@ import {
   SafeAreaView,
   Linking,
   Platform,
+  RefreshControl,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
@@ -33,12 +34,11 @@ import {
   type Tier,
 } from '@/subscriptions/constants';
 import {
-  getEntitlementPeriodEnd,
   getEntitlementProvider,
+  getEntitlementRenewalDetails,
   getEntitlementStatusLabel,
   getEntitlementTier,
   hasPaidEntitlement,
-  isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
 import { getSubscriptionPlanAction } from '@/subscriptions/presentation';
 
@@ -166,13 +166,14 @@ export function SubscriptionScreen() {
     subscribe,
     manageSubscription,
     refresh,
-    provider,
     restorePurchases,
+    provider,
     productCatalog,
     diagnostics,
   } = useSubscriptionContext();
   const latestBillingErrorRef = useRef(error);
   latestBillingErrorRef.current = error;
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
 
   const hasPaidSubscription = hasPaidEntitlement(subscription);
   const subscriptionProvider =
@@ -182,13 +183,9 @@ export function SubscriptionScreen() {
     hasPaidSubscription && subscriptionProvider === 'apple';
   const hasStripeSubscription =
     hasPaidSubscription && subscriptionProvider === 'stripe';
-  const cancellationScheduled = isEntitlementEndingSoon(subscription);
-  const cancellationTimestamp =
-    subscription?.cancelAt ??
-    subscription?.cancel_at ??
-    getEntitlementPeriodEnd(subscription);
-  const cancellationDateLabel = formatHumanDate(cancellationTimestamp);
-  const periodEndLabel = formatHumanDate(getEntitlementPeriodEnd(subscription));
+  const renewalDetails = getEntitlementRenewalDetails(subscription);
+  const periodEndLabel = formatHumanDate(renewalDetails.primaryTimestamp);
+  const cancellationDateLabel = formatHumanDate(renewalDetails.cancellationTimestamp);
   const statusLabel = getEntitlementStatusLabel(subscription);
   const hasSessionContext = Boolean(userHash);
   const isWalletReadyForSubscription = Boolean(account?.address) && canSignAuthenticatedRequests;
@@ -200,7 +197,10 @@ export function SubscriptionScreen() {
     !hasPaidSubscription &&
     (!isWalletReadyForSubscription || checking);
   const showReconnectNotice = isAuthenticated && !isWalletReadyForSubscription;
-  const showPeriodEndLabel = Boolean(periodEndLabel) && hasPaidSubscription;
+  const showPeriodEndLabel =
+    hasPaidSubscription &&
+    Boolean(renewalDetails.primaryLabel) &&
+    Boolean(periodEndLabel);
   const activePaidTier = getEntitlementTier(subscription);
   const purchasePlatform = resolveSubscriptionPurchasePlatform({
     appleIapEnabled: APPLE_IAP_ENABLED,
@@ -211,11 +211,11 @@ export function SubscriptionScreen() {
   const canStartNewSubscription = purchasePlatform !== 'none';
   const subscriptionUnavailableInThisBuild =
     !hasPaidSubscription && !canStartNewSubscription;
-  const canRestore =
-    isApplePurchasePlatform &&
-    typeof restorePurchases === 'function' &&
-    !hasStripeSubscription;
+  const shouldDescribeApplePurchaseFlow =
+    isApplePurchasePlatform && !hasStripeSubscription;
   const showPricingPlans = !hasPaidSubscription && !isSubscriptionStatePending;
+  const canRestorePurchases =
+    isApplePurchasePlatform && typeof restorePurchases === 'function';
   const pricingPlans = useMemo(
     () =>
       productCatalog.map((product) => ({
@@ -243,9 +243,7 @@ export function SubscriptionScreen() {
   const showAppleDiagnostics =
     Platform.OS === 'ios' &&
     Boolean(diagnostics) &&
-    (isApplePurchasePlatform ||
-      subscriptionProvider === 'apple' ||
-      typeof restorePurchases === 'function');
+    (isApplePurchasePlatform || subscriptionProvider === 'apple');
   const diagnosticSummaryEntries = useMemo(
     () =>
       Object.entries(diagnostics?.summary ?? {}).filter(
@@ -265,7 +263,7 @@ export function SubscriptionScreen() {
     ? 'Your Subscription'
     : subscriptionUnavailableInThisBuild
     ? 'Subscriptions Unavailable'
-    : canRestore
+    : shouldDescribeApplePurchaseFlow
     ? 'Purchase an Apple Plan'
     : 'Purchase a Paid Plan';
   const screenSubtitle = isSubscriptionStatePending
@@ -276,7 +274,7 @@ export function SubscriptionScreen() {
     ? 'This account is billed through Apple. Open Apple subscription settings to manage renewals or cancellation.'
     : subscriptionUnavailableInThisBuild
     ? 'New subscriptions are disabled in this build. Existing Stripe subscribers can still manage billing from the app.'
-    : canRestore
+    : shouldDescribeApplePurchaseFlow
     ? 'New iPhone subscriptions use Apple In-App Purchase. If this account already has a web Stripe subscription, the app will unlock automatically instead of offering Apple checkout.'
     : 'Pryv is paid-only. Purchase a plan to unlock chat access.';
 
@@ -366,29 +364,22 @@ export function SubscriptionScreen() {
     }
   };
 
-  const handleRestorePurchases = async () => {
-    if (!restorePurchases) {
-      return;
-    }
-
-    if (!isWalletReadyForSubscription) {
-      Alert.alert(
-        'Wallet reconnecting',
-        'Reconnect your wallet before restoring purchases.'
-      );
-      return;
-    }
-
+  const handleExplicitRefresh = useCallback(async () => {
+    setIsPullRefreshing(true);
     try {
-      console.log('♻️ [SUBSCRIPTION_SCREEN] Restore purchases clicked');
-      await restorePurchases();
-      await Promise.all([refresh(), refreshUser()]);
-      console.log('✅ [SUBSCRIPTION_SCREEN] Restore complete, subscription refreshed');
-    } catch (err: any) {
-      console.error('❌ [SUBSCRIPTION_SCREEN] Restore error:', err);
-      Alert.alert('Restore Failed', err.message || 'Could not restore purchases');
+      if (canRestorePurchases && restorePurchases) {
+        try {
+          await restorePurchases();
+        } catch {
+          // Fall through to a direct status refresh so the screen can still recover.
+        }
+      }
+
+      await Promise.allSettled([refresh({ live: true }), refreshUser()]);
+    } finally {
+      setIsPullRefreshing(false);
     }
-  };
+  }, [canRestorePurchases, refresh, refreshUser, restorePurchases]);
 
   const manageLabel = shouldUseStripePortal
     ? 'Manage on Stripe'
@@ -493,7 +484,19 @@ export function SubscriptionScreen() {
         <View style={{ width: 60 }} />
       </View>
 
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isPullRefreshing}
+            onRefresh={() => {
+              void handleExplicitRefresh();
+            }}
+            tintColor={brandBlue}
+          />
+        }
+      >
         <View style={styles.headerSection}>
           <Text style={[styles.title, { color: text }]}>
             {screenTitle}
@@ -609,12 +612,12 @@ export function SubscriptionScreen() {
             {showPeriodEndLabel ? (
               <View style={styles.detailRow}>
                 <Text style={[styles.detailLabel, { color: subtext }]}>
-                  {cancellationScheduled ? 'Access until' : 'Renews'}
+                  {renewalDetails.primaryLabel}
                 </Text>
                 <Text style={[styles.detailValue, { color: text }]}>{periodEndLabel}</Text>
               </View>
             ) : null}
-            {cancellationScheduled && cancellationDateLabel ? (
+            {cancellationDateLabel ? (
               <View style={styles.detailRow}>
                 <Text style={[styles.detailLabel, { color: subtext }]}>Cancels on</Text>
                 <Text style={[styles.detailValue, { color: text }]}>{cancellationDateLabel}</Text>
@@ -639,25 +642,6 @@ export function SubscriptionScreen() {
                   <LottieLoading size={24} />
                 ) : (
                   <Text style={styles.manageButtonText}>{manageLabel}</Text>
-                )}
-              </TouchableOpacity>
-            )}
-            {canRestore && (
-              <TouchableOpacity
-                style={[
-                  styles.restoreButton,
-                  { borderColor: brandBlue },
-                  (!isWalletReadyForSubscription || loading) && styles.actionButtonDisabled,
-                ]}
-                onPress={handleRestorePurchases}
-                disabled={loading || !isWalletReadyForSubscription}
-              >
-                {loading ? (
-                  <LottieLoading size={20} />
-                ) : (
-                  <Text style={[styles.restoreButtonText, { color: brandBlue }]}>
-                    Restore Purchases
-                  </Text>
                 )}
               </TouchableOpacity>
             )}
@@ -899,7 +883,7 @@ export function SubscriptionScreen() {
         </View>
         )}
 
-        {(shouldShowAppleManageRecovery || (canRestore && showPricingPlans)) && (
+        {shouldShowAppleManageRecovery && (
           <View style={styles.recoveryActions}>
             {shouldShowAppleManageRecovery ? (
               <TouchableOpacity
@@ -915,26 +899,6 @@ export function SubscriptionScreen() {
                   <LottieLoading size={24} />
                 ) : (
                   <Text style={styles.manageButtonText}>Manage on Apple</Text>
-                )}
-              </TouchableOpacity>
-            ) : null}
-
-            {canRestore && showPricingPlans ? (
-              <TouchableOpacity
-                style={[
-                  styles.restoreButton,
-                  { borderColor: brandBlue, marginHorizontal: 16, marginTop: 8 },
-                  (!isWalletReadyForSubscription || loading) && styles.actionButtonDisabled,
-                ]}
-                onPress={handleRestorePurchases}
-                disabled={loading || !isWalletReadyForSubscription}
-              >
-                {loading ? (
-                  <LottieLoading size={20} />
-                ) : (
-                  <Text style={[styles.restoreButtonText, { color: brandBlue }]}>
-                    Restore Purchases
-                  </Text>
                 )}
               </TouchableOpacity>
             ) : null}
@@ -954,8 +918,8 @@ export function SubscriptionScreen() {
               ? 'New subscriptions are disabled in this build. Existing Stripe subscribers can still manage billing from the app.'
               : isAppleSubscription && hasPaidSubscription
               ? 'This subscription is managed through Apple subscription settings.'
-              : canRestore
-              ? 'Already subscribed with this Apple ID? Restore purchases above. Existing web Stripe subscribers should see Stripe management instead of Apple checkout.'
+              : shouldDescribeApplePurchaseFlow
+              ? 'Already subscribed with this Apple ID? Pull to refresh in a moment. Existing web Stripe subscribers should see Stripe management instead of Apple checkout.'
               : 'Chat access is available only with an active paid subscription.'}
           </Text>
         </View>
@@ -1141,18 +1105,6 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 14,
     fontWeight: '700',
-  },
-  restoreButton: {
-    marginTop: 12,
-    minHeight: 52,
-    borderRadius: 18,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  restoreButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
   },
   errorCard: {
     margin: 16,

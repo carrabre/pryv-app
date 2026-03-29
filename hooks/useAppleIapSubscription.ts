@@ -25,6 +25,7 @@ import {
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   DEFAULT_APPLE_ENVIRONMENT,
   getExistingSubscriptionMessage,
+  isAppleIapLocalBackendAllowed,
   isExistingSubscriptionErrorMessage,
   normalizeAppleEnvironment,
   SUBSCRIPTION_PRODUCTS,
@@ -39,6 +40,7 @@ import {
   BillingApiError,
   createStripePortalSession,
   fetchSubscriptionStatus,
+  type FetchSubscriptionStatusOptions,
   getStoredAppAccountToken,
   persistAppAccountToken,
   resolveAppleIapContext,
@@ -249,17 +251,18 @@ export function useAppleIapSubscription({
   const subscriptionApiTarget = useMemo(() => resolveSubscriptionApiTarget(), []);
   const shouldEnable = enabled && isIos && Boolean(userId && walletAddress && signMessage);
   const canUseApplePurchaseFlow = shouldEnable && APPLE_IAP_ENABLED;
+  const allowLocalAppleIapBackend = isAppleIapLocalBackendAllowed();
   const appleEnvironmentConfigError =
     !__DEV__ && !APPLE_IAP_ENVIRONMENT_IS_EXPLICIT ? APPLE_ENVIRONMENT_UNSET_MESSAGE : null;
   const appleBillingBackendError = useMemo(() => {
     if (subscriptionApiTarget.isMissing) {
       return APPLE_BACKEND_URL_MISSING_MESSAGE;
     }
-    if (subscriptionApiTarget.isLoopback) {
+    if (subscriptionApiTarget.isLoopback && !allowLocalAppleIapBackend) {
       return APPLE_BACKEND_URL_LOCAL_MESSAGE;
     }
     return null;
-  }, [subscriptionApiTarget]);
+  }, [allowLocalAppleIapBackend, subscriptionApiTarget]);
   const appleBillingConfigError =
     appleEnvironmentConfigError ?? appleBillingBackendError;
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(
@@ -453,6 +456,7 @@ export function useAppleIapSubscription({
     resolve: (result: PurchaseResult) => void;
     timeoutId?: ReturnType<typeof setTimeout>;
   } | null>(null);
+  const nextForegroundRefreshShouldUseLiveRef = useRef(false);
 
   useEffect(() => {
     logWhenChanged('iap.init', '🚀 [IAP] Hook state', {
@@ -680,7 +684,9 @@ export function useAppleIapSubscription({
     [persistResolvedAppAccountToken, pushDiagnostic]
   );
 
-  const fetchBestServerEntitlement = useCallback(async (): Promise<ServerEntitlementPayload> => {
+  const fetchBestServerEntitlement = useCallback(async (
+    options: FetchSubscriptionStatusOptions = {}
+  ): Promise<ServerEntitlementPayload> => {
     if (!shouldEnable || !userId || !walletAddress || !signMessage) {
       throw new Error('Apple subscriptions not available');
     }
@@ -695,7 +701,8 @@ export function useAppleIapSubscription({
     const entitlement = await fetchSubscriptionStatus(
       userId,
       walletAddress,
-      signMessage
+      signMessage,
+      options
     );
 
     logWhenChanged(
@@ -907,7 +914,9 @@ export function useAppleIapSubscription({
     };
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (
+    options: FetchSubscriptionStatusOptions = {}
+  ) => {
     if (!shouldEnable || !userId) {
       setSubscription(null);
       setAppAccountToken(null);
@@ -920,10 +929,12 @@ export function useAppleIapSubscription({
     }
 
     setChecking(true);
-    pushDiagnostic('info', 'status', 'Refreshing subscription state');
+    pushDiagnostic('info', 'status', 'Refreshing subscription state', {
+      liveRefresh: options.live === true,
+    });
     try {
       debugLog('[IAP] Refreshing subscription status', { userId, shouldEnable });
-      const entitlement = await fetchBestServerEntitlement();
+      const entitlement = await fetchBestServerEntitlement(options);
       logWhenChanged(
         'iap.status_response',
         '[IAP] Subscription status response',
@@ -981,7 +992,7 @@ export function useAppleIapSubscription({
     logWhenChanged('iap.portal_result', '[IAP] Stripe portal auth session result', {
       type: result.type,
     });
-    await refresh();
+    await refresh({ live: true });
   }, [logWhenChanged, refresh, signMessage, userId, walletAddress]);
 
   const normalizedProvider = (subscription?.provider ?? '').toLowerCase();
@@ -1008,8 +1019,12 @@ export function useAppleIapSubscription({
 
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        debugLog('[IAP] App foregrounded, refreshing direct subscription status');
-        void refresh();
+        const shouldUseLiveRefresh = nextForegroundRefreshShouldUseLiveRef.current;
+        nextForegroundRefreshShouldUseLiveRef.current = false;
+        debugLog('[IAP] App foregrounded, refreshing direct subscription status', {
+          liveRefresh: shouldUseLiveRefresh,
+        });
+        void refresh({ live: shouldUseLiveRefresh });
       }
     });
 
@@ -1942,6 +1957,7 @@ export function useAppleIapSubscription({
     }
 
     try {
+      nextForegroundRefreshShouldUseLiveRef.current = true;
       await deepLinkToSubscriptions();
     } catch {
       console.warn('[IAP] Failed to deep link to subscriptions, using fallback');
@@ -2008,7 +2024,7 @@ export function useAppleIapSubscription({
           approvedProductIds,
           purchaseCount: purchases.length,
         });
-        await refresh();
+        await refresh({ live: true });
         return;
       }
 
@@ -2036,7 +2052,7 @@ export function useAppleIapSubscription({
             lastSubscriptionUpdate: lastUpdate,
           }
         );
-        await refresh();
+        await refresh({ live: true });
         return;
       }
 
@@ -2054,7 +2070,7 @@ export function useAppleIapSubscription({
         await handlePurchaseVerification(purchase as Purchase);
       }
 
-      await refresh();
+      await refresh({ live: true });
       pushDiagnostic('info', 'restore', 'Restore purchases completed');
     } catch (err: any) {
       const { message: appleBillingErrorMessage, parsedError } =
