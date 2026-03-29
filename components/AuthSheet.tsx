@@ -68,8 +68,8 @@ const SOCIAL_AUTH_TILES: readonly {
   {
     provider: 'x',
     label: 'Continue with X',
-    renderIcon: () => (
-      <View style={styles.xBadge}>
+    renderIcon: (isDarkMode) => (
+      <View style={[styles.xBadge, isDarkMode && styles.xBadgeDark]}>
         <LogoX size={12} color="#FFFFFF" />
       </View>
     ),
@@ -767,6 +767,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#000000',
+  },
+  xBadgeDark: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
   },
   emailEntryButton: {
     minHeight: 66,
