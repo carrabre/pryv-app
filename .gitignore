@@ -28,6 +28,7 @@ expo-env.d.ts
 biome.json
 .yalc/
 yalc.lock
+.cocoapods/
 android/
 # iOS - exclude build artifacts and dependencies, but keep project files
 ios/Pods/

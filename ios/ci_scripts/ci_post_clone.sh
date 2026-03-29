@@ -11,12 +11,10 @@ echo "Working directory: $(pwd)"
 # Ensure UTF-8 locale so CocoaPods does not crash on normalization
 export LANG=en_US.UTF-8
 
-# In Xcode Cloud, use a workspace-local CocoaPods home to avoid stale global repo state.
-if [ -n "${CI_WORKSPACE:-}" ]; then
-  export CP_HOME_DIR="${PWD}/.cocoapods"
-  mkdir -p "$CP_HOME_DIR/repos"
-  echo "Using isolated CocoaPods home: $CP_HOME_DIR"
-fi
+# Use a repo-local CocoaPods home so CI never depends on $HOME/.cocoapods or CI_WORKSPACE.
+export CP_HOME_DIR="${PWD}/.cocoapods"
+mkdir -p "$CP_HOME_DIR/repos"
+echo "Using isolated CocoaPods home: $CP_HOME_DIR"
 
 # Install JS deps using Yarn (preferred) or npm fallback
 if command -v yarn >/dev/null 2>&1; then
