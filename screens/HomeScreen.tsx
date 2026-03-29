@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -40,17 +40,15 @@ export function HomeScreen() {
       style={styles.screen}
     >
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
-        <View style={styles.content}>
-          <Pressable
-            accessibilityLabel="Open sign in"
-            accessibilityRole="button"
-            hitSlop={24}
-            onPress={handleOpenAuth}
-            style={styles.logoButton}
-          >
-            <PryvLogo size={140} glow style={styles.logo} />
-          </Pressable>
-        </View>
+        <Pressable
+          accessibilityLabel="Open sign in"
+          accessibilityRole="button"
+          hitSlop={24}
+          onPress={handleOpenAuth}
+          style={styles.content}
+        >
+          <PryvLogo size={140} glow style={styles.logo} />
+        </Pressable>
       </SafeAreaView>
 
       {showAuthOverlay ? (
@@ -72,10 +70,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-  },
-  logoButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   logo: {
     marginBottom: 0,

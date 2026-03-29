@@ -13,10 +13,8 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DeleteAccountButton } from '@/components/DeleteAccountButton';
 import {
   CheckIcon,
-  ChevronDownIcon,
   LogOutIcon,
   LockIcon,
   MoonIcon,
@@ -47,6 +45,11 @@ import {
   hasPaidEntitlement,
   isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
+import {
+  deleteUserAccount,
+  handleDeleteAccountError,
+  type DeleteAccountResponse,
+} from '@/services/accountDeletion';
 import { calculateUsagePercentage } from '@/utils/api';
 import { formatHumanDate } from '@/utils/time';
 import { hapticLight } from '@/utils/haptics';
@@ -237,8 +240,22 @@ export function AccountPanel({
   }, [logout, onClose, router]);
 
   const handleRefresh = useCallback(() => {
-    void Promise.allSettled([refresh(), refreshUser()]);
-  }, [refresh, refreshUser]);
+    const runRefresh = async () => {
+      setBillingActionInFlight('refresh');
+      try {
+        if (canRestorePurchases && restorePurchases) {
+          await restorePurchases();
+        }
+      } catch {
+        // Fall through to a normal refresh so the UI can still recover whatever state is available.
+      } finally {
+        await Promise.allSettled([refresh(), refreshUser()]);
+        setBillingActionInFlight(null);
+      }
+    };
+
+    void runRefresh();
+  }, [canRestorePurchases, refresh, refreshUser, restorePurchases]);
 
   const handlePurchasePlan = useCallback(async (tier: Tier) => {
     if (!isAuthenticated) {
@@ -311,20 +328,87 @@ export function AccountPanel({
     onRequireAuth,
   ]);
 
-  const handleRestorePurchases = useCallback(async () => {
-    if (!restorePurchases) {
+  const handleDeleteAccount = useCallback(() => {
+    hapticLight();
+    if (!userHash) {
+      Alert.alert(
+        'Missing account',
+        'We could not find your account ID. Please sign out and sign back in.'
+      );
+      return;
+    }
+    if (!account?.address || !account?.signMessage) {
+      Alert.alert(
+        'Authentication required',
+        'Reconnect your account to authorize account deletion.'
+      );
       return;
     }
 
-    setBillingActionInFlight('restore');
-    try {
-      await restorePurchases();
-    } catch (error: any) {
-      Alert.alert('Unable to continue', error?.message || 'Please try again.');
-    } finally {
-      setBillingActionInFlight(null);
-    }
-  }, [restorePurchases]);
+    const performDeletion = async () => {
+      let signOutMessage =
+        'You have been securely signed out. Please sign back in to continue using Pryv.';
+
+      const onAccountDeleted = async (_result: DeleteAccountResponse) => {
+        try {
+          await logout();
+          onClose();
+          router.replace('/');
+        } catch {
+          signOutMessage =
+            'Your data was deleted, but we could not sign you out automatically. Please close and reopen the app to finish.';
+        }
+      };
+
+      try {
+        const result = await deleteUserAccount(userHash, {
+          walletAddress: account.address,
+          signMessage: (message: string) => account.signMessage!({ message }),
+          requireConfirmation: true,
+        });
+
+        if (!result.success) {
+          const partialMessage =
+            result.errors?.join('\n') || 'Some data may not have been deleted.';
+          Alert.alert(
+            'Partial deletion',
+            `${partialMessage}\n\nPlease contact support if this persists.`
+          );
+          return;
+        }
+
+        await onAccountDeleted(result);
+
+        const successBody = [
+          'Your account has been permanently deleted.',
+          `Summary:\n• ${result.deleted.chats} chats removed\n• Chat history: ${result.deleted.chat_history ? 'Deleted' : 'Not found'}\n• Subscription: ${result.deleted.subscription ? 'Removed' : 'Not found'}\n• Profile: ${result.deleted.user ? 'Deleted' : 'Not found'}`,
+          signOutMessage,
+        ].join('\n\n');
+
+        Alert.alert('Account Deleted', successBody, [{ text: 'OK', style: 'default' }], {
+          cancelable: false,
+        });
+      } catch (error) {
+        Alert.alert('Deletion Failed', handleDeleteAccountError(error));
+      }
+    };
+
+    Alert.alert(
+      'Delete Account',
+      'This will permanently remove your Pryv account, subscription, chat history, and all cached data. This action cannot be undone.\n\nAre you absolutely sure?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Forever',
+          style: 'destructive',
+          onPress: () => {
+            void performDeletion();
+          },
+        },
+      ],
+      { cancelable: true }
+    );
+  }, [account, logout, onClose, router, userHash]);
 
   const themeOptions = useMemo<{ mode: ThemeMode; label: string }[]>(
     () => [
@@ -493,7 +577,11 @@ export function AccountPanel({
               >
                 <RefreshIcon size={16} color={iconStrong} />
                 <Text style={[styles.refreshButtonText, { color: text }]}>
-                  {checking ? 'Refreshing…' : 'Refresh'}
+                  {checking || billingActionInFlight === 'refresh'
+                    ? 'Refreshing…'
+                    : canRestorePurchases
+                    ? 'Refresh Purchases'
+                    : 'Refresh'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -673,25 +761,15 @@ export function AccountPanel({
               </TouchableOpacity>
             ) : null}
 
-            {canRestorePurchases ? (
-              <TouchableOpacity
-                onPress={() => {
-                  hapticLight();
-                  void handleRestorePurchases();
-                }}
-                disabled={Boolean(billingActionInFlight)}
-                style={[
-                  styles.secondaryButton,
-                  { borderColor: border, backgroundColor: surfaceBrandMuted },
-                  Boolean(billingActionInFlight) && styles.planActionButtonDisabled,
-                ]}
-              >
-                <Text style={[styles.secondaryButtonText, { color: text }]}>
-                  {billingActionInFlight === 'restore' ? 'Restoring…' : 'Restore Purchases'}
-                </Text>
-              </TouchableOpacity>
-            ) : null}
           </View>
+
+          <TouchableOpacity
+            onPress={handleLogout}
+            style={[styles.signOutButton, { backgroundColor: destructive }]}
+          >
+            <LogOutIcon size={14} color="#FFFFFF" />
+            <Text style={styles.signOutText}>Sign Out</Text>
+          </TouchableOpacity>
 
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: text }]}>Account</Text>
@@ -716,6 +794,19 @@ export function AccountPanel({
               </TouchableOpacity>
 
               <TouchableOpacity
+                onPress={handleDeleteAccount}
+                style={[styles.actionRow, { backgroundColor: surfaceElevated }]}
+              >
+                <View style={styles.actionCopy}>
+                  <Text style={[styles.actionTitle, { color: text }]}>Delete my account</Text>
+                  <Text style={[styles.actionBody, { color: textTertiary }]}>
+                    Permanently remove your Pryv account, billing, and synced data.
+                  </Text>
+                </View>
+                <Text style={[styles.actionMeta, { color: destructive }]}>Delete</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
                 onPress={() => {
                   hapticLight();
                   void handleOpenUrl(PRYV_SITE_URL);
@@ -728,27 +819,9 @@ export function AccountPanel({
                     View policies, updates, and the public product site.
                   </Text>
                 </View>
-                <ChevronDownIcon size={16} color={iconStrong} />
+                <LogOutIcon size={16} color={iconStrong} />
               </TouchableOpacity>
             </View>
-
-            <TouchableOpacity
-              onPress={handleLogout}
-              style={[styles.signOutButton, { backgroundColor: destructive }]}
-            >
-              <LogOutIcon size={14} color="#FFFFFF" />
-              <Text style={styles.signOutText}>Sign Out</Text>
-            </TouchableOpacity>
-
-            <DeleteAccountButton
-              userId={userHash}
-              walletAddress={account?.address}
-              signMessage={
-                account?.signMessage
-                  ? (message: string) => account.signMessage!({ message })
-                  : undefined
-              }
-            />
           </View>
         </ScrollView>
       </View>
@@ -1015,17 +1088,6 @@ const styles = StyleSheet.create({
     fontSize: 21,
     fontWeight: '700',
     letterSpacing: -0.7,
-  },
-  secondaryButton: {
-    minHeight: 54,
-    borderRadius: 20,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  secondaryButtonText: {
-    fontSize: 15,
-    fontWeight: '600',
   },
   actionRow: {
     minHeight: 76,
