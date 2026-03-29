@@ -89,6 +89,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getApprovedAppleProductIds,
   getApplePurchaseProductId,
+  resolveApplePurchaseVerificationEnvironment,
   useAppleIapSubscription,
 } from '@/hooks/useAppleIapSubscription';
 import type { UseSubscriptionReturn } from '@/hooks/useStripeSubscription';
@@ -761,6 +762,83 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it('falls back to the configured environment when the StoreKit purchase environment is invalid', async () => {
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    await act(async () => {
+      subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await mockPurchaseUpdatedCallback!({
+        ...purchase,
+        environmentIOS: 'Mars',
+      } as any);
+      await subscribePromise;
+    });
+
+    await expect(subscribePromise).resolves.toBe('success');
+    expect(mockVerifyApplePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: 'Sandbox',
+        productId: 'pryv.basic',
+      })
+    );
+    expect(latestHookState?.diagnostics?.summary.transactionEnvironment).toBe('Mars');
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('surfaces environment mismatch errors from subscription refresh with friendly copy', async () => {
+    mockFetchSubscriptionStatus.mockRejectedValueOnce(
+      new BillingApiError(
+        'Verification failed with status INVALID_CERTIFICATE',
+        400,
+        {
+          error: 'Verification failed with status INVALID_CERTIFICATE',
+          code: 'APPLE_VERIFICATION_INVALID',
+          retryable: false,
+          verificationStatus: 'invalid_certificate',
+          requestedEnvironment: 'Production',
+          detectedEnvironment: 'Sandbox',
+          attemptedEnvironments: ['Production', 'Sandbox'],
+          retriedEnvironment: 'Sandbox',
+        }
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    expect(latestHookState?.error).toBe(
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.'
+    );
+    expect(latestHookState?.diagnostics?.summary.requestedEnvironment).toBe('Production');
+    expect(latestHookState?.diagnostics?.summary.detectedEnvironment).toBe('Sandbox');
+    expect(latestHookState?.diagnostics?.summary.retriedEnvironment).toBe('Sandbox');
+    expect(latestHookState?.diagnostics?.summary.attemptedEnvironments).toBe(
+      'Production, Sandbox'
+    );
+    expect(latestHookState?.diagnostics?.summary.verificationStatus).toBe(
+      'invalid_certificate'
+    );
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('surfaces unsupported local-testing Apple verify errors clearly', async () => {
     mockVerifyApplePurchase.mockRejectedValueOnce(
       new BillingApiError(
@@ -801,5 +879,17 @@ describe('apple IAP subscription helpers', () => {
     act(() => {
       tree!.unmount();
     });
+  });
+
+  it('prefers the StoreKit transaction environment over a Production default', () => {
+    expect(
+      resolveApplePurchaseVerificationEnvironment(
+        {
+          ...purchase,
+          environmentIOS: 'Sandbox',
+        } as any,
+        'Production'
+      )
+    ).toBe('Sandbox');
   });
 });

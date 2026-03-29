@@ -124,6 +124,11 @@ export interface ParsedAppleVerifyError {
   expectedAppAccountToken?: string;
 }
 
+export interface ResolvedAppleBillingApiError {
+  message: string | null;
+  parsedError: ParsedAppleVerifyError | null;
+}
+
 export class BillingApiError extends Error {
   status: number;
   body: unknown;
@@ -363,6 +368,23 @@ export function getAppleVerifyErrorMessage(
   }
 
   return parsedError.error ?? null;
+}
+
+export function resolveAppleBillingApiError(
+  error: unknown
+): ResolvedAppleBillingApiError {
+  if (!(error instanceof BillingApiError)) {
+    return {
+      message: null,
+      parsedError: null,
+    };
+  }
+
+  const parsedError = parseAppleVerifyError(error.body);
+  return {
+    message: getAppleVerifyErrorMessage(parsedError) ?? error.message ?? null,
+    parsedError,
+  };
 }
 
 export async function fetchSubscriptionStatus(

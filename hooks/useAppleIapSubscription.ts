@@ -26,10 +26,12 @@ import {
   DEFAULT_APPLE_ENVIRONMENT,
   getExistingSubscriptionMessage,
   isExistingSubscriptionErrorMessage,
+  normalizeAppleEnvironment,
   SUBSCRIPTION_PRODUCTS,
   TIER_TO_PRODUCT_ID,
   isIos,
   resolveSubscriptionApiTarget,
+  type AppleEnvironment,
   type SubscriptionProduct,
   type Tier,
 } from '@/subscriptions/constants';
@@ -37,11 +39,10 @@ import {
   BillingApiError,
   createStripePortalSession,
   fetchSubscriptionStatus,
-  getAppleVerifyErrorMessage,
   getStoredAppAccountToken,
   persistAppAccountToken,
-  parseAppleVerifyError,
   resolveAppleIapContext,
+  resolveAppleBillingApiError,
   type SubscriptionStatusResponse,
   verifyApplePurchase,
 } from '@/subscriptions/api';
@@ -69,6 +70,14 @@ type PurchaseResult = 'success' | 'cancelled' | 'error';
 type PurchasePhase = 'idle' | 'waiting_for_storekit' | 'verifying';
 type PurchaseVerificationOutcome = 'confirmed_paid' | 'sync_pending';
 type StoreKitConnectionState = 'idle' | 'connecting' | 'connected' | 'ended';
+type AppleVerificationDiagnosticContext = {
+  transactionEnvironment: string | null;
+  requestedEnvironment: string | null;
+  detectedEnvironment: string | null;
+  retriedEnvironment: string | null;
+  attemptedEnvironments: string | null;
+  verificationStatus: string | null;
+};
 
 const defaultStatus: SubscriptionStatus = {
   hasSubscription: false,
@@ -182,6 +191,29 @@ const sanitizeDiagnosticDetails = (details?: Record<string, unknown>) => {
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 };
 
+const getRawApplePurchaseEnvironment = (
+  purchase: Partial<Purchase> & { environmentIOS?: string | null }
+) => {
+  const rawEnvironment = purchase.environmentIOS;
+  return typeof rawEnvironment === 'string' && rawEnvironment.trim()
+    ? rawEnvironment.trim()
+    : null;
+};
+
+export const resolveApplePurchaseVerificationEnvironment = (
+  purchase: Partial<Purchase> & { environmentIOS?: string | null },
+  fallbackEnvironment: AppleEnvironment
+) => normalizeAppleEnvironment(getRawApplePurchaseEnvironment(purchase)) ?? fallbackEnvironment;
+
+const emptyAppleVerificationDiagnosticContext: AppleVerificationDiagnosticContext = {
+  transactionEnvironment: null,
+  requestedEnvironment: null,
+  detectedEnvironment: null,
+  retriedEnvironment: null,
+  attemptedEnvironments: null,
+  verificationStatus: null,
+};
+
 export const getApprovedAppleProductIds = (
   entitlement?: ServerEntitlementPayload
 ) => {
@@ -248,6 +280,8 @@ export function useAppleIapSubscription({
   const [diagnosticEvents, setDiagnosticEvents] = useState<
     readonly SubscriptionDiagnosticEntry[]
   >([]);
+  const [appleVerificationDiagnosticContext, setAppleVerificationDiagnosticContext] =
+    useState<AppleVerificationDiagnosticContext>(emptyAppleVerificationDiagnosticContext);
   const purchaseProcessingRef = useRef(false);
   const lastServerUpdateRef = useRef<number | null>(null);
   const appAccountTokenRef = useRef<string | null>(null);
@@ -298,6 +332,34 @@ export function useAppleIapSubscription({
     connectionStateRef.current = nextState;
     setStoreKitConnectionState(nextState);
   }, []);
+  const syncAppleVerificationDiagnosticContext = useCallback(
+    ({
+      parsedError,
+      transactionEnvironment,
+    }: {
+      parsedError?: {
+        attemptedEnvironments?: string[];
+        detectedEnvironment?: string;
+        requestedEnvironment?: string;
+        retriedEnvironment?: string;
+        verificationStatus?: string;
+      } | null;
+      transactionEnvironment?: string | null;
+    }) => {
+      setAppleVerificationDiagnosticContext((current) => ({
+        transactionEnvironment:
+          transactionEnvironment !== undefined
+            ? transactionEnvironment
+            : current.transactionEnvironment,
+        requestedEnvironment: parsedError?.requestedEnvironment ?? null,
+        detectedEnvironment: parsedError?.detectedEnvironment ?? null,
+        retriedEnvironment: parsedError?.retriedEnvironment ?? null,
+        attemptedEnvironments: parsedError?.attemptedEnvironments?.join(', ') ?? null,
+        verificationStatus: parsedError?.verificationStatus ?? null,
+      }));
+    },
+    []
+  );
   const buildBackendDiagnosticDetails = useCallback(
     () => ({
       appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
@@ -868,14 +930,25 @@ export function useAppleIapSubscription({
         (entitlement ?? {}) as Record<string, unknown>
       );
       applyEntitlementResponse(entitlement);
+      syncAppleVerificationDiagnosticContext({ parsedError: null });
       setError(null);
     } catch (err: any) {
+      const { message: appleBillingErrorMessage, parsedError } =
+        resolveAppleBillingApiError(err);
       console.error('[IAP] Failed to fetch subscription status', err);
       applyFallbackAppleProductIds();
+      syncAppleVerificationDiagnosticContext({ parsedError });
       pushDiagnostic('error', 'status', 'Failed to refresh subscription state', {
-        message: err?.message ?? String(err),
+        message: appleBillingErrorMessage ?? err?.message ?? String(err),
+        verificationStatus: parsedError?.verificationStatus ?? null,
+        requestedEnvironment: parsedError?.requestedEnvironment ?? null,
+        detectedEnvironment: parsedError?.detectedEnvironment ?? null,
+        retriedEnvironment: parsedError?.retriedEnvironment ?? null,
+        attemptedEnvironments: parsedError?.attemptedEnvironments?.join(', ') ?? null,
       });
-      setError(err?.message || 'Unable to load subscription status');
+      setError(
+        appleBillingErrorMessage ?? err?.message ?? 'Unable to load subscription status'
+      );
     } finally {
       setChecking(false);
     }
@@ -887,6 +960,7 @@ export function useAppleIapSubscription({
     applyFallbackAppleProductIds,
     logWhenChanged,
     pushDiagnostic,
+    syncAppleVerificationDiagnosticContext,
   ]);
 
   const openStripePortal = useCallback(async () => {
@@ -1260,13 +1334,26 @@ export function useAppleIapSubscription({
       setLoading(true);
 
       try {
+        const transactionEnvironment = getRawApplePurchaseEnvironment(purchase);
+        const verificationEnvironment = resolveApplePurchaseVerificationEnvironment(
+          purchase,
+          DEFAULT_APPLE_ENVIRONMENT
+        );
+        syncAppleVerificationDiagnosticContext({
+          parsedError: null,
+          transactionEnvironment,
+        });
         pushDiagnostic('info', 'purchase', 'Verifying Apple purchase with backend', {
           appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
+          effectiveAppleEnvironment: verificationEnvironment,
           productId: purchase.productId,
+          transactionEnvironment,
           transactionId: purchase.transactionId,
         });
         debugLog('[IAP] Verifying purchase with backend', {
+          effectiveAppleEnvironment: verificationEnvironment,
           transactionId: purchase.transactionId,
+          transactionEnvironment,
           productId: purchase.productId,
         });
         const token = appAccountTokenRef.current ?? undefined;
@@ -1332,7 +1419,7 @@ export function useAppleIapSubscription({
           userId,
           walletAddress,
           signMessage,
-          environment: DEFAULT_APPLE_ENVIRONMENT,
+          environment: verificationEnvironment,
           signedTransaction,
           productId: purchase.productId,
           appAccountToken: token,
@@ -1374,12 +1461,17 @@ export function useAppleIapSubscription({
         settlePendingPurchase('error');
         return;
       } catch (err: any) {
-        const parsedVerifyError =
-          err instanceof BillingApiError ? parseAppleVerifyError(err.body) : null;
+        const transactionEnvironment = getRawApplePurchaseEnvironment(purchase);
+        const { message: appleBillingErrorMessage, parsedError } =
+          resolveAppleBillingApiError(err);
+        syncAppleVerificationDiagnosticContext({
+          parsedError,
+          transactionEnvironment,
+        });
 
         if (err instanceof BillingApiError && err.status === 409) {
-          if (parsedVerifyError?.expectedAppAccountToken) {
-            const refreshedToken = parsedVerifyError.expectedAppAccountToken.trim();
+          if (parsedError?.expectedAppAccountToken) {
+            const refreshedToken = parsedError.expectedAppAccountToken.trim();
             if (refreshedToken) {
               setAppAccountToken(refreshedToken);
               appAccountTokenRef.current = refreshedToken;
@@ -1467,16 +1559,17 @@ export function useAppleIapSubscription({
           return;
         }
         if (err instanceof BillingApiError) {
-          if (parsedVerifyError?.retryable) {
+          if (parsedError?.retryable) {
             logWhenChanged('iap.verify_retryable', '[IAP] Apple verify returned retryable error', {
               productId: purchase.productId,
-              verificationStatus: parsedVerifyError.verificationStatus ?? null,
-              environment: parsedVerifyError.environment ?? null,
-              requestedEnvironment: parsedVerifyError.requestedEnvironment ?? null,
-              detectedEnvironment: parsedVerifyError.detectedEnvironment ?? null,
-              retriedEnvironment: parsedVerifyError.retriedEnvironment ?? null,
+              transactionEnvironment,
+              verificationStatus: parsedError.verificationStatus ?? null,
+              environment: parsedError.environment ?? null,
+              requestedEnvironment: parsedError.requestedEnvironment ?? null,
+              detectedEnvironment: parsedError.detectedEnvironment ?? null,
+              retriedEnvironment: parsedError.retriedEnvironment ?? null,
               attemptedEnvironments:
-                parsedVerifyError.attemptedEnvironments?.join(', ') ?? null,
+                parsedError.attemptedEnvironments?.join(', ') ?? null,
             });
             pushDiagnostic(
               'error',
@@ -1484,17 +1577,14 @@ export function useAppleIapSubscription({
               'Apple verification is temporarily unavailable',
               {
                 productId: purchase.productId,
-                verificationStatus:
-                  parsedVerifyError.verificationStatus ?? null,
-                environment: parsedVerifyError.environment ?? null,
-                requestedEnvironment:
-                  parsedVerifyError.requestedEnvironment ?? null,
-                detectedEnvironment:
-                  parsedVerifyError.detectedEnvironment ?? null,
-                retriedEnvironment:
-                  parsedVerifyError.retriedEnvironment ?? null,
+                transactionEnvironment,
+                verificationStatus: parsedError.verificationStatus ?? null,
+                environment: parsedError.environment ?? null,
+                requestedEnvironment: parsedError.requestedEnvironment ?? null,
+                detectedEnvironment: parsedError.detectedEnvironment ?? null,
+                retriedEnvironment: parsedError.retriedEnvironment ?? null,
                 attemptedEnvironments:
-                  parsedVerifyError.attemptedEnvironments?.join(', ') ?? null,
+                  parsedError.attemptedEnvironments?.join(', ') ?? null,
               }
             );
             try {
@@ -1517,7 +1607,7 @@ export function useAppleIapSubscription({
               );
             }
             setError(
-              getAppleVerifyErrorMessage(parsedVerifyError) ??
+              appleBillingErrorMessage ??
                 'Apple server verification is temporarily unavailable. Please try again shortly.'
             );
             settlePendingPurchase('error');
@@ -1527,26 +1617,18 @@ export function useAppleIapSubscription({
         console.error('[IAP] Failed to verify purchase', err);
         pushDiagnostic('error', 'purchase', 'Apple purchase verification failed', {
           productId: purchase.productId,
-          message:
-            (err instanceof BillingApiError
-              ? getAppleVerifyErrorMessage(parsedVerifyError)
-              : null) ??
-            err?.message ??
-            'Purchase verification failed',
-          verificationStatus: parsedVerifyError?.verificationStatus ?? null,
-          environment: parsedVerifyError?.environment ?? null,
-          requestedEnvironment: parsedVerifyError?.requestedEnvironment ?? null,
-          detectedEnvironment: parsedVerifyError?.detectedEnvironment ?? null,
-          retriedEnvironment: parsedVerifyError?.retriedEnvironment ?? null,
+          message: appleBillingErrorMessage ?? err?.message ?? 'Purchase verification failed',
+          transactionEnvironment,
+          verificationStatus: parsedError?.verificationStatus ?? null,
+          environment: parsedError?.environment ?? null,
+          requestedEnvironment: parsedError?.requestedEnvironment ?? null,
+          detectedEnvironment: parsedError?.detectedEnvironment ?? null,
+          retriedEnvironment: parsedError?.retriedEnvironment ?? null,
           attemptedEnvironments:
-            parsedVerifyError?.attemptedEnvironments?.join(', ') ?? null,
+            parsedError?.attemptedEnvironments?.join(', ') ?? null,
         });
         setError(
-          (err instanceof BillingApiError
-            ? getAppleVerifyErrorMessage(parsedVerifyError)
-            : null) ??
-            err?.message ??
-            'Purchase verification failed'
+          appleBillingErrorMessage ?? err?.message ?? 'Purchase verification failed'
         );
         settlePendingPurchase('error');
       } finally {
@@ -1975,11 +2057,19 @@ export function useAppleIapSubscription({
       await refresh();
       pushDiagnostic('info', 'restore', 'Restore purchases completed');
     } catch (err: any) {
+      const { message: appleBillingErrorMessage, parsedError } =
+        resolveAppleBillingApiError(err);
+      syncAppleVerificationDiagnosticContext({ parsedError });
       console.error('[IAP] Failed to restore purchases', err);
       pushDiagnostic('error', 'restore', 'Restore purchases failed', {
-        message: err?.message ?? String(err),
+        message: appleBillingErrorMessage ?? err?.message ?? String(err),
+        verificationStatus: parsedError?.verificationStatus ?? null,
+        requestedEnvironment: parsedError?.requestedEnvironment ?? null,
+        detectedEnvironment: parsedError?.detectedEnvironment ?? null,
+        retriedEnvironment: parsedError?.retriedEnvironment ?? null,
+        attemptedEnvironments: parsedError?.attemptedEnvironments?.join(', ') ?? null,
       });
-      setError(err?.message || 'Restore failed');
+      setError(appleBillingErrorMessage ?? err?.message ?? 'Restore failed');
       throw err;
     } finally {
       setLoading(false);
@@ -1995,6 +2085,7 @@ export function useAppleIapSubscription({
     approvedProductIds,
     pushDiagnostic,
     subscription,
+    syncAppleVerificationDiagnosticContext,
   ]);
 
   const legacyStatus: SubscriptionStatus = useMemo(() => {
@@ -2018,6 +2109,18 @@ export function useAppleIapSubscription({
         canUseApplePurchaseFlow,
         appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
         appleEnvironmentIsExplicit: APPLE_IAP_ENVIRONMENT_IS_EXPLICIT,
+        transactionEnvironment:
+          appleVerificationDiagnosticContext.transactionEnvironment ?? null,
+        requestedEnvironment:
+          appleVerificationDiagnosticContext.requestedEnvironment ?? null,
+        detectedEnvironment:
+          appleVerificationDiagnosticContext.detectedEnvironment ?? null,
+        retriedEnvironment:
+          appleVerificationDiagnosticContext.retriedEnvironment ?? null,
+        attemptedEnvironments:
+          appleVerificationDiagnosticContext.attemptedEnvironments ?? null,
+        verificationStatus:
+          appleVerificationDiagnosticContext.verificationStatus ?? null,
         subscriptionApiBase: subscriptionApiTarget.baseUrl || null,
         subscriptionApiTarget: subscriptionApiTarget.target,
         isLoopbackBackend: subscriptionApiTarget.isLoopback,
@@ -2056,6 +2159,7 @@ export function useAppleIapSubscription({
       shouldEnable,
       canUseApplePurchaseFlow,
       DEFAULT_APPLE_ENVIRONMENT,
+      appleVerificationDiagnosticContext,
       appleEnvironmentConfigError,
       appleBillingConfigError,
       subscriptionApiTarget.baseUrl,

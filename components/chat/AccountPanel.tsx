@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Linking,
@@ -110,6 +110,8 @@ export function AccountPanel({
 
   const [isDeletingAllChats, setIsDeletingAllChats] = useState(false);
   const [billingActionInFlight, setBillingActionInFlight] = useState<string | null>(null);
+  const latestBillingErrorRef = useRef(billingError);
+  latestBillingErrorRef.current = billingError;
 
   const hasSubscription = hasPaidEntitlement(subscriptionStatus);
   const activeTier = getEntitlementTier(subscriptionStatus);
@@ -255,7 +257,7 @@ export function AccountPanel({
       if (result === 'error') {
         Alert.alert(
           'Purchase Not Confirmed',
-          APPLE_PURCHASE_SYNC_PENDING_MESSAGE
+          latestBillingErrorRef.current || APPLE_PURCHASE_SYNC_PENDING_MESSAGE
         );
       }
     } catch (error: any) {
@@ -272,6 +274,7 @@ export function AccountPanel({
   }, [
     canSignAuthenticatedRequests,
     isAuthenticated,
+    latestBillingErrorRef,
     onRequireAuth,
     subscriptionUnavailableInBuild,
     subscribe,

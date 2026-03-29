@@ -99,12 +99,15 @@ const freeStatus = {
   updatedAt: undefined,
 };
 
-const createSubscriptionContext = (subscribeImpl?: jest.Mock) => ({
+const createSubscriptionContext = (
+  subscribeImpl?: jest.Mock,
+  billingError = APPLE_PURCHASE_SYNC_PENDING_MESSAGE
+) => ({
   subscription: null,
   status: freeStatus,
   loading: false,
   checking: false,
-  error: APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
+  error: billingError,
   provider: 'apple' as const,
   productCatalog: SUBSCRIPTION_PRODUCTS,
   diagnostics: null,
@@ -246,6 +249,45 @@ describe('subscription purchase error UI', () => {
       'Purchase Not Confirmed',
       APPLE_PURCHASE_SYNC_PENDING_MESSAGE
     );
+  });
+
+  it('shows the current billing error in the account panel purchase alert when subscribe resolves error', async () => {
+    const subscribe = jest.fn().mockResolvedValue('error');
+    const billingError =
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.';
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(subscribe, billingError)
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    const purchaseBasic = findTouchableByText(tree!.root, 'Purchase Basic');
+    await act(async () => {
+      purchaseBasic.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(alertSpy).toHaveBeenCalledWith('Purchase Not Confirmed', billingError);
   });
 
   it('shows a duplicate-subscription alert title on the subscription screen when subscribe throws an active subscription error', async () => {

@@ -67,6 +67,7 @@ const DIAGNOSTIC_KEY_LABELS: Record<string, string> = {
   approvedProductIds: 'Approved product IDs',
   loadedProductCount: 'Loaded App Store products',
   loadedProductIds: 'Loaded product IDs',
+  transactionEnvironment: 'Transaction environment',
   hasAppAccountToken: 'Has appAccountToken',
   loading: 'Hook loading',
   checking: 'Hook checking',
@@ -170,6 +171,8 @@ export function SubscriptionScreen() {
     productCatalog,
     diagnostics,
   } = useSubscriptionContext();
+  const latestBillingErrorRef = useRef(error);
+  latestBillingErrorRef.current = error;
 
   const hasPaidSubscription = hasPaidEntitlement(subscription);
   const subscriptionProvider =
@@ -318,7 +321,7 @@ export function SubscriptionScreen() {
       } else if (result === 'error') {
         Alert.alert(
           'Purchase Not Confirmed',
-          error || APPLE_PURCHASE_SYNC_PENDING_MESSAGE
+          latestBillingErrorRef.current || APPLE_PURCHASE_SYNC_PENDING_MESSAGE
         );
       } else if (result === 'cancelled') {
         console.log('⚠️ [SUBSCRIPTION_SCREEN] User cancelled checkout');
