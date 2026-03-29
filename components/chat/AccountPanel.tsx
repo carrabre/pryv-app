@@ -346,7 +346,7 @@ export function AccountPanel({
               <XIcon size={20} color={iconStrong} />
             </TouchableOpacity>
           </View>
-          <PryvBrandBall size={84} style={styles.authBall} />
+          <PryvBrandBall size={84} glow={false} style={styles.authBall} />
           <Text style={[styles.authTitle, { color: text }]}>Private Account</Text>
           <Text style={[styles.authBody, { color: textSecondary }]}>
             Sign in to manage your plan, theme, chat history, and account settings.

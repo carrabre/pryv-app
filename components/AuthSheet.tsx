@@ -439,7 +439,7 @@ export function AuthSheet({
                 )}
               </View>
 
-              <PryvBrandBall size={84} style={styles.brandBall} />
+              <PryvBrandBall size={84} glow={false} style={styles.brandBall} />
 
               {showAuthProgress ? (
                 <View
