@@ -151,6 +151,11 @@ export function AccountPanel({
       : 'Free Plan';
   const subscriptionUnavailableInBuild = purchasePlatform === 'none';
   const canRestorePurchases = purchasePlatform === 'apple' && Boolean(restorePurchases);
+  const shouldShowAppleManageRecovery =
+    purchasePlatform === 'apple' &&
+    !hasSubscription &&
+    !subscriptionUnavailableInBuild &&
+    Boolean(billingError);
 
   const scrollToSubscriptionFirst = mode === 'subscription';
 
@@ -644,7 +649,7 @@ export function AccountPanel({
               </View>
             </View>
 
-            {hasSubscription ? (
+            {hasSubscription || shouldShowAppleManageRecovery ? (
               <TouchableOpacity
                 onPress={() => {
                   hapticLight();
@@ -659,7 +664,11 @@ export function AccountPanel({
               >
                 <LockIcon size={14} color="#FFFFFF" />
                 <Text style={styles.primaryButtonText}>
-                  {billingActionInFlight === 'manage' ? 'Opening billing…' : 'Manage Subscription'}
+                  {billingActionInFlight === 'manage'
+                    ? 'Opening billing…'
+                    : shouldShowAppleManageRecovery
+                    ? 'Manage on Apple'
+                    : 'Manage Subscription'}
                 </Text>
               </TouchableOpacity>
             ) : null}

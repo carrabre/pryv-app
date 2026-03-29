@@ -101,7 +101,8 @@ const freeStatus = {
 
 const createSubscriptionContext = (
   subscribeImpl?: jest.Mock,
-  billingError = APPLE_PURCHASE_SYNC_PENDING_MESSAGE
+  billingError = APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
+  manageSubscriptionImpl?: jest.Mock
 ) => ({
   subscription: null,
   status: freeStatus,
@@ -116,7 +117,7 @@ const createSubscriptionContext = (
   subscribe:
     subscribeImpl ??
     jest.fn().mockResolvedValue('error'),
-  manageSubscription: jest.fn(),
+  manageSubscription: manageSubscriptionImpl ?? jest.fn(),
   refresh: jest.fn(),
   restorePurchases: jest.fn(),
 });
@@ -288,6 +289,78 @@ describe('subscription purchase error UI', () => {
     });
 
     expect(alertSpy).toHaveBeenCalledWith('Purchase Not Confirmed', billingError);
+  });
+
+  it('shows Apple management recovery on the subscription screen when billing is stuck', async () => {
+    const subscribe = jest.fn().mockResolvedValue('error');
+    const manageSubscription = jest.fn().mockResolvedValue(undefined);
+    const billingError =
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.';
+
+    mockUseAccount.mockReturnValue({
+      account: { address: '0xabc' },
+      userHash: 'a'.repeat(64),
+      hasResolvedAuth: true,
+      isAuthenticated: true,
+      canSignAuthenticatedRequests: true,
+      isLoading: false,
+      refreshUser: jest.fn(),
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(subscribe, billingError, manageSubscription)
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<SubscriptionScreen />);
+    });
+
+    const manageButton = findTouchableByText(tree!.root, 'Manage on Apple');
+    await act(async () => {
+      manageButton.props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(manageSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Apple management recovery in the account panel when billing is stuck', async () => {
+    const subscribe = jest.fn().mockResolvedValue('error');
+    const manageSubscription = jest.fn().mockResolvedValue(undefined);
+    const billingError =
+      'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build and try Restore Purchases again.';
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(subscribe, billingError, manageSubscription)
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    const manageButton = findTouchableByText(tree!.root, 'Manage on Apple');
+    await act(async () => {
+      manageButton.props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(manageSubscription).toHaveBeenCalledTimes(1);
   });
 
   it('shows a duplicate-subscription alert title on the subscription screen when subscribe throws an active subscription error', async () => {

@@ -235,6 +235,11 @@ export function SubscriptionScreen() {
     typeof error === 'string' &&
     (error === APPLE_PURCHASE_SYNC_PENDING_MESSAGE ||
       error.toLowerCase().includes('server verification is temporarily unavailable'));
+  const shouldShowAppleManageRecovery =
+    isApplePurchasePlatform &&
+    !hasPaidSubscription &&
+    !hasStripeSubscription &&
+    Boolean(error);
   const showAppleDiagnostics =
     Platform.OS === 'ios' &&
     Boolean(diagnostics) &&
@@ -894,24 +899,46 @@ export function SubscriptionScreen() {
         </View>
         )}
 
-        {canRestore && showPricingPlans && (
-          <TouchableOpacity
-            style={[
-              styles.restoreButton,
-              { borderColor: brandBlue, marginHorizontal: 16, marginTop: 8 },
-              (!isWalletReadyForSubscription || loading) && styles.actionButtonDisabled,
-            ]}
-            onPress={handleRestorePurchases}
-            disabled={loading || !isWalletReadyForSubscription}
-          >
-            {loading ? (
-              <LottieLoading size={20} />
-            ) : (
-              <Text style={[styles.restoreButtonText, { color: brandBlue }]}>
-                Restore Purchases
-              </Text>
-            )}
-          </TouchableOpacity>
+        {(shouldShowAppleManageRecovery || (canRestore && showPricingPlans)) && (
+          <View style={styles.recoveryActions}>
+            {shouldShowAppleManageRecovery ? (
+              <TouchableOpacity
+                style={[
+                  styles.manageButton,
+                  { backgroundColor: brandBlue, marginHorizontal: 16, marginTop: 8 },
+                  (!isWalletReadyForSubscription || loading) && styles.actionButtonDisabled,
+                ]}
+                onPress={handleManage}
+                disabled={loading || !isWalletReadyForSubscription}
+              >
+                {loading ? (
+                  <LottieLoading size={24} />
+                ) : (
+                  <Text style={styles.manageButtonText}>Manage on Apple</Text>
+                )}
+              </TouchableOpacity>
+            ) : null}
+
+            {canRestore && showPricingPlans ? (
+              <TouchableOpacity
+                style={[
+                  styles.restoreButton,
+                  { borderColor: brandBlue, marginHorizontal: 16, marginTop: 8 },
+                  (!isWalletReadyForSubscription || loading) && styles.actionButtonDisabled,
+                ]}
+                onPress={handleRestorePurchases}
+                disabled={loading || !isWalletReadyForSubscription}
+              >
+                {loading ? (
+                  <LottieLoading size={20} />
+                ) : (
+                  <Text style={[styles.restoreButtonText, { color: brandBlue }]}>
+                    Restore Purchases
+                  </Text>
+                )}
+              </TouchableOpacity>
+            ) : null}
+          </View>
         )}
 
         {/* Help Text */}
@@ -1106,6 +1133,9 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  recoveryActions: {
+    marginTop: 8,
   },
   manageButtonText: {
     color: '#ffffff',
