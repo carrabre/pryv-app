@@ -20,10 +20,27 @@ export const getPiiPreviewParameters = (
   return params as Record<string, string>;
 };
 
+export const getPiiPreviewCleanPrompt = (
+  preview: PiiPreviewResponse | null
+): string => {
+  const cleanPrompt =
+    preview?.preview?.cleanPrompt ??
+    (preview?.preview as any)?.clean_prompt ??
+    (preview as any)?.cleanPrompt ??
+    (preview as any)?.clean_prompt ??
+    '';
+  return typeof cleanPrompt === 'string' ? cleanPrompt : '';
+};
+
 export const getPiiPreviewText = (
   preview: PiiPreviewResponse | null,
   draftReq: PromptRequestBase | null
 ): string => {
+  const cleanPrompt = getPiiPreviewCleanPrompt(preview);
+  if (cleanPrompt.trim().length > 0) {
+    return cleanPrompt;
+  }
+
   const contentForModel = getPiiPreviewContentForModel(preview);
 
   if (typeof contentForModel === 'string') {

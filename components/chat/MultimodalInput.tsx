@@ -37,10 +37,11 @@ import { pickFiles, pickImages, pickVideos, takePhoto, type Attachment, type Pic
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import type { ChatStatus } from '@/hooks/useChat';
 import { useSpeechToText } from '@/hooks/useSpeechToText';
-import type { PiiPreviewResponse, PromptRequestBase } from '@/lib/pii/types';
+import type { PiiPreviewKnobs, PiiPreviewResponse, PromptRequestBase } from '@/lib/pii/types';
+import type { PiiSettings } from '@/constants/pii';
+import type { ModelId } from '@/constants/models';
 
 export interface MultimodalPreviewState {
-  mode: 'manual' | 'required';
   preview: PiiPreviewResponse | null;
   draftReq: PromptRequestBase | null;
   isPreviewing: boolean;
@@ -58,10 +59,14 @@ export interface MultimodalInputProps {
   onSubmit: () => void;
   onStop: () => void;
   onRequestPreview: () => void;
-  onHidePreview: () => void;
-  onPreviewTextChange: (text: string) => void;
-  onPreviewSend: () => void;
-  onPreviewRemoveAttachment: (index: number) => void;
+  onHidePreview: (draftText: string) => void;
+  onPreviewRepreview: (args: {
+    nextDraftText: string;
+    nextSettings: PiiSettings;
+    nextKnobs: PiiPreviewKnobs;
+    nextModelId: ModelId;
+  }) => void;
+  onPreviewSend: (draftText: string) => void;
   status: ChatStatus;
   disabled?: boolean;
   sendDisabled?: boolean;
@@ -70,6 +75,8 @@ export interface MultimodalInputProps {
   piiCount: number;
   piiDisabled?: boolean;
   piiLoading?: boolean;
+  selectedModel: ModelId;
+  disabledModels?: ModelId[];
   webSearchEnabled: boolean;
   onToggleWebSearch: () => void;
   webSearchDisabled?: boolean;
@@ -134,9 +141,8 @@ export function MultimodalInput({
   onStop,
   onRequestPreview,
   onHidePreview,
-  onPreviewTextChange,
+  onPreviewRepreview,
   onPreviewSend,
-  onPreviewRemoveAttachment,
   status,
   disabled = false,
   sendDisabled = false,
@@ -145,6 +151,8 @@ export function MultimodalInput({
   piiCount,
   piiDisabled = false,
   piiLoading = false,
+  selectedModel,
+  disabledModels,
   webSearchEnabled,
   onToggleWebSearch,
   webSearchDisabled = false,
@@ -403,33 +411,37 @@ export function MultimodalInput({
         {shouldRenderExpanded ? (
           previewState ? (
             <PiiInlinePreview
-              mode={previewState.mode}
               preview={previewState.preview}
               draftReq={previewState.draftReq}
+              draftText={value}
               attachments={attachments}
+              selectedModel={selectedModel}
+              disabledModels={disabledModels}
               isPreviewing={previewState.isPreviewing}
               isSending={previewState.isSending}
               errorMessage={previewState.errorMessage}
-              headerAccessory={headerAccessory}
-              onHidePreview={onHidePreview}
-              onTextChange={onPreviewTextChange}
+              onClose={onHidePreview}
+              onRepreview={onPreviewRepreview}
               onSend={onPreviewSend}
-              onRemoveAttachment={onPreviewRemoveAttachment}
             />
           ) : (
             <>
               <View style={styles.shellTopRow}>
                 <TouchableOpacity
+                  testID="show-preview-button"
                   onPress={() => {
                     if (piiDisabled || isStreaming || disabled || hasVideoAttachments) {
                       return;
                     }
                     hapticLight();
-                    if (piiEnabled && hasDraft) {
-                      onRequestPreview();
+                    if (!hasDraft) {
+                      Toast.show({
+                        type: 'info',
+                        text1: 'Add a question or a file before previewing.',
+                      });
                       return;
                     }
-                    onPressPiiSettings();
+                    onRequestPreview();
                   }}
                   disabled={piiDisabled || isStreaming || disabled || hasVideoAttachments}
                   style={[
@@ -443,7 +455,7 @@ export function MultimodalInput({
                 >
                   <EyeIcon size={14} color={previewPillTextColor} />
                   <Text style={[styles.previewPillText, { color: previewPillTextColor }]}>
-                    {piiEnabled && hasDraft ? 'Show Preview' : 'Review Privacy'}
+                    Show Preview
                   </Text>
                 </TouchableOpacity>
                 {headerAccessory ? <View style={styles.headerAccessory}>{headerAccessory}</View> : null}

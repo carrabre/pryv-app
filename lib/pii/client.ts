@@ -25,6 +25,44 @@ const handleErrorResponse = async (res: Response) => {
   throw new ChatSDKError(code, message);
 };
 
+const coerceObjectRecord = (value: unknown) =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+export const normalizePiiPreviewResponse = (raw: any): PiiPreviewResponse => {
+  const preview = raw?.preview ?? raw?.Preview ?? {};
+  const piiParameters = {
+    ...coerceObjectRecord(raw?.piiParameters ?? raw?.pii_parameters),
+    ...coerceObjectRecord(preview?.piiParameters ?? preview?.pii_parameters),
+  } as Record<string, string>;
+
+  return {
+    draftId: String(raw?.draftId ?? raw?.draft_id ?? ''),
+    expiresAt: Number(raw?.expiresAt ?? raw?.expires_at ?? 0),
+    draftDigest: String(raw?.draftDigest ?? raw?.draft_digest ?? ''),
+    preview: {
+      provider:
+        preview?.provider == null
+          ? null
+          : String(preview.provider),
+      modelId: String(preview?.modelId ?? preview?.model_id ?? ''),
+      cleanPrompt: String(preview?.cleanPrompt ?? preview?.clean_prompt ?? ''),
+      contentForModel: preview?.contentForModel ?? preview?.content_for_model ?? '',
+      normalizedTools:
+        (preview?.normalizedTools ?? preview?.normalized_tools ?? null) as
+          | Array<{ type: string }>
+          | null,
+    },
+    piiParameters,
+  };
+};
+
+export const normalizePiiApproveResponse = (raw: any): PiiApproveResponse => ({
+  draftId: String(raw?.draftId ?? raw?.draft_id ?? ''),
+  approvalToken: String(raw?.approvalToken ?? raw?.approval_token ?? ''),
+});
+
 export async function piiPreview(
   payload: PiiPreviewRequest,
   options: PiiRequestOptions = {}
@@ -58,7 +96,7 @@ export async function piiPreview(
     await handleErrorResponse(res);
   }
 
-  return parseJson<PiiPreviewResponse>(res);
+  return normalizePiiPreviewResponse(await parseJson<any>(res));
 }
 
 export async function piiApprove(
@@ -80,5 +118,5 @@ export async function piiApprove(
     await handleErrorResponse(res);
   }
 
-  return parseJson<PiiApproveResponse>(res);
+  return normalizePiiApproveResponse(await parseJson<any>(res));
 }

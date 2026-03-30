@@ -15,8 +15,20 @@ import {
 const getDefaultSettings = (): PiiSettings => ({
   skipAll: DEFAULT_PII_SETTINGS.skipAll,
   entities: [...DEFAULT_PII_SETTINGS.entities],
-  requireApproval: DEFAULT_PII_SETTINGS.requireApproval,
 });
+
+export const sanitizeStoredPiiSettings = (
+  next?: Partial<PiiSettings> & { requireApproval?: boolean }
+): PiiSettings => {
+  if (!next || !Array.isArray(next.entities)) {
+    return getDefaultSettings();
+  }
+
+  return {
+    skipAll: !!next.skipAll,
+    entities: next.entities as PiiEntity[],
+  };
+};
 
 const getStorageKey = (userId?: string) =>
   userId ? `${PII_SETTINGS_STORAGE_KEY}:${userId}` : PII_SETTINGS_STORAGE_KEY;
@@ -26,7 +38,6 @@ export interface UsePiiSettingsReturn {
   isLoading: boolean;
   toggleSkipAll: () => void;
   toggleEntity: (entity: PiiEntity) => void;
-  toggleRequireApproval: () => void;
   resetToDefaults: () => void;
   setSettings: (next: PiiSettings) => void;
 }
@@ -40,7 +51,6 @@ export function usePiiSettings(userId?: string): UsePiiSettingsReturn {
     setSettingsState({
       skipAll: next.skipAll,
       entities: [...next.entities],
-      requireApproval: !!next.requireApproval,
     });
   }, []);
 
@@ -64,16 +74,13 @@ export function usePiiSettings(userId?: string): UsePiiSettingsReturn {
         }
       }
       if (stored) {
-        const parsed = JSON.parse(stored) as Partial<PiiSettings>;
+        const parsed = JSON.parse(stored) as Partial<PiiSettings> & { requireApproval?: boolean };
         if (parsed && Array.isArray(parsed.entities)) {
-          applySettings({
-            skipAll: !!parsed.skipAll,
-            entities: parsed.entities as PiiEntity[],
-            requireApproval:
-              typeof parsed.requireApproval === 'boolean'
-                ? parsed.requireApproval
-                : DEFAULT_PII_SETTINGS.requireApproval,
-          });
+          const sanitized = sanitizeStoredPiiSettings(parsed);
+          applySettings(sanitized);
+          if ('requireApproval' in parsed) {
+            await AsyncStorage.setItem(storageKey, JSON.stringify(sanitized));
+          }
           return;
         }
       }
@@ -94,7 +101,6 @@ export function usePiiSettings(userId?: string): UsePiiSettingsReturn {
     const next: PiiSettings = {
       skipAll: !settings.skipAll,
       entities: settings.skipAll ? [...DEFAULT_PII_SETTINGS.entities] : [],
-      requireApproval: settings.requireApproval,
     };
     persistSettings(next);
   }, [settings, persistSettings]);
@@ -112,13 +118,6 @@ export function usePiiSettings(userId?: string): UsePiiSettingsReturn {
     persistSettings(next);
   }, [settings, persistSettings]);
 
-  const toggleRequireApproval = useCallback(() => {
-    persistSettings({
-      ...settings,
-      requireApproval: !settings.requireApproval,
-    });
-  }, [settings, persistSettings]);
-
   const resetToDefaults = useCallback(() => {
     persistSettings(getDefaultSettings());
   }, [persistSettings]);
@@ -128,7 +127,6 @@ export function usePiiSettings(userId?: string): UsePiiSettingsReturn {
     isLoading,
     toggleSkipAll,
     toggleEntity,
-    toggleRequireApproval,
     resetToDefaults,
     setSettings: persistSettings,
   };

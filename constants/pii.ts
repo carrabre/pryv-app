@@ -37,7 +37,6 @@ export type PiiEntity =
 export interface PiiSettings {
   skipAll: boolean;
   entities: PiiEntity[];
-  requireApproval: boolean;
 }
 
 export const entityLabels: Record<PiiEntity, string> = {
@@ -120,7 +119,6 @@ export const DEFAULT_PII_ENTITIES: PiiEntity[] = [
 export const DEFAULT_PII_SETTINGS: PiiSettings = {
   skipAll: false,
   entities: DEFAULT_PII_ENTITIES,
-  requireApproval: false,
 };
 
 export const PII_SETTINGS_STORAGE_KEY = '@pii_settings';

@@ -25,6 +25,18 @@ export interface PiiConfig {
   };
 }
 
+export interface PiiPreviewKnobs {
+  includeRedactedMedia: boolean;
+  redactText: boolean;
+  redactImage: boolean;
+  redactPdf: boolean;
+  scoreThreshold: number;
+  faceBlur: boolean;
+  faceMethod: 'auto' | 'opencv';
+  faceDetectionStrength: number;
+  faceBlurStrength: number;
+}
+
 export interface PromptMessage {
   id: string;
   content: string;
@@ -85,12 +97,16 @@ export interface PiiApproveResponse {
 
 export interface PiiPreviewResponse {
   draftId: string;
+  expiresAt: number;
   draftDigest: string;
-  preview?: {
-    contentForModel?: unknown;
-    [key: string]: unknown;
+  preview: {
+    provider: string | null;
+    modelId: string;
+    cleanPrompt: string;
+    contentForModel: unknown;
+    normalizedTools?: Array<{ type: string }> | null;
   };
-  piiParameters?: Record<string, string>;
+  piiParameters: Record<string, string>;
 }
 
 export type ContentPart = {

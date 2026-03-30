@@ -3,6 +3,7 @@ import renderer, { act } from 'react-test-renderer';
 import { AppState } from 'react-native';
 import ChatScreen from '../app/chat';
 import type { NdjsonTransportError } from '@/utils/ndjson';
+
 const mockUseAccount = jest.fn();
 const mockUseTheme = jest.fn();
 const mockUseChatContext = jest.fn();
@@ -13,10 +14,20 @@ const mockUseThemeColor = jest.fn();
 const mockUseRouter = jest.fn();
 const mockUseLocalSearchParams = jest.fn();
 const mockMultimodalInput = jest.fn<null, [unknown]>(() => null);
+const mockPiiPreview = jest.fn();
+const mockPiiApprove = jest.fn();
 
 type MockMultimodalInputProps = {
   onChangeText: (text: string) => void;
-  onSubmit: (attachments: unknown[], webSearch: boolean) => Promise<void>;
+  onSubmit: () => Promise<void>;
+  onRequestPreview?: () => void;
+  previewState?: {
+    preview: unknown;
+    draftReq: unknown;
+    isPreviewing: boolean;
+    isSending: boolean;
+    errorMessage?: string | null;
+  } | null;
 };
 
 jest.mock('expo-router', () => ({
@@ -64,6 +75,9 @@ jest.mock('@/constants/api', () => ({
 jest.mock('@/components/chat/MultimodalInput', () => ({
   MultimodalInput: (props: unknown) => mockMultimodalInput(props),
 }));
+jest.mock('@/components/AuthSheet', () => ({
+  AuthSheet: () => null,
+}));
 
 jest.mock('@/components/chat/Message', () => ({ Message: () => null }));
 jest.mock('@/components/chat/ThinkingMessage', () => ({ ThinkingMessage: () => null }));
@@ -75,11 +89,17 @@ jest.mock('@/components/pii/PiiApprovalModal', () => ({ PiiApprovalModal: () => 
 jest.mock('@/components/PryvLogo', () => ({ PryvLogo: () => null }));
 jest.mock('@/components/ChatDrawer', () => ({ ChatDrawer: () => null }));
 jest.mock('@/components/icons', () => ({
+  ChevronDownIcon: () => null,
+  LockIcon: () => null,
   SettingsIcon: () => null,
   SunIcon: () => null,
   MoonIcon: () => null,
   MenuIcon: () => null,
   PlusIcon: () => null,
+}));
+jest.mock('@/lib/pii/client', () => ({
+  piiPreview: (...args: unknown[]) => mockPiiPreview(...args),
+  piiApprove: (...args: unknown[]) => mockPiiApprove(...args),
 }));
 
 jest.mock('react-native-gesture-handler', () => ({
@@ -106,6 +126,7 @@ jest.mock('@/utils/diagnostics', () => ({
 describe('ChatScreen wallet readiness', () => {
   let appStateListener: ((state: string) => void) | null = null;
   let originalFetch: typeof global.fetch | undefined;
+  const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -134,12 +155,10 @@ describe('ChatScreen wallet readiness', () => {
       settings: {
         skipAll: false,
         entities: ['email'],
-        requireApproval: false,
       },
       isLoading: false,
       toggleSkipAll: jest.fn(),
       toggleEntity: jest.fn(),
-      toggleRequireApproval: jest.fn(),
       setSettings: jest.fn(),
     });
     mockUseChatHistoryContext.mockReturnValue({
@@ -153,7 +172,14 @@ describe('ChatScreen wallet readiness', () => {
       getCachedMessagePiiSegments: jest.fn(),
     });
     mockUseSubscriptionContext.mockReturnValue({
-      subscription: null,
+      subscription: {
+        hasSubscription: true,
+        provider: 'stripe',
+        tier: 'pro',
+        status: 'active',
+      },
+      checking: false,
+      isLoading: false,
     });
     mockUseChatContext.mockReturnValue({
       messages: [],
@@ -278,7 +304,6 @@ describe('ChatScreen wallet readiness', () => {
       sanitizedPiiSettings: {
         skipAll: false,
         entities: ['email'],
-        requireApproval: false,
       },
     });
 
@@ -339,7 +364,7 @@ describe('ChatScreen wallet readiness', () => {
     const submit = updatedInputProps.onSubmit;
 
     await act(async () => {
-      await submit([], false);
+      await submit();
     });
 
     expect(trackPendingRequest).toHaveBeenCalled();
@@ -382,7 +407,6 @@ describe('ChatScreen wallet readiness', () => {
       sanitizedPiiSettings: {
         skipAll: false,
         entities: ['email'],
-        requireApproval: false,
       },
     });
     const sendPromptRequest = jest.fn().mockRejectedValue(abortError);
@@ -442,7 +466,7 @@ describe('ChatScreen wallet readiness', () => {
 
     await act(async () => {
       appStateListener?.('background');
-      await updatedInputProps.onSubmit([], false);
+      await updatedInputProps.onSubmit();
     });
 
     expect(trackPendingRequest).toHaveBeenCalled();
@@ -1075,5 +1099,214 @@ describe('ChatScreen wallet readiness', () => {
       expect.objectContaining({ status: 'reconnecting' })
     );
     expect(clearPendingRequest).toHaveBeenCalledWith('req-pending');
+  });
+
+  it('sends immediately without auto-previewing when preview has not been requested', async () => {
+    const sendPromptRequest = jest.fn().mockResolvedValue({
+      mode: 'stream',
+      requestId: 'req-1',
+      chatId: 'chat-1',
+    });
+    const buildPromptRequest = jest.fn().mockReturnValue({
+      promptPayload: {
+        userId: 'a'.repeat(64),
+        chatId: 'chat-1',
+        modelId: 'gpt-5.4',
+        message: {
+          id: 'msg-1',
+          role: 'user',
+          content: 'hello',
+          createdAt: 123,
+        },
+      },
+      userMessage: {
+        id: 'msg-1',
+        role: 'user',
+        content: 'hello',
+        createdAt: 123,
+      },
+      sanitizedPiiSettings: {
+        skipAll: false,
+        entities: ['email'],
+      },
+    });
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn().mockResolvedValue('signature'),
+      },
+      isAuthenticated: true,
+      isWalletAutoConnecting: false,
+      userHash: 'a'.repeat(64),
+      canSignAuthenticatedRequests: true,
+    });
+    mockUseChatContext.mockReturnValue({
+      messages: [],
+      status: 'ready',
+      dataStream: null,
+      chatId: 'chat-1',
+      buildPromptRequest,
+      sendPromptRequest,
+      stop: jest.fn(),
+      loadChat: jest.fn(),
+      startNewChat: jest.fn(),
+      limitInfo: null,
+      entitlementState: null,
+      setMessages: jest.fn(),
+      streamingChatId: null,
+      registerPendingTitle: jest.fn(),
+      pendingRequestsReady: true,
+      latestPendingRequest: null,
+      trackPendingRequest: jest.fn(),
+      patchPendingRequest: jest.fn(),
+      clearPendingRequest: jest.fn(),
+      clearPendingRequestForChat: jest.fn(),
+      getPendingRequestForChat: jest.fn(),
+      markPendingRequestFailed: jest.fn(),
+      resumePendingRequest: jest.fn().mockResolvedValue({
+        kind: 'needs_reconcile',
+        requestId: 'req-pending',
+        chatId: 'chat-2',
+      }),
+    });
+
+    await act(async () => {
+      renderer.create(<ChatScreen />);
+    });
+
+    const inputProps = mockMultimodalInput.mock.lastCall?.[0] as MockMultimodalInputProps;
+    await act(async () => {
+      inputProps.onChangeText('hello');
+    });
+
+    const updatedInputProps = mockMultimodalInput.mock.lastCall?.[0] as MockMultimodalInputProps;
+    await act(async () => {
+      await updatedInputProps.onSubmit();
+    });
+
+    expect(sendPromptRequest).toHaveBeenCalled();
+    expect(mockPiiPreview).not.toHaveBeenCalled();
+  });
+
+  it('builds inline preview state only from explicit preview requests', async () => {
+    const buildPromptRequest = jest.fn().mockReturnValue({
+      promptPayload: {
+        userId: 'a'.repeat(64),
+        chatId: 'chat-1',
+        modelId: 'gpt-5.4',
+        provider: 'openai',
+        message: {
+          id: 'msg-1',
+          role: 'user',
+          content: 'hello',
+          createdAt: 123,
+        },
+      },
+      userMessage: {
+        id: 'msg-1',
+        role: 'user',
+        content: 'hello',
+        createdAt: 123,
+      },
+      sanitizedPiiSettings: {
+        skipAll: false,
+        entities: ['email'],
+      },
+    });
+    mockPiiPreview.mockResolvedValue({
+      draftId: 'draft-1',
+      draftDigest: 'digest-1',
+      expiresAt: Date.now() + 60_000,
+      preview: {
+        provider: 'openai',
+        modelId: 'gpt-5.4',
+        cleanPrompt: 'hello <EMAIL_ADDRESS_1>',
+        contentForModel: [
+          {
+            type: 'input_text',
+            text: 'hello <EMAIL_ADDRESS_1>',
+          },
+        ],
+        normalizedTools: null,
+      },
+      piiParameters: {
+        '<EMAIL_ADDRESS_1>': 'hello@example.com',
+      },
+    });
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn().mockResolvedValue('signature'),
+      },
+      isAuthenticated: true,
+      isWalletAutoConnecting: false,
+      userHash: 'a'.repeat(64),
+      canSignAuthenticatedRequests: true,
+    });
+    mockUseChatContext.mockReturnValue({
+      messages: [],
+      status: 'ready',
+      dataStream: null,
+      chatId: 'chat-1',
+      buildPromptRequest,
+      sendPromptRequest: jest.fn(),
+      stop: jest.fn(),
+      loadChat: jest.fn(),
+      startNewChat: jest.fn(),
+      limitInfo: null,
+      entitlementState: null,
+      setMessages: jest.fn(),
+      streamingChatId: null,
+      registerPendingTitle: jest.fn(),
+      pendingRequestsReady: true,
+      latestPendingRequest: null,
+      trackPendingRequest: jest.fn(),
+      patchPendingRequest: jest.fn(),
+      clearPendingRequest: jest.fn(),
+      clearPendingRequestForChat: jest.fn(),
+      getPendingRequestForChat: jest.fn(),
+      markPendingRequestFailed: jest.fn(),
+      resumePendingRequest: jest.fn().mockResolvedValue({
+        kind: 'needs_reconcile',
+        requestId: 'req-pending',
+        chatId: 'chat-2',
+      }),
+    });
+
+    await act(async () => {
+      renderer.create(<ChatScreen />);
+    });
+
+    const inputProps = mockMultimodalInput.mock.lastCall?.[0] as MockMultimodalInputProps;
+    await act(async () => {
+      inputProps.onChangeText('hello');
+    });
+
+    const updatedInputProps = mockMultimodalInput.mock.lastCall?.[0] as MockMultimodalInputProps;
+    await act(async () => {
+      updatedInputProps.onRequestPreview?.();
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+
+    expect(mockPiiPreview).toHaveBeenCalled();
+    expect(
+      (mockMultimodalInput.mock.lastCall?.[0] as MockMultimodalInputProps).previewState
+    ).toEqual(
+      expect.objectContaining({
+        isPreviewing: false,
+        isSending: false,
+        preview: expect.objectContaining({
+          draftId: 'draft-1',
+        }),
+        draftReq: expect.objectContaining({
+          message: expect.objectContaining({
+            content: 'hello',
+          }),
+        }),
+      })
+    );
   });
 });
