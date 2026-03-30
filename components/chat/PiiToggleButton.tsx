@@ -27,9 +27,12 @@ export function PiiToggleButton({
   const border = useThemeColor({}, 'glassBorder');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const mutedForeground = useThemeColor({}, 'mutedForeground');
+  const iconColor = useThemeColor(
+    { light: isEnabled ? '#FFFFFF' : mutedForeground, dark: '#FFFFFF' },
+    'iconStrong'
+  );
 
   const buttonBackground = isEnabled ? brandBlue : glassStrong;
-  const iconColor = isEnabled ? '#FFFFFF' : mutedForeground;
 
   const handlePress = () => {
     if (disabled || isLoading) return;

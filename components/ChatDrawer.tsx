@@ -76,6 +76,12 @@ export function ChatDrawer({
   const text = useThemeColor({}, 'text');
   const textSecondary = useThemeColor({}, 'textSecondary');
   const textTertiary = useThemeColor({}, 'textTertiary');
+  const drawerIconColor = useThemeColor({ light: textSecondary, dark: '#FFFFFF' }, 'iconStrong');
+  const newChatIconColor = useThemeColor({ light: text, dark: '#FFFFFF' }, 'iconStrong');
+  const newChatIconBackground = useThemeColor(
+    { light: '#FFFFFF', dark: surfaceElevated },
+    'surfaceElevated'
+  );
 
   const historyPanelWidth = Math.min(screenWidth * 0.82, HISTORY_PANEL_MAX);
   const panelWidth = panel === 'history' ? historyPanelWidth : screenWidth;
@@ -340,7 +346,7 @@ export function ChatDrawer({
                       },
                     ]}
                   >
-                    <SearchIcon size={18} color={textSecondary} />
+                    <SearchIcon size={18} color={drawerIconColor} />
                     <TextInput
                       style={[styles.searchInput, { color: text }]}
                       placeholder="Search chats"
@@ -362,8 +368,8 @@ export function ChatDrawer({
                       },
                     ]}
                   >
-                    <View style={[styles.miniIcon, { backgroundColor: '#FFFFFF' }]}>
-                      <PlusIcon size={15} color={text} />
+                    <View style={[styles.miniIcon, { backgroundColor: newChatIconBackground }]}>
+                      <PlusIcon size={15} color={newChatIconColor} />
                     </View>
                     <Text style={[styles.newChatText, { color: text }]}>New chat</Text>
                   </TouchableOpacity>

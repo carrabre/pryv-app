@@ -39,12 +39,12 @@ import {
   type Tier,
 } from '@/subscriptions/constants';
 import {
+  getAppleCancellationNoticeDetails,
   getEntitlementProvider,
   getEntitlementRenewalDetails,
   getEntitlementStatusLabel,
   getEntitlementTier,
   hasPaidEntitlement,
-  isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
 import {
   deleteUserAccount,
@@ -140,13 +140,14 @@ export function AccountPanel({
   const renewalDetails = getEntitlementRenewalDetails(subscriptionStatus);
   const renewalLabel = formatHumanDate(renewalDetails.primaryTimestamp);
   const cancellationLabel = formatHumanDate(renewalDetails.cancellationTimestamp);
-  const entitlementEndingSoon = isEntitlementEndingSoon(subscriptionStatus);
+  const appleCancellationNotice = getAppleCancellationNoticeDetails(subscriptionStatus);
   const showRenewal =
     hasSubscription && Boolean(renewalDetails.primaryLabel) && Boolean(renewalLabel);
-  const shouldShowAppleCancellationNotice =
-    provider === 'apple' && hasSubscription && entitlementEndingSoon;
-  const appleCancellationNoticeBody = renewalLabel
-    ? `Your Apple subscription has been canceled. Access continues until ${renewalLabel}.`
+  const appleCancellationNoticeLabel = formatHumanDate(
+    appleCancellationNotice?.accessUntilTimestamp
+  );
+  const appleCancellationNoticeBody = appleCancellationNoticeLabel
+    ? `Your Apple subscription has been canceled. Access continues until ${appleCancellationNoticeLabel}.`
     : 'Your Apple subscription has been canceled. Access continues through the end of the current billing period.';
   const activePlanLabel =
     hasSubscription && activeTier === 'basic'
@@ -546,7 +547,7 @@ export function AccountPanel({
               See plan status, purchase Basic or Pro, and manage billing
             </Text>
 
-            {shouldShowAppleCancellationNotice ? (
+            {appleCancellationNotice ? (
               <View
                 style={[
                   styles.cancellationNoticeCard,
@@ -557,7 +558,7 @@ export function AccountPanel({
                 ]}
               >
                 <Text style={[styles.cancellationNoticeTitle, { color: text }]}>
-                  Apple cancellation confirmed
+                  {appleCancellationNotice.title}
                 </Text>
                 <Text style={[styles.cancellationNoticeText, { color: textSecondary }]}>
                   {appleCancellationNoticeBody}
@@ -608,8 +609,6 @@ export function AccountPanel({
                 <Text style={[styles.refreshButtonText, { color: text }]}>
                   {checking || billingActionInFlight === 'refresh'
                     ? 'Refreshing…'
-                    : canRestorePurchases
-                    ? 'Refresh Purchases'
                     : 'Refresh'}
                 </Text>
               </TouchableOpacity>

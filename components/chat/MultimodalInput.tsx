@@ -165,6 +165,11 @@ export function MultimodalInput({
   const text = useThemeColor({}, 'text');
   const textTertiary = useThemeColor({}, 'textTertiary');
   const mutedForeground = useThemeColor({}, 'mutedForeground');
+  const composerIconColor = useThemeColor({ light: mutedForeground, dark: '#FFFFFF' }, 'iconStrong');
+  const composerPlaceholderColor = useThemeColor(
+    { light: mutedForeground, dark: '#FFFFFF' },
+    'text'
+  );
   const popover = useThemeColor({}, 'popover');
   const popoverForeground = useThemeColor({}, 'popoverForeground');
   const [isVoiceTooltipVisible, setIsVoiceTooltipVisible] = useState(false);
@@ -493,7 +498,7 @@ export function MultimodalInput({
                   value={value}
                   onChangeText={onChangeText}
                   placeholder="What do you want to know?"
-                  placeholderTextColor={mutedForeground}
+                  placeholderTextColor={composerPlaceholderColor}
                   minHeight={72}
                   maxHeight={240}
                   style={[
@@ -518,7 +523,7 @@ export function MultimodalInput({
                     >
                       <PaperclipIcon
                         size={16}
-                        color={attachments.length > 0 ? '#FFFFFF' : mutedForeground}
+                        color={attachments.length > 0 ? '#FFFFFF' : composerIconColor}
                       />
                       {attachments.length > 0 ? (
                         <View style={styles.badge}>
@@ -567,9 +572,9 @@ export function MultimodalInput({
                         {isRecordingAudio ? (
                           <StopIcon size={14} color="#FFFFFF" />
                         ) : isLoadingModel ? (
-                          <ActivityIndicator size="small" color={mutedForeground} />
+                          <ActivityIndicator size="small" color={composerIconColor} />
                         ) : (
-                          <MicIcon size={16} color={mutedForeground} />
+                          <MicIcon size={16} color={composerIconColor} />
                         )}
                       </Pressable>
                       {Platform.OS === 'web' && isVoiceTooltipVisible ? (
@@ -615,7 +620,7 @@ export function MultimodalInput({
                     >
                       <GlobeIcon
                         size={16}
-                        color={webSearchEnabled ? '#FFFFFF' : mutedForeground}
+                        color={webSearchEnabled ? '#FFFFFF' : composerIconColor}
                       />
                     </TouchableOpacity>
                   </View>
@@ -635,7 +640,7 @@ export function MultimodalInput({
                         icon={
                           <ArrowUpIcon
                             size={17}
-                            color={canSend ? '#FFFFFF' : mutedForeground}
+                            color={canSend ? '#FFFFFF' : composerIconColor}
                           />
                         }
                       />
@@ -671,7 +676,7 @@ export function MultimodalInput({
                 icon={
                   <ArrowUpIcon
                     size={17}
-                    color={canSend ? '#FFFFFF' : mutedForeground}
+                    color={canSend ? '#FFFFFF' : composerIconColor}
                   />
                 }
               />

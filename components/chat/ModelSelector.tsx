@@ -25,6 +25,10 @@ export function ModelSelector({
   const subtext = useThemeColor({}, 'subtext');
   const sheetScrim = useThemeColor({}, 'sheetScrim');
   const brandBlue = useThemeColor({}, 'brandBlue');
+  const selectedIconColor = useThemeColor(
+    { light: brandBlue, dark: '#FFFFFF' },
+    'iconStrong'
+  );
 
   const items = useMemo(
     () =>
@@ -117,7 +121,7 @@ export function ModelSelector({
                       </Text>
                     ) : null}
                   </View>
-                  {isSelected ? <CheckIcon size={16} color={brandBlue} /> : null}
+                  {isSelected ? <CheckIcon size={16} color={selectedIconColor} /> : null}
                 </TouchableOpacity>
               );
             })}

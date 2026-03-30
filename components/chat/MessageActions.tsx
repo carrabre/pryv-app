@@ -23,6 +23,14 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
   const mutedForeground = useThemeColor({}, 'mutedForeground');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const surfaceSecondary = useThemeColor({}, 'surfaceElevated');
+  const defaultActionIconColor = useThemeColor(
+    { light: mutedForeground, dark: '#FFFFFF' },
+    'iconStrong'
+  );
+  const activeActionIconColor = useThemeColor(
+    { light: brandBlue, dark: '#FFFFFF' },
+    'iconStrong'
+  );
 
   const isUser = message.role === 'user';
 
@@ -56,7 +64,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
             style={[styles.button, styles.userButton, { backgroundColor: surfaceSecondary }]}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <EditIcon size={16} color={brandBlue} />
+            <EditIcon size={16} color={activeActionIconColor} />
           </TouchableOpacity>
         )}
         <TouchableOpacity
@@ -66,7 +74,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
         >
           <CopyIcon
             size={16}
-            color={copied ? brandBlue : mutedForeground}
+            color={copied ? activeActionIconColor : defaultActionIconColor}
           />
         </TouchableOpacity>
         {message.metadata?.piiRedactionCounts?.length ? (
@@ -88,7 +96,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
       >
         <CopyIcon
           size={16}
-          color={copied ? brandBlue : mutedForeground}
+          color={copied ? activeActionIconColor : defaultActionIconColor}
         />
       </TouchableOpacity>
 
@@ -99,7 +107,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
       >
         <ThumbUpIcon
           size={16}
-          color={vote === 'up' ? brandBlue : mutedForeground}
+          color={vote === 'up' ? activeActionIconColor : defaultActionIconColor}
         />
       </TouchableOpacity>
 
@@ -110,7 +118,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
       >
         <ThumbDownIcon
           size={16}
-          color={vote === 'down' ? brandBlue : mutedForeground}
+          color={vote === 'down' ? activeActionIconColor : defaultActionIconColor}
         />
       </TouchableOpacity>
     </View>

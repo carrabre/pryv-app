@@ -49,6 +49,7 @@ export function PiiSettingsModal({
   const inputBackground = useThemeColor({ light: '#2A2A2A', dark: '#2A2A2A' }, 'inputBackground');
   const cardBackground = useThemeColor({ light: '#2A2A2A', dark: '#2A2A2A' }, 'surfaceSecondary');
   const brandBlue = useThemeColor({}, 'brandBlue');
+  const searchIconColor = useThemeColor({ light: muted, dark: '#FFFFFF' }, 'iconStrong');
   const { height: windowHeight } = useWindowDimensions();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -324,7 +325,7 @@ export function PiiSettingsModal({
                       paddingVertical: 12,
                     }}
                   >
-                    <SearchIcon size={20} color={muted} />
+                    <SearchIcon size={20} color={searchIconColor} />
                     <TextInput
                       value={searchQuery}
                       onChangeText={setSearchQuery}

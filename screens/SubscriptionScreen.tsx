@@ -34,11 +34,13 @@ import {
   type Tier,
 } from '@/subscriptions/constants';
 import {
+  getAppleCancellationNoticeDetails,
   getEntitlementProvider,
   getEntitlementRenewalDetails,
   getEntitlementStatusLabel,
   getEntitlementTier,
   hasPaidEntitlement,
+  isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
 import { getSubscriptionPlanAction } from '@/subscriptions/presentation';
 
@@ -184,6 +186,7 @@ export function SubscriptionScreen() {
   const hasStripeSubscription =
     hasPaidSubscription && subscriptionProvider === 'stripe';
   const renewalDetails = getEntitlementRenewalDetails(subscription);
+  const appleCancellationNotice = getAppleCancellationNoticeDetails(subscription);
   const periodEndLabel = formatHumanDate(renewalDetails.primaryTimestamp);
   const cancellationDateLabel = formatHumanDate(renewalDetails.cancellationTimestamp);
   const statusLabel = getEntitlementStatusLabel(subscription);
@@ -197,6 +200,8 @@ export function SubscriptionScreen() {
     !hasPaidSubscription &&
     (!isWalletReadyForSubscription || checking);
   const showReconnectNotice = isAuthenticated && !isWalletReadyForSubscription;
+  const isAppleSubscriptionEndingSoon =
+    isAppleSubscription && isEntitlementEndingSoon(subscription);
   const showPeriodEndLabel =
     hasPaidSubscription &&
     Boolean(renewalDetails.primaryLabel) &&
@@ -240,6 +245,12 @@ export function SubscriptionScreen() {
     !hasPaidSubscription &&
     !hasStripeSubscription &&
     Boolean(error);
+  const appleCancellationNoticeLabel = formatHumanDate(
+    appleCancellationNotice?.accessUntilTimestamp
+  );
+  const appleCancellationNoticeBody = appleCancellationNoticeLabel
+    ? `Your Apple subscription has been canceled. Access continues until ${appleCancellationNoticeLabel}.`
+    : 'Your Apple subscription has been canceled. Access continues through the end of the current billing period.';
   const showAppleDiagnostics =
     Platform.OS === 'ios' &&
     Boolean(diagnostics) &&
@@ -555,7 +566,19 @@ export function SubscriptionScreen() {
             </Text>
           </View>
         ) : hasPaidSubscription && subscription ? (
-          <View style={[styles.statusCard, { backgroundColor: card, borderColor: border }]}>
+          <>
+            {isAppleSubscriptionEndingSoon && appleCancellationNotice ? (
+              <View style={[styles.providerNoticeCard, { borderColor: brandBlue, backgroundColor: card }]}>
+                <Text style={[styles.providerNoticeTitle, { color: text }]}>
+                  {appleCancellationNotice.title}
+                </Text>
+                <Text style={[styles.providerNoticeText, { color: subtext }]}>
+                  {appleCancellationNoticeBody}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={[styles.statusCard, { backgroundColor: card, borderColor: border }]}>
             <View style={styles.currentPlanRow}>
               <Text style={[styles.detailLabel, { color: subtext }]}>Current Plan</Text>
               <View style={styles.planChipRow}>
@@ -645,7 +668,8 @@ export function SubscriptionScreen() {
                 )}
               </TouchableOpacity>
             )}
-          </View>
+            </View>
+          </>
         ) : null}
 
         {/* Error Display */}

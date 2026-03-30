@@ -97,6 +97,14 @@ export function PiiInlinePreview({
   const destructive = useThemeColor({}, 'destructive');
   const popover = useThemeColor({}, 'popover');
   const surfaceSecondary = useThemeColor({}, 'surfaceSecondary');
+  const previewAccentIconColor = useThemeColor(
+    { light: brandBlue, dark: '#FFFFFF' },
+    'iconStrong'
+  );
+  const previewNeutralIconColor = useThemeColor(
+    { light: text, dark: '#FFFFFF' },
+    'iconStrong'
+  );
 
   const previewText = useMemo(() => getPiiPreviewText(preview, draftReq), [draftReq, preview]);
   const piiParameters = useMemo(() => getPiiPreviewParameters(preview), [preview]);
@@ -207,7 +215,7 @@ export function PiiInlinePreview({
             },
           ]}
         >
-          <EyeIcon size={15} color={brandBlue} />
+          <EyeIcon size={15} color={previewAccentIconColor} />
         </TouchableOpacity>
         {onRemove ? (
           <TouchableOpacity
@@ -223,7 +231,7 @@ export function PiiInlinePreview({
               },
             ]}
           >
-            <XIcon size={15} color={text} />
+            <XIcon size={15} color={previewNeutralIconColor} />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -407,7 +415,7 @@ export function PiiInlinePreview({
             },
           ]}
         >
-          <FileIcon size={22} color={brandBlue} />
+          <FileIcon size={22} color={previewAccentIconColor} />
           <Text style={[styles.pdfLabel, { color: text }]} numberOfLines={1}>
             {pdfName}
           </Text>
@@ -485,7 +493,7 @@ export function PiiInlinePreview({
             <View style={styles.statusWrap}>
               {isPreviewing ? (
                 <View style={styles.statusRow}>
-                  <ActivityIndicator size="small" color={brandBlue} />
+                  <ActivityIndicator size="small" color={previewAccentIconColor} />
                   <Text style={[styles.statusText, { color: textSecondary }]}>Building redacted preview...</Text>
                 </View>
               ) : null}

@@ -370,7 +370,7 @@ describe('subscription purchase error UI', () => {
     expect(manageSubscription).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps manage subscription directly below refresh purchases in the account panel', async () => {
+  it('keeps manage subscription directly below refresh in the account panel', async () => {
     const activeAppleStatus = {
       hasSubscription: true,
       provider: 'apple' as const,
@@ -417,7 +417,7 @@ describe('subscription purchase error UI', () => {
     });
 
     const actionTexts = tree!.root.findAllByType(TouchableOpacity).map((node) => renderText(node));
-    const refreshIndex = actionTexts.findIndex((text) => text.includes('Refresh Purchases'));
+    const refreshIndex = actionTexts.findIndex((text) => text.includes('Refresh'));
     const manageIndex = actionTexts.findIndex((text) => text.includes('Manage Subscription'));
 
     expect(refreshIndex).toBeGreaterThanOrEqual(0);
@@ -465,7 +465,7 @@ describe('subscription purchase error UI', () => {
     expect(refreshUser).toHaveBeenCalledTimes(1);
   });
 
-  it('shows access-until copy for Apple subscriptions that will not auto-renew', async () => {
+  it('shows Apple cancellation clearly for subscriptions that will not auto-renew', async () => {
     const activeAppleStatus = {
       hasSubscription: true,
       provider: 'apple' as const,
@@ -509,6 +509,8 @@ describe('subscription purchase error UI', () => {
     });
 
     const screenText = renderText(tree!.root);
+    expect(screenText).toContain('Apple cancellation confirmed');
+    expect(screenText).toContain('Your Apple subscription has been canceled.');
     expect(screenText).toContain('Access until');
     expect(screenText).not.toContain('Cancels on');
   });

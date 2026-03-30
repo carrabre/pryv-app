@@ -128,6 +128,26 @@ export function getEntitlementRenewalDetails(
   };
 }
 
+export function getAppleCancellationNoticeDetails(
+  subscription?: SubscriptionLike | null
+): {
+  accessUntilTimestamp?: number;
+  title: 'Apple cancellation confirmed';
+} | null {
+  if (getEntitlementProvider(subscription) !== 'apple') {
+    return null;
+  }
+
+  if (!hasPaidEntitlement(subscription) || !isEntitlementEndingSoon(subscription)) {
+    return null;
+  }
+
+  return {
+    title: 'Apple cancellation confirmed',
+    accessUntilTimestamp: getEntitlementRenewalDetails(subscription).primaryTimestamp,
+  };
+}
+
 export function getEntitlementStatusLabel(subscription?: SubscriptionLike | null): string {
   if (!hasPaidEntitlement(subscription)) {
     return 'Subscription required';

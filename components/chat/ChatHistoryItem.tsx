@@ -37,6 +37,18 @@ export function ChatHistoryItem({
   const brandBlue = useThemeColor({}, 'brandBlue');
   const brandBlueStrong = useThemeColor({}, 'brandBlueStrong');
   const destructive = useThemeColor({}, 'destructive');
+  const historyActionIconColor = useThemeColor(
+    { light: textSecondary, dark: '#FFFFFF' },
+    'iconStrong'
+  );
+  const historyPinnedIconColor = useThemeColor(
+    { light: brandBlueStrong, dark: '#FFFFFF' },
+    'iconStrong'
+  );
+  const historyDeleteIconColor = useThemeColor(
+    { light: destructive, dark: '#FFFFFF' },
+    'iconStrong'
+  );
 
   const formatDate = (timestamp: number) => {
     if (chat.isPlaceholder) {
@@ -135,7 +147,7 @@ export function ChatHistoryItem({
             >
               <PinIcon
                 size={14}
-                color={chat.isPinned ? brandBlueStrong : textSecondary}
+                color={chat.isPinned ? historyPinnedIconColor : historyActionIconColor}
                 filled={Boolean(chat.isPinned)}
               />
             </TouchableOpacity>
@@ -149,7 +161,7 @@ export function ChatHistoryItem({
               accessibilityRole="button"
               accessibilityLabel="Delete chat"
             >
-              <XIcon size={12} color={destructive} />
+              <XIcon size={12} color={historyDeleteIconColor} />
             </TouchableOpacity>
           ) : null}
         </View>
