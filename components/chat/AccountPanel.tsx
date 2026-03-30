@@ -44,6 +44,7 @@ import {
   getEntitlementStatusLabel,
   getEntitlementTier,
   hasPaidEntitlement,
+  isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
 import {
   deleteUserAccount,
@@ -139,8 +140,14 @@ export function AccountPanel({
   const renewalDetails = getEntitlementRenewalDetails(subscriptionStatus);
   const renewalLabel = formatHumanDate(renewalDetails.primaryTimestamp);
   const cancellationLabel = formatHumanDate(renewalDetails.cancellationTimestamp);
+  const entitlementEndingSoon = isEntitlementEndingSoon(subscriptionStatus);
   const showRenewal =
     hasSubscription && Boolean(renewalDetails.primaryLabel) && Boolean(renewalLabel);
+  const shouldShowAppleCancellationNotice =
+    provider === 'apple' && hasSubscription && entitlementEndingSoon;
+  const appleCancellationNoticeBody = renewalLabel
+    ? `Your Apple subscription has been canceled. Access continues until ${renewalLabel}.`
+    : 'Your Apple subscription has been canceled. Access continues through the end of the current billing period.';
   const activePlanLabel =
     hasSubscription && activeTier === 'basic'
       ? 'Basic Plan'
@@ -539,6 +546,25 @@ export function AccountPanel({
               See plan status, purchase Basic or Pro, and manage billing
             </Text>
 
+            {shouldShowAppleCancellationNotice ? (
+              <View
+                style={[
+                  styles.cancellationNoticeCard,
+                  {
+                    backgroundColor: surfaceBrandMuted,
+                    borderColor: brandBlueStrong,
+                  },
+                ]}
+              >
+                <Text style={[styles.cancellationNoticeTitle, { color: text }]}>
+                  Apple cancellation confirmed
+                </Text>
+                <Text style={[styles.cancellationNoticeText, { color: textSecondary }]}>
+                  {appleCancellationNoticeBody}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
               <View style={styles.infoRow}>
                 <Text style={[styles.infoLabel, { color: textTertiary }]}>Current Plan</Text>
@@ -932,6 +958,20 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 16,
     gap: 6,
+  },
+  cancellationNoticeCard: {
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 16,
+    gap: 6,
+  },
+  cancellationNoticeTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  cancellationNoticeText: {
+    fontSize: 14,
+    lineHeight: 20,
   },
   providerNoticeTitle: {
     fontSize: 16,

@@ -1,5 +1,6 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
+import { AppState } from 'react-native';
 
 let mockPurchaseUpdatedCallback: ((purchase: any) => Promise<void>) | null = null;
 let mockPurchaseErrorCallback: ((error: any) => void) | null = null;
@@ -72,6 +73,7 @@ jest.mock('@/subscriptions/api', () => {
 });
 
 import {
+  deepLinkToSubscriptions,
   endConnection,
   fetchProducts,
   finishTransaction,
@@ -103,6 +105,8 @@ const mockGetAvailablePurchases =
 const mockGetTransactionJwsIOS =
   getTransactionJwsIOS as jest.MockedFunction<typeof getTransactionJwsIOS>;
 const mockRequestPurchase = requestPurchase as jest.MockedFunction<typeof requestPurchase>;
+const mockDeepLinkToSubscriptions =
+  deepLinkToSubscriptions as jest.MockedFunction<typeof deepLinkToSubscriptions>;
 const mockFetchSubscriptionStatus =
   fetchSubscriptionStatus as jest.MockedFunction<typeof fetchSubscriptionStatus>;
 const mockVerifyApplePurchase =
@@ -150,6 +154,7 @@ const flushEffects = async () => {
 
 let latestHookState: UseSubscriptionReturn | null = null;
 let signMessageMock: jest.Mock;
+let appStateChangeListener: ((state: string) => void) | null = null;
 
 function HookHarness() {
   latestHookState = useAppleIapSubscription({
@@ -173,6 +178,16 @@ describe('apple IAP subscription helpers', () => {
     mockPurchaseErrorCallback = null;
     mockPurchaseUpdatedListenerRegistrationStates = [];
     mockPurchaseErrorListenerRegistrationStates = [];
+    appStateChangeListener = null;
+
+    jest.spyOn(AppState, 'addEventListener').mockImplementation(
+      ((type: string, listener: (state: string) => void) => {
+        if (type === 'change') {
+          appStateChangeListener = listener;
+        }
+        return { remove: jest.fn() };
+      }) as typeof AppState.addEventListener
+    );
 
     mockAsyncStorage.getItem.mockResolvedValue(null);
     mockAsyncStorage.setItem.mockResolvedValue(undefined);
@@ -203,6 +218,7 @@ describe('apple IAP subscription helpers', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.useRealTimers();
   });
 
@@ -854,6 +870,68 @@ describe('apple IAP subscription helpers', () => {
     expect(latestHookState?.diagnostics?.summary.verificationStatus).toBe(
       'invalid_certificate'
     );
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('runs a live refresh after returning from Apple subscription management', async () => {
+    const activeAppleEntitlement = {
+      ...baseEntitlement,
+      has_subscription: true,
+      provider: 'apple',
+      status: 'active',
+      tier: 'basic',
+      current_period_end: 1_800_000_000,
+      expires_at: 1_800_000_000,
+      cancel_at_period_end: false,
+      will_auto_renew: true,
+      updated_at: 2,
+    };
+    const cancelledAppleEntitlement = {
+      ...activeAppleEntitlement,
+      cancel_at_period_end: true,
+      will_auto_renew: false,
+      ui_state: 'cancelled_ending_soon',
+      updated_at: 3,
+    };
+
+    mockFetchSubscriptionStatus
+      .mockResolvedValueOnce(activeAppleEntitlement as never)
+      .mockResolvedValueOnce(cancelledAppleEntitlement as never);
+    mockDeepLinkToSubscriptions.mockResolvedValue(undefined as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    expect(appStateChangeListener).not.toBeNull();
+    expect(latestHookState?.subscription?.will_auto_renew).toBe(true);
+
+    await act(async () => {
+      await latestHookState!.manageSubscription();
+    });
+
+    expect(mockDeepLinkToSubscriptions).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      appStateChangeListener?.('active');
+      await Promise.resolve();
+    });
+    await flushEffects();
+
+    expect(mockFetchSubscriptionStatus).toHaveBeenLastCalledWith(
+      'user-hash',
+      '0x0000000000000000000000000000000000000002',
+      signMessageMock,
+      { live: true }
+    );
+    expect(latestHookState?.subscription?.cancel_at_period_end).toBe(true);
+    expect(latestHookState?.subscription?.will_auto_renew).toBe(false);
+    expect(latestHookState?.subscription?.ui_state).toBe('cancelled_ending_soon');
 
     act(() => {
       tree!.unmount();

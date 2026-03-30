@@ -513,6 +513,118 @@ describe('subscription purchase error UI', () => {
     expect(screenText).not.toContain('Cancels on');
   });
 
+  it('shows an explicit Apple cancellation notice on the account panel when access continues until period end', async () => {
+    const activeAppleStatus = {
+      hasSubscription: true,
+      provider: 'apple' as const,
+      status: 'active',
+      tier: 'pro' as const,
+      currentPeriodEnd: 1_800_000_000,
+      expiresAt: 1_800_000_000,
+      willAutoRenew: false,
+      will_auto_renew: false,
+      cancelAtPeriodEnd: true,
+      cancel_at_period_end: true,
+      isActive: true,
+      usdLeftInPeriod: 0,
+      usdSpentInPeriod: 0,
+      maxUsdSpent: 0,
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('success'),
+        null as unknown as string,
+        jest.fn(),
+        jest.fn(),
+        jest.fn(),
+        activeAppleStatus
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    const panelText = renderText(tree!.root);
+    expect(panelText).toContain('Apple cancellation confirmed');
+    expect(panelText).toContain('Your Apple subscription has been canceled.');
+    expect(panelText).toContain('Status');
+    expect(panelText).toContain('Cancelling at period end');
+    expect(panelText).toContain('Access until');
+    expect(panelText).not.toContain('Cancels on');
+  });
+
+  it('shows a separate cancellation row on the account panel when cancel date differs from access-until date', async () => {
+    const activeAppleStatus = {
+      hasSubscription: true,
+      provider: 'apple' as const,
+      status: 'active',
+      tier: 'basic' as const,
+      currentPeriodEnd: 1_800_000_000,
+      expiresAt: 1_800_000_000,
+      cancelAt: 1_799_000_000,
+      cancel_at: 1_799_000_000,
+      willAutoRenew: false,
+      will_auto_renew: false,
+      cancelAtPeriodEnd: true,
+      cancel_at_period_end: true,
+      isActive: true,
+      usdLeftInPeriod: 0,
+      usdSpentInPeriod: 0,
+      maxUsdSpent: 0,
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('success'),
+        null as unknown as string,
+        jest.fn(),
+        jest.fn(),
+        jest.fn(),
+        activeAppleStatus
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    expect(renderText(tree!.root)).toContain('Cancels on');
+  });
+
   it('keeps delete my account below delete all chats and uses the Pryv site external-link icon', async () => {
     const subscribe = jest.fn().mockResolvedValue('error');
 

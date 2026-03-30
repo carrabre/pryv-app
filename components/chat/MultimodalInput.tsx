@@ -155,6 +155,7 @@ export function MultimodalInput({
 
   const border = useThemeColor({}, 'border');
   const brandBlue = useThemeColor({}, 'brandBlue');
+  const previewPillTextColor = useThemeColor({ light: brandBlue, dark: '#FFFFFF' }, 'text');
   const brandGradientStart = useThemeColor({}, 'brandGradientStart');
   const brandGradientMid = useThemeColor({}, 'brandGradientMid');
   const brandGradientEnd = useThemeColor({}, 'brandGradientEnd');
@@ -436,7 +437,7 @@ export function MultimodalInput({
                   ]}
                 >
                   <EyeIcon size={14} color={brandBlue} />
-                  <Text style={[styles.previewPillText, { color: brandBlue }]}>
+                  <Text style={[styles.previewPillText, { color: previewPillTextColor }]}>
                     {piiEnabled && hasDraft ? 'Show Preview' : 'Review Privacy'}
                   </Text>
                 </TouchableOpacity>
