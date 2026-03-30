@@ -436,7 +436,7 @@ export function MultimodalInput({
                     },
                   ]}
                 >
-                  <EyeIcon size={14} color={brandBlue} />
+                  <EyeIcon size={14} color={previewPillTextColor} />
                   <Text style={[styles.previewPillText, { color: previewPillTextColor }]}>
                     {piiEnabled && hasDraft ? 'Show Preview' : 'Review Privacy'}
                   </Text>
