@@ -880,19 +880,29 @@ describe('apple IAP subscription helpers', () => {
     const activeAppleEntitlement = {
       ...baseEntitlement,
       has_subscription: true,
+      access: true,
       provider: 'apple',
       status: 'active',
+      lifecycle_status: 'ACTIVE_RENEWING',
       tier: 'basic',
       current_period_end: 1_800_000_000,
       expires_at: 1_800_000_000,
       cancel_at_period_end: false,
       will_auto_renew: true,
+      will_renew: true,
       updated_at: 2,
     };
     const cancelledAppleEntitlement = {
       ...activeAppleEntitlement,
+      lifecycle_status: 'ACTIVE_CANCELLED',
       cancel_at_period_end: true,
       will_auto_renew: false,
+      will_renew: false,
+      management: {
+        provider: 'apple',
+        can_manage: true,
+        label: 'Manage on Apple',
+      },
       ui_state: 'cancelled_ending_soon',
       updated_at: 3,
     };
@@ -931,6 +941,7 @@ describe('apple IAP subscription helpers', () => {
     );
     expect(latestHookState?.subscription?.cancel_at_period_end).toBe(true);
     expect(latestHookState?.subscription?.will_auto_renew).toBe(false);
+    expect(latestHookState?.subscription?.lifecycleStatus).toBe('ACTIVE_CANCELLED');
     expect(latestHookState?.subscription?.ui_state).toBe('cancelled_ending_soon');
 
     act(() => {

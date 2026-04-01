@@ -2,7 +2,10 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Alert, RefreshControl, TouchableOpacity } from 'react-native';
 
-import { AccountPanel } from '@/components/chat/AccountPanel';
+import {
+  AccountPanel,
+  resolveAccountPanelPlanCatalog,
+} from '@/components/chat/AccountPanel';
 import { SubscriptionScreen } from '@/screens/SubscriptionScreen';
 import {
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
@@ -103,11 +106,12 @@ const freeStatus = {
 
 const createSubscriptionContext = (
   subscribeImpl?: jest.Mock,
-  billingError = APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
+  billingError: string | null = APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   manageSubscriptionImpl?: jest.Mock,
   refreshImpl?: jest.Mock,
   restorePurchasesImpl?: jest.Mock,
-  subscriptionOverride?: Record<string, unknown> | null
+  subscriptionOverride?: Record<string, unknown> | null,
+  productCatalogOverride = SUBSCRIPTION_PRODUCTS
 ) => ({
   subscription: subscriptionOverride ?? null,
   status: subscriptionOverride ?? freeStatus,
@@ -115,7 +119,7 @@ const createSubscriptionContext = (
   checking: false,
   error: billingError,
   provider: (subscriptionOverride?.provider as 'apple' | 'stripe' | undefined) ?? 'apple',
-  productCatalog: SUBSCRIPTION_PRODUCTS,
+  productCatalog: productCatalogOverride,
   diagnostics: null,
   isSubscribed: Boolean(subscriptionOverride?.hasSubscription),
   isLoading: false,
@@ -370,6 +374,88 @@ describe('subscription purchase error UI', () => {
     expect(manageSubscription).toHaveBeenCalledTimes(1);
   });
 
+  it('shows Apple plans unavailable instead of fallback Apple purchase buttons in the account panel', async () => {
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('error'),
+        null,
+        jest.fn(),
+        jest.fn(),
+        jest.fn(),
+        null,
+        []
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    const panelText = renderText(tree!.root);
+    expect(panelText).toContain('Apple plans unavailable');
+    expect(panelText).toContain(
+      'Pryv could not load any backend-approved App Store subscriptions for this device.'
+    );
+    expect(panelText).not.toContain('Purchase Basic');
+    expect(panelText).not.toContain('Purchase Pro');
+    expect(() => findTouchableByText(tree!.root, 'Refresh')).not.toThrow();
+    expect(panelText).not.toContain('Manage on Apple');
+  });
+
+  it('renders only the StoreKit-backed Apple plans returned in the account panel', async () => {
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('error'),
+        null,
+        jest.fn(),
+        jest.fn(),
+        jest.fn(),
+        null,
+        [SUBSCRIPTION_PRODUCTS[0]]
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    expect(() => findTouchableByText(tree!.root, 'Purchase Basic')).not.toThrow();
+    expect(() => findTouchableByText(tree!.root, 'Purchase Pro')).toThrow();
+    expect(renderText(tree!.root)).not.toContain('Apple plans unavailable');
+  });
+
   it('keeps manage subscription directly below refresh in the account panel', async () => {
     const activeAppleStatus = {
       hasSubscription: true,
@@ -418,7 +504,7 @@ describe('subscription purchase error UI', () => {
 
     const actionTexts = tree!.root.findAllByType(TouchableOpacity).map((node) => renderText(node));
     const refreshIndex = actionTexts.findIndex((text) => text.includes('Refresh'));
-    const manageIndex = actionTexts.findIndex((text) => text.includes('Manage Subscription'));
+    const manageIndex = actionTexts.findIndex((text) => text.includes('Manage on Apple'));
 
     expect(refreshIndex).toBeGreaterThanOrEqual(0);
     expect(manageIndex).toBe(refreshIndex + 1);
@@ -470,6 +556,7 @@ describe('subscription purchase error UI', () => {
       hasSubscription: true,
       provider: 'apple' as const,
       status: 'active',
+      lifecycleStatus: 'ACTIVE_CANCELLED',
       tier: 'pro' as const,
       currentPeriodEnd: 1_800_000_000,
       expiresAt: 1_800_000_000,
@@ -511,7 +598,7 @@ describe('subscription purchase error UI', () => {
     const screenText = renderText(tree!.root);
     expect(screenText).toContain('Apple cancellation confirmed');
     expect(screenText).toContain('Your Apple subscription has been canceled.');
-    expect(screenText).toContain('Access until');
+    expect(screenText).toContain('Ends on');
     expect(screenText).not.toContain('Cancels on');
   });
 
@@ -520,6 +607,7 @@ describe('subscription purchase error UI', () => {
       hasSubscription: true,
       provider: 'apple' as const,
       status: 'active',
+      lifecycleStatus: 'ACTIVE_CANCELLED',
       tier: 'pro' as const,
       currentPeriodEnd: 1_800_000_000,
       expiresAt: 1_800_000_000,
@@ -568,8 +656,8 @@ describe('subscription purchase error UI', () => {
     expect(panelText).toContain('Apple cancellation confirmed');
     expect(panelText).toContain('Your Apple subscription has been canceled.');
     expect(panelText).toContain('Status');
-    expect(panelText).toContain('Cancelling at period end');
-    expect(panelText).toContain('Access until');
+    expect(panelText).toContain('Cancels soon');
+    expect(panelText).toContain('Ends on');
     expect(panelText).not.toContain('Cancels on');
   });
 
@@ -578,6 +666,7 @@ describe('subscription purchase error UI', () => {
       hasSubscription: true,
       provider: 'apple' as const,
       status: 'active',
+      lifecycleStatus: 'ACTIVE_CANCELLED',
       tier: 'basic' as const,
       currentPeriodEnd: 1_800_000_000,
       expiresAt: 1_800_000_000,
@@ -625,6 +714,174 @@ describe('subscription purchase error UI', () => {
     });
 
     expect(renderText(tree!.root)).toContain('Cancels on');
+  });
+
+  it('shows Apple billing retry state with management instead of purchase buttons on the subscription screen', async () => {
+    const manageSubscription = jest.fn().mockResolvedValue(undefined);
+    const billingRetryStatus = {
+      hasSubscription: false,
+      access: false,
+      provider: 'apple' as const,
+      status: 'billing_retry',
+      lifecycleStatus: 'BILLING_RETRY',
+      tier: 'pro' as const,
+      management: {
+        provider: 'apple',
+        canManage: true,
+        label: 'Manage on Apple',
+      },
+      isActive: false,
+      usdLeftInPeriod: 0,
+      usdSpentInPeriod: 0,
+      maxUsdSpent: 0,
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: { address: '0xabc' },
+      userHash: 'a'.repeat(64),
+      hasResolvedAuth: true,
+      isAuthenticated: true,
+      canSignAuthenticatedRequests: true,
+      isLoading: false,
+      refreshUser: jest.fn(),
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('error'),
+        null as unknown as string,
+        manageSubscription,
+        jest.fn(),
+        jest.fn(),
+        billingRetryStatus
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<SubscriptionScreen />);
+    });
+
+    const screenText = renderText(tree!.root);
+    expect(screenText).toContain('Renewal needs attention');
+    expect(screenText).toContain('Payment issue');
+    expect(() => findTouchableByText(tree!.root, 'Manage on Apple')).not.toThrow();
+    expect(() => findTouchableByText(tree!.root, 'Purchase Basic')).toThrow();
+  });
+
+  it('shows a scheduled Apple downgrade banner while keeping the current plan active in the account panel', async () => {
+    const scheduledChangeStatus = {
+      hasSubscription: true,
+      access: true,
+      provider: 'apple' as const,
+      status: 'active',
+      lifecycleStatus: 'ACTIVE_RENEWING',
+      tier: 'pro' as const,
+      currentPeriodEnd: 1_800_000_000,
+      renewsAt: 1_800_000_000,
+      pendingChange: {
+        type: 'downgrade',
+        effectiveAt: 1_800_000_000,
+        effectiveNow: false,
+        fromTier: 'pro',
+        toTier: 'basic',
+      },
+      management: {
+        provider: 'apple',
+        canManage: true,
+        label: 'Manage on Apple',
+      },
+      isActive: true,
+      usdLeftInPeriod: 0,
+      usdSpentInPeriod: 0,
+      maxUsdSpent: 0,
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('success'),
+        null as unknown as string,
+        jest.fn(),
+        jest.fn(),
+        jest.fn(),
+        scheduledChangeStatus
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    const panelText = renderText(tree!.root);
+    expect(panelText).toContain('Scheduled plan change');
+    expect(panelText).toContain('Apple will switch you to Basic');
+    expect(panelText).toContain('Current Apple Plan');
+  });
+
+  it('shows ended Apple subscriptions with resubscribe options on the subscription screen', async () => {
+    const expiredAppleStatus = {
+      hasSubscription: false,
+      access: false,
+      provider: 'apple' as const,
+      status: 'expired',
+      lifecycleStatus: 'EXPIRED',
+      tier: 'basic' as const,
+      endedAt: 1_800_000_000,
+      management: {
+        provider: 'apple',
+        canManage: false,
+        label: 'Manage on Apple',
+      },
+      isActive: false,
+      usdLeftInPeriod: 0,
+      usdSpentInPeriod: 0,
+      maxUsdSpent: 0,
+    };
+
+    mockUseAccount.mockReturnValue({
+      account: { address: '0xabc' },
+      userHash: 'a'.repeat(64),
+      hasResolvedAuth: true,
+      isAuthenticated: true,
+      canSignAuthenticatedRequests: true,
+      isLoading: false,
+      refreshUser: jest.fn(),
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('error'),
+        null as unknown as string,
+        jest.fn(),
+        jest.fn(),
+        jest.fn(),
+        expiredAppleStatus
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<SubscriptionScreen />);
+    });
+
+    const screenText = renderText(tree!.root);
+    expect(screenText).toContain('Subscription expired');
+    expect(screenText).toContain('Ended');
+    expect(() => findTouchableByText(tree!.root, 'Purchase Basic')).not.toThrow();
   });
 
   it('keeps delete my account below delete all chats and uses the Pryv site external-link icon', async () => {
@@ -734,5 +991,14 @@ describe('subscription purchase error UI', () => {
       'Subscription already active',
       getExistingSubscriptionMessage('apple')
     );
+  });
+
+  it('keeps the static fallback plans when Apple purchase flow is unavailable', () => {
+    expect(
+      resolveAccountPanelPlanCatalog({
+        isApplePurchasePlatform: false,
+        productCatalog: [],
+      })
+    ).toEqual(SUBSCRIPTION_PRODUCTS);
   });
 });

@@ -51,11 +51,30 @@ interface CheckoutErrorPayload {
 export interface SubscriptionStatus {
   hasSubscription: boolean;
   provider?: 'apple' | 'stripe' | string;
-  status?: 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete';
+  status?: string;
+  access?: boolean;
+  lifecycleStatus?: string;
+  lifecycle_status?: string;
+  willRenew?: boolean;
+  will_renew?: boolean;
   periodEnd?: number;
   currentPeriodEnd?: number;
   currentPeriodStart?: number;
   expiresAt?: number;
+  startedAt?: number;
+  renewsAt?: number | null;
+  endedAt?: number | null;
+  cancelRequestedAt?: number | null;
+  cancelledAt?: number | null;
+  gracePeriodEndsAt?: number | null;
+  billingRetryStartedAt?: number | null;
+  holdStartedAt?: number | null;
+  pausedFrom?: number | null;
+  pausedUntil?: number | null;
+  lastRenewedAt?: number | null;
+  lastChangedAt?: number | null;
+  lastStoreEventAt?: number | null;
+  lastVerifiedAt?: number | null;
   updatedAt?: number | null;
   tier?: 'free' | 'basic' | 'pro';
   productId?: string;
@@ -77,6 +96,45 @@ export interface SubscriptionStatus {
   has_pending_update?: boolean;
   willAutoRenew?: boolean;
   will_auto_renew?: boolean;
+  change?: {
+    type?: string | null;
+    effectiveNow?: boolean;
+    effective_now?: boolean;
+    effectiveAt?: number | null;
+    effective_at?: number | null;
+    fromTier?: string | null;
+    from_tier?: string | null;
+    toTier?: string | null;
+    to_tier?: string | null;
+  } | null;
+  pendingChange?: {
+    type?: string | null;
+    effectiveNow?: boolean;
+    effective_now?: boolean;
+    effectiveAt?: number | null;
+    effective_at?: number | null;
+    fromTier?: string | null;
+    from_tier?: string | null;
+    toTier?: string | null;
+    to_tier?: string | null;
+  } | null;
+  pending_change?: {
+    type?: string | null;
+    effectiveNow?: boolean;
+    effective_now?: boolean;
+    effectiveAt?: number | null;
+    effective_at?: number | null;
+    fromTier?: string | null;
+    from_tier?: string | null;
+    toTier?: string | null;
+    to_tier?: string | null;
+  } | null;
+  management?: {
+    provider?: string | null;
+    canManage?: boolean;
+    can_manage?: boolean;
+    label?: string | null;
+  } | null;
 }
 
 /**

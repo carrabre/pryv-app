@@ -35,10 +35,15 @@ import {
 } from '@/subscriptions/constants';
 import {
   getAppleCancellationNoticeDetails,
+  getAppleLifecycleNotice,
+  getEntitlementLifecycleStatus,
+  getEntitlementManagement,
   getEntitlementProvider,
+  getPendingEntitlementChange,
   getEntitlementRenewalDetails,
   getEntitlementStatusLabel,
   getEntitlementTier,
+  hasVisibleAppleEntitlementState,
   hasPaidEntitlement,
   isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
@@ -122,6 +127,17 @@ const formatDiagnosticTimestamp = (timestamp: number) =>
     second: '2-digit',
   });
 
+const formatTierName = (tier?: string | null) => {
+  const normalizedTier = String(tier ?? '').trim().toLowerCase();
+  if (normalizedTier === 'basic') {
+    return 'Basic';
+  }
+  if (normalizedTier === 'pro') {
+    return 'Pro';
+  }
+  return 'your next';
+};
+
 const buildDiagnosticsClipboardText = (diagnostics: SubscriptionDiagnostics) => {
   const summaryLines = Object.entries(diagnostics.summary).map(
     ([key, value]) => `${formatDiagnosticLabel(key)}: ${formatDiagnosticValue(value)}`
@@ -181,12 +197,17 @@ export function SubscriptionScreen() {
   const subscriptionProvider =
     getEntitlementProvider(subscription) ??
     (provider === 'apple' || provider === 'stripe' ? provider : undefined);
-  const isAppleSubscription =
-    hasPaidSubscription && subscriptionProvider === 'apple';
+  const isAppleSubscription = subscriptionProvider === 'apple';
   const hasStripeSubscription =
     hasPaidSubscription && subscriptionProvider === 'stripe';
+  const appleLifecycleStatus = getEntitlementLifecycleStatus(subscription);
+  const hasVisibleAppleLifecycle =
+    isAppleSubscription && hasVisibleAppleEntitlementState(subscription);
   const renewalDetails = getEntitlementRenewalDetails(subscription);
   const appleCancellationNotice = getAppleCancellationNoticeDetails(subscription);
+  const appleLifecycleNotice = getAppleLifecycleNotice(subscription);
+  const entitlementManagement = getEntitlementManagement(subscription);
+  const pendingChange = getPendingEntitlementChange(subscription);
   const periodEndLabel = formatHumanDate(renewalDetails.primaryTimestamp);
   const cancellationDateLabel = formatHumanDate(renewalDetails.cancellationTimestamp);
   const statusLabel = getEntitlementStatusLabel(subscription);
@@ -194,6 +215,8 @@ export function SubscriptionScreen() {
   const isWalletReadyForSubscription = Boolean(account?.address) && canSignAuthenticatedRequests;
   const shouldUseStripePortal = hasStripeSubscription && hasSessionContext;
   const stripeManagedAccount = hasStripeSubscription && shouldUseStripePortal;
+  const canManageAppleSubscription =
+    isAppleSubscription && Boolean(entitlementManagement?.canManage);
   const isSubscriptionStatePending =
     isAuthenticated &&
     hasSessionContext &&
@@ -203,7 +226,8 @@ export function SubscriptionScreen() {
   const isAppleSubscriptionEndingSoon =
     isAppleSubscription && isEntitlementEndingSoon(subscription);
   const showPeriodEndLabel =
-    hasPaidSubscription &&
+    Boolean(subscription) &&
+    (hasPaidSubscription || hasVisibleAppleLifecycle) &&
     Boolean(renewalDetails.primaryLabel) &&
     Boolean(periodEndLabel);
   const activePaidTier = getEntitlementTier(subscription);
@@ -218,7 +242,19 @@ export function SubscriptionScreen() {
     !hasPaidSubscription && !canStartNewSubscription;
   const shouldDescribeApplePurchaseFlow =
     isApplePurchasePlatform && !hasStripeSubscription;
-  const showPricingPlans = !hasPaidSubscription && !isSubscriptionStatePending;
+  const canResubscribeAppleLifecycle =
+    isAppleSubscription &&
+    (appleLifecycleStatus === 'EXPIRED' ||
+      appleLifecycleStatus === 'REVOKED' ||
+      appleLifecycleStatus === 'REFUNDED');
+  const shouldSuppressApplePurchasePlans =
+    isAppleSubscription &&
+    hasVisibleAppleLifecycle &&
+    !canResubscribeAppleLifecycle;
+  const showPricingPlans =
+    !hasPaidSubscription &&
+    !isSubscriptionStatePending &&
+    !shouldSuppressApplePurchasePlans;
   const canRestorePurchases =
     isApplePurchasePlatform && typeof restorePurchases === 'function';
   const pricingPlans = useMemo(
@@ -245,12 +281,20 @@ export function SubscriptionScreen() {
     !hasPaidSubscription &&
     !hasStripeSubscription &&
     Boolean(error);
+  const showSubscriptionStatusCard =
+    Boolean(subscription) && (hasPaidSubscription || hasVisibleAppleLifecycle);
   const appleCancellationNoticeLabel = formatHumanDate(
     appleCancellationNotice?.accessUntilTimestamp
   );
   const appleCancellationNoticeBody = appleCancellationNoticeLabel
     ? `Your Apple subscription has been canceled. Access continues until ${appleCancellationNoticeLabel}.`
     : 'Your Apple subscription has been canceled. Access continues through the end of the current billing period.';
+  const pendingChangeDateLabel = formatHumanDate(pendingChange?.effectiveAt);
+  const pendingChangeNoticeBody = pendingChange?.toTier
+    ? pendingChangeDateLabel
+      ? `Your ${formatTierName(activePaidTier)} plan stays active until ${pendingChangeDateLabel}. Apple will switch you to ${formatTierName(pendingChange.toTier)} on that date.`
+      : `Apple scheduled a switch from ${formatTierName(activePaidTier)} to ${formatTierName(pendingChange.toTier)}.`
+    : null;
   const showAppleDiagnostics =
     Platform.OS === 'ios' &&
     Boolean(diagnostics) &&
@@ -270,6 +314,8 @@ export function SubscriptionScreen() {
     ? 'Checking Your Subscription'
     : stripeManagedAccount
     ? 'Manage Your Subscription'
+    : hasVisibleAppleLifecycle
+    ? 'Your Subscription'
     : hasPaidSubscription
     ? 'Your Subscription'
     : subscriptionUnavailableInThisBuild
@@ -281,7 +327,7 @@ export function SubscriptionScreen() {
     ? 'We are reconnecting your wallet to refresh billing state before showing purchase or management options.'
     : stripeManagedAccount
     ? 'This account is billed through Stripe. Use the billing portal to change plans, update payment details, or cancel.'
-    : isAppleSubscription && hasPaidSubscription
+    : isAppleSubscription && hasVisibleAppleLifecycle
     ? 'This account is billed through Apple. Open Apple subscription settings to manage renewals or cancellation.'
     : subscriptionUnavailableInThisBuild
     ? 'New subscriptions are disabled in this build. Existing Stripe subscribers can still manage billing from the app.'
@@ -395,7 +441,7 @@ export function SubscriptionScreen() {
   const manageLabel = shouldUseStripePortal
     ? 'Manage on Stripe'
     : isAppleSubscription
-    ? 'Manage on Apple'
+    ? entitlementManagement?.label ?? 'Manage on Apple'
     : 'Manage Subscription';
   const isPendingActivation = Boolean(
     checking &&
@@ -565,7 +611,7 @@ export function SubscriptionScreen() {
               {isSubscriptionStatePending ? 'Refreshing subscription state...' : 'Checking subscription...'}
             </Text>
           </View>
-        ) : hasPaidSubscription && subscription ? (
+        ) : showSubscriptionStatusCard ? (
           <>
             {isAppleSubscriptionEndingSoon && appleCancellationNotice ? (
               <View style={[styles.providerNoticeCard, { borderColor: brandBlue, backgroundColor: card }]}>
@@ -574,6 +620,28 @@ export function SubscriptionScreen() {
                 </Text>
                 <Text style={[styles.providerNoticeText, { color: subtext }]}>
                   {appleCancellationNoticeBody}
+                </Text>
+              </View>
+            ) : null}
+
+            {!isAppleSubscriptionEndingSoon && appleLifecycleNotice ? (
+              <View style={[styles.providerNoticeCard, { borderColor: brandBlue, backgroundColor: card }]}>
+                <Text style={[styles.providerNoticeTitle, { color: text }]}>
+                  {appleLifecycleNotice.title}
+                </Text>
+                <Text style={[styles.providerNoticeText, { color: subtext }]}>
+                  {appleLifecycleNotice.body}
+                </Text>
+              </View>
+            ) : null}
+
+            {isAppleSubscription && pendingChangeNoticeBody ? (
+              <View style={[styles.providerNoticeCard, { borderColor: brandBlue, backgroundColor: card }]}>
+                <Text style={[styles.providerNoticeTitle, { color: text }]}>
+                  Scheduled plan change
+                </Text>
+                <Text style={[styles.providerNoticeText, { color: subtext }]}>
+                  {pendingChangeNoticeBody}
                 </Text>
               </View>
             ) : null}
@@ -651,7 +719,7 @@ export function SubscriptionScreen() {
                 Billing updates, payment methods, and plan changes are managed in Stripe.
               </Text>
             ) : null}
-            {(!hasStripeSubscription || shouldUseStripePortal) && (
+            {(shouldUseStripePortal || canManageAppleSubscription || shouldShowAppleManageRecovery) && (
               <TouchableOpacity
                 style={[
                   styles.manageButton,

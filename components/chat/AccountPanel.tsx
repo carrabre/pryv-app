@@ -36,14 +36,20 @@ import {
   STRIPE_CHECKOUT_ENABLED,
   resolveSubscriptionPurchasePlatform,
   SUBSCRIPTION_PRODUCTS,
+  type SubscriptionProduct,
   type Tier,
 } from '@/subscriptions/constants';
 import {
   getAppleCancellationNoticeDetails,
+  getAppleLifecycleNotice,
+  getEntitlementLifecycleStatus,
+  getEntitlementManagement,
   getEntitlementProvider,
+  getPendingEntitlementChange,
   getEntitlementRenewalDetails,
   getEntitlementStatusLabel,
   getEntitlementTier,
+  hasVisibleAppleEntitlementState,
   hasPaidEntitlement,
 } from '@/subscriptions/entitlement';
 import {
@@ -67,6 +73,28 @@ interface AccountPanelProps {
   onClose: () => void;
   onRequireAuth?: () => void;
 }
+
+export function resolveAccountPanelPlanCatalog(params: {
+  isApplePurchasePlatform: boolean;
+  productCatalog: readonly SubscriptionProduct[];
+}): readonly SubscriptionProduct[] {
+  const { isApplePurchasePlatform, productCatalog } = params;
+  if (isApplePurchasePlatform || productCatalog.length > 0) {
+    return productCatalog;
+  }
+  return SUBSCRIPTION_PRODUCTS;
+}
+
+const formatTierName = (tier?: string | null) => {
+  const normalizedTier = String(tier ?? '').trim().toLowerCase();
+  if (normalizedTier === 'basic') {
+    return 'Basic';
+  }
+  if (normalizedTier === 'pro') {
+    return 'Pro';
+  }
+  return 'your next';
+};
 
 export function AccountPanel({
   mode = 'account',
@@ -120,16 +148,28 @@ export function AccountPanel({
   const hasSubscription = hasPaidEntitlement(subscriptionStatus);
   const activeTier = getEntitlementTier(subscriptionStatus);
   const provider = getEntitlementProvider(subscriptionStatus);
+  const appleLifecycleStatus = getEntitlementLifecycleStatus(subscriptionStatus);
+  const hasVisibleAppleLifecycle =
+    provider === 'apple' && hasVisibleAppleEntitlementState(subscriptionStatus);
+  const entitlementManagement = getEntitlementManagement(subscriptionStatus);
+  const canManageAppleSubscription =
+    provider === 'apple' && Boolean(entitlementManagement?.canManage);
+  const appleLifecycleNotice = getAppleLifecycleNotice(subscriptionStatus);
+  const pendingChange = getPendingEntitlementChange(subscriptionStatus);
   const purchasePlatform = resolveSubscriptionPurchasePlatform({
     appleIapEnabled: APPLE_IAP_ENABLED,
     platformOs: Platform.OS,
     stripeCheckoutEnabled: STRIPE_CHECKOUT_ENABLED,
   });
+  const isApplePurchasePlatform = purchasePlatform === 'apple';
 
   const usageSpent = user?.usdSpentInPeriod ?? subscriptionStatus.usdSpentInPeriod ?? 0;
   const usageMax = user?.maxUsdSpent ?? subscriptionStatus.maxUsdSpent ?? 0;
   const usagePercent = calculateUsagePercentage(usageSpent, usageMax);
-  const planCatalog = productCatalog.length ? productCatalog : SUBSCRIPTION_PRODUCTS;
+  const planCatalog = resolveAccountPanelPlanCatalog({
+    isApplePurchasePlatform,
+    productCatalog,
+  });
   const providerLabel =
     provider === 'apple'
       ? 'Apple'
@@ -141,8 +181,16 @@ export function AccountPanel({
   const renewalLabel = formatHumanDate(renewalDetails.primaryTimestamp);
   const cancellationLabel = formatHumanDate(renewalDetails.cancellationTimestamp);
   const appleCancellationNotice = getAppleCancellationNoticeDetails(subscriptionStatus);
+  const pendingChangeDateLabel = formatHumanDate(pendingChange?.effectiveAt);
+  const pendingChangeNoticeBody = pendingChange?.toTier
+    ? pendingChangeDateLabel
+      ? `Your ${formatTierName(activeTier)} plan stays active until ${pendingChangeDateLabel}. Apple will switch you to ${formatTierName(pendingChange.toTier)} on that date.`
+      : `Apple scheduled a switch from ${formatTierName(activeTier)} to ${formatTierName(pendingChange.toTier)}.`
+    : null;
   const showRenewal =
-    hasSubscription && Boolean(renewalDetails.primaryLabel) && Boolean(renewalLabel);
+    (hasSubscription || hasVisibleAppleLifecycle) &&
+    Boolean(renewalDetails.primaryLabel) &&
+    Boolean(renewalLabel);
   const appleCancellationNoticeLabel = formatHumanDate(
     appleCancellationNotice?.accessUntilTimestamp
   );
@@ -150,16 +198,28 @@ export function AccountPanel({
     ? `Your Apple subscription has been canceled. Access continues until ${appleCancellationNoticeLabel}.`
     : 'Your Apple subscription has been canceled. Access continues through the end of the current billing period.';
   const activePlanLabel =
-    hasSubscription && activeTier === 'basic'
+    (hasSubscription || hasVisibleAppleLifecycle) && activeTier === 'basic'
       ? 'Basic Plan'
-      : hasSubscription && activeTier === 'pro'
+      : (hasSubscription || hasVisibleAppleLifecycle) && activeTier === 'pro'
       ? 'Pro Plan'
       : 'Free Plan';
   const subscriptionUnavailableInBuild = purchasePlatform === 'none';
   const canRestorePurchases = purchasePlatform === 'apple' && Boolean(restorePurchases);
+  const canResubscribeAppleLifecycle =
+    provider === 'apple' &&
+    (appleLifecycleStatus === 'EXPIRED' ||
+      appleLifecycleStatus === 'REVOKED' ||
+      appleLifecycleStatus === 'REFUNDED');
+  const showManagedBillingState =
+    hasSubscription || (hasVisibleAppleLifecycle && !canResubscribeAppleLifecycle);
+  const shouldShowApplePlansUnavailable =
+    isApplePurchasePlatform &&
+    !showManagedBillingState &&
+    !checking &&
+    planCatalog.length === 0;
   const shouldShowAppleManageRecovery =
-    purchasePlatform === 'apple' &&
-    !hasSubscription &&
+    isApplePurchasePlatform &&
+    !showManagedBillingState &&
     !subscriptionUnavailableInBuild &&
     Boolean(billingError);
 
@@ -566,6 +626,44 @@ export function AccountPanel({
               </View>
             ) : null}
 
+            {!appleCancellationNotice && appleLifecycleNotice ? (
+              <View
+                style={[
+                  styles.cancellationNoticeCard,
+                  {
+                    backgroundColor: surfaceBrandMuted,
+                    borderColor: brandBlueStrong,
+                  },
+                ]}
+              >
+                <Text style={[styles.cancellationNoticeTitle, { color: text }]}>
+                  {appleLifecycleNotice.title}
+                </Text>
+                <Text style={[styles.cancellationNoticeText, { color: textSecondary }]}>
+                  {appleLifecycleNotice.body}
+                </Text>
+              </View>
+            ) : null}
+
+            {pendingChangeNoticeBody ? (
+              <View
+                style={[
+                  styles.cancellationNoticeCard,
+                  {
+                    backgroundColor: surfaceBrandMuted,
+                    borderColor: brandBlueStrong,
+                  },
+                ]}
+              >
+                <Text style={[styles.cancellationNoticeTitle, { color: text }]}>
+                  Scheduled plan change
+                </Text>
+                <Text style={[styles.cancellationNoticeText, { color: textSecondary }]}>
+                  {pendingChangeNoticeBody}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
               <View style={styles.infoRow}>
                 <Text style={[styles.infoLabel, { color: textTertiary }]}>Current Plan</Text>
@@ -630,7 +728,8 @@ export function AccountPanel({
               </View>
             ) : null}
 
-            {hasSubscription || shouldShowAppleManageRecovery ? (
+            {(provider === 'apple' ? canManageAppleSubscription : showManagedBillingState) ||
+            shouldShowAppleManageRecovery ? (
               <TouchableOpacity
                 onPress={() => {
                   hapticLight();
@@ -649,6 +748,8 @@ export function AccountPanel({
                     ? 'Opening billing…'
                     : shouldShowAppleManageRecovery
                     ? 'Manage on Apple'
+                    : provider === 'apple'
+                    ? entitlementManagement?.label ?? 'Manage on Apple'
                     : 'Manage Subscription'}
                 </Text>
               </TouchableOpacity>
@@ -656,10 +757,10 @@ export function AccountPanel({
 
             <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
               <Text style={[styles.cardTitle, { color: text }]}>
-                {hasSubscription ? 'Current billing setup' : 'Available plans'}
+                {showManagedBillingState ? 'Current billing setup' : 'Available plans'}
               </Text>
               <Text style={[styles.termsBody, { color: textSecondary }]}>
-                {hasSubscription
+                {showManagedBillingState
                   ? provider === 'apple'
                     ? 'Your current plan is managed through Apple In-App Purchase. Plan switching is locked here; use Apple subscription management for changes.'
                     : provider === 'stripe'
@@ -667,110 +768,138 @@ export function AccountPanel({
                     : 'Your current paid access is already active on this account.'
                   : subscriptionUnavailableInBuild
                   ? 'This build cannot start a new subscription right now.'
-                  : purchasePlatform === 'apple'
+                  : shouldShowApplePlansUnavailable
+                  ? 'Pryv could not load any backend-approved App Store subscriptions for this device yet. Pull to refresh or try again later.'
+                  : isApplePurchasePlatform
                   ? 'Choose the Apple subscription you want to purchase. Both buttons use the existing StoreKit flow.'
                   : 'Choose the plan you want to purchase for this account.'}
               </Text>
 
               <View style={styles.planCardColumn}>
-                {planCatalog.map((plan) => {
-                  const isCurrentPlan = hasSubscription && activeTier === plan.tier;
-                  const planStatusLabel = isCurrentPlan
-                    ? provider === 'apple'
-                      ? 'Current Apple Plan'
-                      : provider === 'stripe'
-                      ? 'Current Plan on Stripe'
-                      : 'Current Plan'
-                    : hasSubscription
-                    ? provider === 'apple'
-                      ? 'Managed in Apple'
-                      : provider === 'stripe'
-                      ? 'Managed in Stripe'
-                      : 'Not Active'
-                    : 'Available Now';
-                  const isPurchaseDisabled =
-                    Boolean(billingActionInFlight) ||
-                    hasSubscription ||
-                    !canSignAuthenticatedRequests ||
-                    subscriptionUnavailableInBuild;
+                {shouldShowApplePlansUnavailable ? (
+                  <View
+                    style={[
+                      styles.providerNoticeCard,
+                      { borderColor: border, backgroundColor: surfaceElevated },
+                    ]}
+                  >
+                    <Text style={[styles.providerNoticeTitle, { color: text }]}>
+                      Apple plans unavailable
+                    </Text>
+                    <Text style={[styles.providerNoticeText, { color: textSecondary }]}>
+                      Pryv could not load any backend-approved App Store subscriptions for this
+                      device. Pull to refresh or try again later.
+                    </Text>
+                  </View>
+                ) : (
+                  planCatalog.map((plan) => {
+                    const isCurrentPlan = showManagedBillingState && activeTier === plan.tier;
+                    const planStatusLabel = isCurrentPlan
+                      ? provider === 'apple'
+                        ? 'Current Apple Plan'
+                        : provider === 'stripe'
+                        ? 'Current Plan on Stripe'
+                        : 'Current Plan'
+                      : hasSubscription
+                      ? provider === 'apple'
+                        ? 'Managed in Apple'
+                        : provider === 'stripe'
+                        ? 'Managed in Stripe'
+                        : 'Not Active'
+                      : showManagedBillingState
+                      ? provider === 'apple'
+                        ? 'Managed in Apple'
+                        : 'Not Active'
+                      : 'Available Now';
+                    const isPurchaseDisabled =
+                      Boolean(billingActionInFlight) ||
+                      showManagedBillingState ||
+                      !canSignAuthenticatedRequests ||
+                      subscriptionUnavailableInBuild;
 
-                  return (
-                    <View
-                      key={plan.tier}
-                      style={[
-                        styles.subscriptionPlanCard,
-                        { backgroundColor: surfaceElevated, borderColor: border },
-                        isCurrentPlan && {
-                          borderColor: brandBlueStrong,
-                          backgroundColor: surfaceBrandMuted,
-                        },
-                      ]}
-                    >
-                      <View style={styles.subscriptionPlanHeader}>
-                        <View style={styles.subscriptionPlanCopy}>
-                          <Text style={[styles.subscriptionPlanTitle, { color: text }]}>
-                            {plan.tier === 'basic' ? 'Pryv Basic' : 'Pryv Pro'}
-                          </Text>
-                          <Text style={[styles.subscriptionPlanPrice, { color: brandBlue }]}>
-                            {plan.formattedPrice}
-                          </Text>
-                        </View>
-                        <View
-                          style={[
-                            styles.planStatePill,
-                            {
-                              backgroundColor: isCurrentPlan ? brandBlueStrong : 'transparent',
-                              borderColor: isCurrentPlan ? brandBlueStrong : border,
-                            },
-                          ]}
-                        >
-                          <Text
+                    return (
+                      <View
+                        key={plan.tier}
+                        style={[
+                          styles.subscriptionPlanCard,
+                          { backgroundColor: surfaceElevated, borderColor: border },
+                          isCurrentPlan && {
+                            borderColor: brandBlueStrong,
+                            backgroundColor: surfaceBrandMuted,
+                          },
+                        ]}
+                      >
+                        <View style={styles.subscriptionPlanHeader}>
+                          <View style={styles.subscriptionPlanCopy}>
+                            <Text style={[styles.subscriptionPlanTitle, { color: text }]}>
+                              {plan.tier === 'basic' ? 'Pryv Basic' : 'Pryv Pro'}
+                            </Text>
+                            <Text style={[styles.subscriptionPlanPrice, { color: brandBlue }]}>
+                              {plan.formattedPrice}
+                            </Text>
+                          </View>
+                          <View
                             style={[
-                              styles.planStateText,
-                              { color: isCurrentPlan ? '#FFFFFF' : textSecondary },
+                              styles.planStatePill,
+                              {
+                                backgroundColor: isCurrentPlan ? brandBlueStrong : 'transparent',
+                                borderColor: isCurrentPlan ? brandBlueStrong : border,
+                              },
                             ]}
                           >
-                            {planStatusLabel}
-                          </Text>
+                            <Text
+                              style={[
+                                styles.planStateText,
+                                { color: isCurrentPlan ? '#FFFFFF' : textSecondary },
+                              ]}
+                            >
+                              {planStatusLabel}
+                            </Text>
+                          </View>
                         </View>
-                      </View>
 
-                      <Text style={[styles.subscriptionPlanSubtitle, { color: textSecondary }]}>
-                        {plan.subtitle}
-                      </Text>
-
-                      <View style={styles.featureList}>
-                        {plan.features.map((feature) => (
-                          <Text key={feature} style={[styles.featureText, { color: textSecondary }]}>
-                            • {feature}
-                          </Text>
-                        ))}
-                      </View>
-
-                      {!hasSubscription ? (
-                        <TouchableOpacity
-                          onPress={() => {
-                            hapticLight();
-                            void handlePurchasePlan(plan.tier);
-                          }}
-                          disabled={isPurchaseDisabled}
-                          style={[
-                            styles.planActionButton,
-                            { backgroundColor: brandBlueStrong },
-                            isPurchaseDisabled && styles.planActionButtonDisabled,
-                          ]}
+                        <Text
+                          style={[styles.subscriptionPlanSubtitle, { color: textSecondary }]}
                         >
-                          <LockIcon size={14} color="#FFFFFF" />
-                          <Text style={styles.planActionButtonText}>
-                            {billingActionInFlight === `purchase:${plan.tier}`
-                              ? 'Opening purchase…'
-                              : `Purchase ${plan.tier === 'basic' ? 'Basic' : 'Pro'}`}
-                          </Text>
-                        </TouchableOpacity>
-                      ) : null}
-                    </View>
-                  );
-                })}
+                          {plan.subtitle}
+                        </Text>
+
+                        <View style={styles.featureList}>
+                          {plan.features.map((feature) => (
+                            <Text
+                              key={feature}
+                              style={[styles.featureText, { color: textSecondary }]}
+                            >
+                              • {feature}
+                            </Text>
+                          ))}
+                        </View>
+
+                        {!showManagedBillingState ? (
+                          <TouchableOpacity
+                            onPress={() => {
+                              hapticLight();
+                              void handlePurchasePlan(plan.tier);
+                            }}
+                            disabled={isPurchaseDisabled}
+                            style={[
+                              styles.planActionButton,
+                              { backgroundColor: brandBlueStrong },
+                              isPurchaseDisabled && styles.planActionButtonDisabled,
+                            ]}
+                          >
+                            <LockIcon size={14} color="#FFFFFF" />
+                            <Text style={styles.planActionButtonText}>
+                              {billingActionInFlight === `purchase:${plan.tier}`
+                                ? 'Opening purchase…'
+                                : `Purchase ${plan.tier === 'basic' ? 'Basic' : 'Pro'}`}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+                    );
+                  })
+                )}
               </View>
             </View>
 
