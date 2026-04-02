@@ -429,7 +429,12 @@ export function Message({ message, dataStream }: MessageProps) {
                   ) : (
                     <View style={styles.pdfPreview}>
                       <Text style={styles.pdfText}>
-                        {attachment.type === 'video' ? 'VIDEO' : '📄'} {attachment.name}
+                        {attachment.type === 'video'
+                          ? 'VIDEO'
+                          : attachment.type === 'csv'
+                          ? 'CSV'
+                          : '📄'}{' '}
+                        {attachment.name}
                       </Text>
                     </View>
                   )}

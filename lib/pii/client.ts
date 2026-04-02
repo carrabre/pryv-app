@@ -81,6 +81,8 @@ export async function piiPreview(
     imageCount: (payload as any)?.images?.length || 0,
     hasPdfs: Boolean((payload as any)?.pdfs?.length),
     pdfCount: (payload as any)?.pdfs?.length || 0,
+    hasCsvs: Boolean((payload as any)?.csvs?.length),
+    csvCount: (payload as any)?.csvs?.length || 0,
     modelId: (payload as any)?.modelId,
     provider: (payload as any)?.provider,
   });

@@ -1,6 +1,6 @@
 import type { PiiEntity } from '@/constants/pii';
 
-export type PiiRedactionModality = 'text' | 'image' | 'pdf';
+export type PiiRedactionModality = 'text' | 'image' | 'pdf' | 'csv';
 
 export type SkipPiiRedaction =
   | boolean
@@ -10,7 +10,12 @@ export interface PiiConfig {
   preview?: {
     includeRedactedMedia?: boolean;
   };
+  analysis?: {
+    scoreThreshold?: number;
+  };
   image?: {
+    enabled?: boolean;
+    entities?: PiiEntity[];
     scoreThreshold?: number;
     faces?: {
       blur: boolean;
@@ -20,8 +25,16 @@ export interface PiiConfig {
     };
   };
   pdf?: {
+    enabled?: boolean;
+    entities?: PiiEntity[];
     scoreThreshold?: number;
     maxPages?: number;
+  };
+  csv?: {
+    enabled?: boolean;
+    scoreThreshold?: number;
+    maxRowsPreview?: number;
+    maxColumnsPreview?: number;
   };
 }
 
@@ -30,6 +43,7 @@ export interface PiiPreviewKnobs {
   redactText: boolean;
   redactImage: boolean;
   redactPdf: boolean;
+  redactCsv: boolean;
   scoreThreshold: number;
   faceBlur: boolean;
   faceMethod: 'auto' | 'opencv';
@@ -54,6 +68,14 @@ export interface PromptPdfInput {
   fileName?: string;
 }
 
+export interface PromptCsvInput {
+  fileName: string;
+  text: string;
+  rowCount?: number;
+  columnCount?: number;
+  delimiter?: string;
+}
+
 export interface PromptRequestBase {
   context?: string;
   message: PromptMessage;
@@ -69,6 +91,7 @@ export interface PromptRequestBase {
   tools?: Array<string | { type: string }>;
   images?: PromptImageInput[];
   pdfs?: PromptPdfInput[];
+  csvs?: PromptCsvInput[];
   urls?: string[];
 }
 

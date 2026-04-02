@@ -496,6 +496,16 @@ export function useChat({
           fileName: a.name,
         }));
 
+      const csvAttachments = attachments
+        .filter((a) => a.type === 'csv' && typeof a.text === 'string')
+        .map((a) => ({
+          fileName: a.name,
+          text: a.text as string,
+          rowCount: a.rowCount,
+          columnCount: a.columnCount,
+          delimiter: a.delimiter,
+        }));
+
       const tools = webSearch && modelSupportsWebSearch(effectiveModelId)
         ? ['web_search']
         : undefined;
@@ -520,6 +530,7 @@ export function useChat({
         tools,
         images: imageAttachments.length > 0 ? imageAttachments : undefined,
         pdfs: pdfAttachments.length > 0 ? pdfAttachments : undefined,
+        csvs: csvAttachments.length > 0 ? csvAttachments : undefined,
       };
 
       return {

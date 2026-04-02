@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Image,
   Linking,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,31 +21,44 @@ import {
   FileIcon,
   XIcon,
 } from '@/components/icons';
-import { DEFAULT_PII_ENTITIES, entityCategories, entityLabels, type PiiEntity, type PiiSettings } from '@/constants/pii';
+import {
+  DEFAULT_PII_ENTITIES,
+  entityCategories,
+  entityLabels,
+  type PiiEntity,
+  type PiiSettings,
+} from '@/constants/pii';
 import { type ModelId } from '@/constants/models';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import type {
   ContentPart,
   PiiPreviewKnobs,
   PiiPreviewResponse,
+  PromptCsvInput,
   PromptImageInput,
   PromptPdfInput,
   PromptRequestBase,
 } from '@/lib/pii/types';
 import type { Attachment } from '@/utils/attachments';
+import { buildCsvPreviewRows } from '@/utils/csv';
 import { hapticLight } from '@/utils/haptics';
 import { hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
 import {
   cacheBustPiiMediaUrl,
+  extractPiiPreviewCsvSource,
   extractPiiPreviewImageUrl,
   extractPiiPreviewPdfSource,
   getPiiPreviewCleanPrompt,
   getPiiPreviewContentParts,
   getPiiPreviewParameters,
   getPiiPreviewText,
+  isPiiPreviewCsvPart,
   isPiiPreviewImagePart,
   isPiiPreviewPdfPart,
 } from '@/utils/piiPreview';
+
+const CSV_PREVIEW_MAX_ROWS = 10;
+const CSV_PREVIEW_MAX_COLUMNS = 5;
 
 export interface PiiInlinePreviewProps {
   preview: PiiPreviewResponse | null;
@@ -84,6 +98,18 @@ interface PdfPreviewItem {
   attachmentIndex?: number;
   draft: PromptPdfInput | null;
 }
+
+interface CsvPreviewItem {
+  part: ContentPart | null;
+  attachment: Attachment | null;
+  attachmentIndex?: number;
+  draft: PromptCsvInput | null;
+}
+
+type MediaItem =
+  | { kind: 'image'; ordinal: number; item: ImagePreviewItem }
+  | { kind: 'pdf'; ordinal: number; item: PdfPreviewItem }
+  | { kind: 'csv'; ordinal: number; item: CsvPreviewItem };
 
 function arraysEqual<T>(left: T[], right: T[]) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
@@ -169,7 +195,16 @@ function StepperControl({
   const muted = useThemeColor({}, 'mutedForeground');
 
   return (
-    <View style={[styles.stepperCard, { backgroundColor: card, borderColor: border, opacity: disabled ? 0.5 : 1 }]}>
+    <View
+      style={[
+        styles.stepperCard,
+        {
+          backgroundColor: card,
+          borderColor: border,
+          opacity: disabled ? 0.5 : 1,
+        },
+      ]}
+    >
       <View style={styles.stepperHeader}>
         <Text style={[styles.stepperLabel, { color: text }]}>{label}</Text>
         <Text style={[styles.stepperValue, { color: muted }]}>{value.toFixed(2)}</Text>
@@ -247,6 +282,7 @@ export function PiiInlinePreview({
   const border = useThemeColor({}, 'border');
   const brandBlue = useThemeColor({}, 'brandBlue');
   const brandBlueStrong = useThemeColor({}, 'brandBlueStrong');
+  const brandBlueMuted = useThemeColor({}, 'brandBlueMuted');
   const destructive = useThemeColor({}, 'destructive');
   const muted = useThemeColor({}, 'mutedForeground');
   const surfaceSecondary = useThemeColor({}, 'surfaceSecondary');
@@ -264,6 +300,10 @@ export function PiiInlinePreview({
     () => (((draftReq as any)?.pdfs ?? []) as PromptPdfInput[]),
     [draftReq]
   );
+  const draftCsvInputs = useMemo(
+    () => (((draftReq as any)?.csvs ?? []) as PromptCsvInput[]),
+    [draftReq]
+  );
   const indexedAttachments = useMemo<IndexedAttachment[]>(
     () => attachments.map((attachment, index) => ({ attachment, index })),
     [attachments]
@@ -276,12 +316,20 @@ export function PiiInlinePreview({
     () => indexedAttachments.filter((item) => item.attachment.type === 'pdf'),
     [indexedAttachments]
   );
+  const csvAttachments = useMemo(
+    () => indexedAttachments.filter((item) => item.attachment.type === 'csv'),
+    [indexedAttachments]
+  );
   const imageParts = useMemo(
     () => previewParts.filter((part) => isPiiPreviewImagePart(part)),
     [previewParts]
   );
   const pdfParts = useMemo(
     () => previewParts.filter((part) => isPiiPreviewPdfPart(part)),
+    [previewParts]
+  );
+  const csvParts = useMemo(
+    () => previewParts.filter((part) => isPiiPreviewCsvPart(part)),
     [previewParts]
   );
   const imageItems = useMemo<ImagePreviewItem[]>(
@@ -314,6 +362,56 @@ export function PiiInlinePreview({
       ),
     [draftPdfInputs, pdfAttachments, pdfParts]
   );
+  const csvItems = useMemo<CsvPreviewItem[]>(
+    () =>
+      Array.from(
+        {
+          length: Math.max(csvParts.length, csvAttachments.length, draftCsvInputs.length),
+        },
+        (_, index) => ({
+          part: csvParts[index] ?? null,
+          attachment: csvAttachments[index]?.attachment ?? null,
+          attachmentIndex: csvAttachments[index]?.index,
+          draft: draftCsvInputs[index] ?? null,
+        })
+      ),
+    [csvAttachments, csvParts, draftCsvInputs]
+  );
+  const mediaItems = useMemo<MediaItem[]>(() => {
+    const ordered: MediaItem[] = [];
+    let imageCursor = 0;
+    let pdfCursor = 0;
+    let csvCursor = 0;
+
+    indexedAttachments.forEach(({ attachment }) => {
+      if (attachment.type === 'image' && imageItems[imageCursor]) {
+        ordered.push({ kind: 'image', ordinal: imageCursor, item: imageItems[imageCursor] });
+        imageCursor += 1;
+        return;
+      }
+      if (attachment.type === 'pdf' && pdfItems[pdfCursor]) {
+        ordered.push({ kind: 'pdf', ordinal: pdfCursor, item: pdfItems[pdfCursor] });
+        pdfCursor += 1;
+        return;
+      }
+      if (attachment.type === 'csv' && csvItems[csvCursor]) {
+        ordered.push({ kind: 'csv', ordinal: csvCursor, item: csvItems[csvCursor] });
+        csvCursor += 1;
+      }
+    });
+
+    for (; imageCursor < imageItems.length; imageCursor += 1) {
+      ordered.push({ kind: 'image', ordinal: imageCursor, item: imageItems[imageCursor] });
+    }
+    for (; pdfCursor < pdfItems.length; pdfCursor += 1) {
+      ordered.push({ kind: 'pdf', ordinal: pdfCursor, item: pdfItems[pdfCursor] });
+    }
+    for (; csvCursor < csvItems.length; csvCursor += 1) {
+      ordered.push({ kind: 'csv', ordinal: csvCursor, item: csvItems[csvCursor] });
+    }
+
+    return ordered;
+  }, [csvItems, imageItems, indexedAttachments, pdfItems]);
 
   const rawDraftText = draftText ?? draftReq?.message.content ?? '';
   const transportDraftText = draftReq?.message.content ?? '';
@@ -341,6 +439,7 @@ export function PiiInlinePreview({
   const draftRedactText = draftSkipAll ? false : !(draftSkipMap?.text ?? false);
   const draftRedactImage = draftSkipAll ? false : !(draftSkipMap?.image ?? false);
   const draftRedactPdf = draftSkipAll ? false : !(draftSkipMap?.pdf ?? false);
+  const draftRedactCsv = draftSkipAll ? false : !(draftSkipMap?.csv ?? false);
   const draftFaceBlur =
     typeof draftReq?.piiConfig?.image?.faces?.blur === 'boolean'
       ? Boolean(draftReq.piiConfig.image.faces.blur)
@@ -356,13 +455,17 @@ export function PiiInlinePreview({
       ? clamp(draftReq.piiConfig.image.faces.blurStrength)
       : 0.9;
   const draftScoreThreshold =
-    typeof draftReq?.piiConfig?.image?.scoreThreshold === 'number'
+    typeof draftReq?.piiConfig?.analysis?.scoreThreshold === 'number'
+      ? clamp(draftReq.piiConfig.analysis.scoreThreshold)
+      : typeof draftReq?.piiConfig?.image?.scoreThreshold === 'number'
       ? clamp(draftReq.piiConfig.image.scoreThreshold)
       : typeof draftReq?.piiConfig?.pdf?.scoreThreshold === 'number'
       ? clamp(draftReq.piiConfig.pdf.scoreThreshold)
+      : typeof draftReq?.piiConfig?.csv?.scoreThreshold === 'number'
+      ? clamp(draftReq.piiConfig.csv.scoreThreshold)
       : 0.5;
   const previewIdentity = `${draftReq?.message.id ?? 'none'}:${preview?.draftId ?? preview?.draftDigest ?? 'none'}`;
-  const hasMedia = imageItems.length > 0 || pdfItems.length > 0;
+  const hasMedia = mediaItems.length > 0;
   const previewNonce = preview?.draftDigest ?? preview?.draftId ?? '';
   const redactionCounts = useMemo(
     () => summarizePiiPlaceholders(Object.keys(piiParameters)),
@@ -370,6 +473,7 @@ export function PiiInlinePreview({
   );
   const imageCount = imageItems.length;
   const pdfCount = pdfItems.length;
+  const csvCount = csvItems.length;
 
   const [editorValue, setEditorValue] = useState(previewSnapshotText);
   const [previewVisible, setPreviewVisible] = useState(Boolean(preview));
@@ -383,6 +487,7 @@ export function PiiInlinePreview({
   const [localRedactText, setLocalRedactText] = useState(draftRedactText);
   const [localRedactImage, setLocalRedactImage] = useState(draftRedactImage);
   const [localRedactPdf, setLocalRedactPdf] = useState(draftRedactPdf);
+  const [localRedactCsv, setLocalRedactCsv] = useState(draftRedactCsv);
   const [localFaceBlur, setLocalFaceBlur] = useState(draftFaceBlur);
   const [localScoreThreshold, setLocalScoreThreshold] = useState(draftScoreThreshold);
   const [localFaceMethod, setLocalFaceMethod] = useState<'auto' | 'opencv'>(draftFaceMethod);
@@ -390,7 +495,9 @@ export function PiiInlinePreview({
     draftFaceDetectionStrength
   );
   const [localFaceBlurStrength, setLocalFaceBlurStrength] = useState(draftFaceBlurStrength);
-  const [localModelId, setLocalModelId] = useState<ModelId>((draftReq?.modelId as ModelId) || selectedModel);
+  const [localModelId, setLocalModelId] = useState<ModelId>(
+    ((draftReq?.modelId as ModelId) || selectedModel) as ModelId
+  );
 
   useEffect(() => {
     setEditorValue(previewSnapshotText);
@@ -403,6 +510,7 @@ export function PiiInlinePreview({
     setLocalRedactText(draftRedactText);
     setLocalRedactImage(draftRedactImage);
     setLocalRedactPdf(draftRedactPdf);
+    setLocalRedactCsv(draftRedactCsv);
     setLocalFaceBlur(draftFaceBlur);
     setLocalScoreThreshold(draftScoreThreshold);
     setLocalFaceMethod(draftFaceMethod);
@@ -416,6 +524,7 @@ export function PiiInlinePreview({
     draftFaceDetectionStrength,
     draftFaceMethod,
     draftIncludeRedactedMedia,
+    draftRedactCsv,
     draftRedactImage,
     draftRedactPdf,
     draftRedactText,
@@ -438,13 +547,15 @@ export function PiiInlinePreview({
     localRedactText !== draftRedactText ||
     localRedactImage !== draftRedactImage ||
     localRedactPdf !== draftRedactPdf ||
+    localRedactCsv !== draftRedactCsv ||
     localFaceBlur !== draftFaceBlur ||
     Math.abs(localScoreThreshold - draftScoreThreshold) > 0.001 ||
     localFaceMethod !== draftFaceMethod ||
     Math.abs(localFaceDetectionStrength - draftFaceDetectionStrength) > 0.001 ||
     Math.abs(localFaceBlurStrength - draftFaceBlurStrength) > 0.001 ||
     !arraysEqual(localEntities, draftEntities);
-  const needsFreshPreview = promptNeedsRepreview || configNeedsRepreview || (!preview && !isPreviewing);
+  const needsFreshPreview =
+    promptNeedsRepreview || configNeedsRepreview || (!preview && !isPreviewing);
   const showingPreview = Boolean(preview) && previewVisible && !needsFreshPreview;
   const previewStatusText = promptNeedsRepreview
     ? 'Preview is stale. Refresh it to review the latest draft.'
@@ -452,13 +563,17 @@ export function PiiInlinePreview({
     ? 'Preview is stale. Refresh it to apply your latest controls.'
     : showingPreview
     ? 'Review exactly what will be sent.'
-    : 'Original draft content is restored until you refresh the preview.';
+    : preview
+    ? 'Preview hidden. Original attachments are restored below.'
+    : 'Show Preview to review the redacted draft before sending.';
   const primaryButtonLabel = !preview && isPreviewing
     ? 'Generating preview...'
     : !preview
     ? 'Show Preview'
-    : needsFreshPreview
-    ? 'Refresh Preview'
+    : promptNeedsRepreview
+    ? 'Show Preview to send'
+    : configNeedsRepreview
+    ? 'Refresh Preview to send'
     : isSending
     ? 'Approving...'
     : 'Approve & Send';
@@ -477,6 +592,7 @@ export function PiiInlinePreview({
     redactText: localRedactText,
     redactImage: localRedactImage,
     redactPdf: localRedactPdf,
+    redactCsv: localRedactCsv,
     scoreThreshold: localScoreThreshold,
     faceBlur: localFaceBlur,
     faceMethod: localFaceMethod,
@@ -560,7 +676,7 @@ export function PiiInlinePreview({
     const label = showingPreview && localRedactImage ? 'Redacted' : 'Original';
     const infoText = activeSource.omitted
       ? label === 'Redacted'
-        ? 'Redacted media is hidden. Enable media preview in advanced controls to inspect it.'
+        ? 'Redacted media is hidden. Enable media preview in Advanced to inspect it.'
         : 'Original media omitted.'
       : !activeUrl
       ? label === 'Redacted'
@@ -594,10 +710,14 @@ export function PiiInlinePreview({
             <Text style={styles.mediaBadgeText}>{label}</Text>
           </View>
         </View>
+
         {activeUrl ? (
-          <Image source={{ uri: activeUrl }} style={styles.previewImage} resizeMode="cover" />
+          <View style={[styles.previewImageFrame, { backgroundColor: glassStrong }]}>
+            <Image source={{ uri: activeUrl }} style={styles.previewImage} resizeMode="cover" />
+          </View>
         ) : (
           <View
+            testID="pii-preview-image-unavailable"
             style={[
               styles.mediaEmptyState,
               {
@@ -667,6 +787,7 @@ export function PiiInlinePreview({
             <Text style={styles.mediaBadgeText}>{label}</Text>
           </View>
         </View>
+
         <View
           style={[
             styles.pdfBody,
@@ -677,39 +798,256 @@ export function PiiInlinePreview({
           ]}
         >
           <FileIcon size={22} color={brandBlue} />
-          <Text style={[styles.pdfLabel, { color: text }]} numberOfLines={1}>
+          <Text style={[styles.pdfLabel, { color: text }]} numberOfLines={2}>
             {pdfName}
           </Text>
           {activeSource.omitted ? (
             <Text style={[styles.pdfHint, { color: muted }]}>
               {label === 'Redacted'
-                ? 'Redacted PDF is hidden. Enable media preview in advanced controls to inspect it.'
+                ? 'Redacted PDF is hidden. Enable media preview in Advanced to inspect it.'
                 : 'Original PDF omitted.'}
             </Text>
           ) : activeUrl ? (
-            <TouchableOpacity
-              onPress={async () => {
-                try {
-                  hapticLight();
-                  await Linking.openURL(activeUrl);
-                } catch (error) {
-                  console.error('Failed to open PDF preview', error);
-                }
-              }}
-              style={[styles.pdfOpenButton, { backgroundColor: brandBlueStrong }]}
-            >
-              <Text style={styles.pdfOpenButtonText}>Open</Text>
-            </TouchableOpacity>
+            <>
+              <Text style={[styles.pdfHint, { color: muted }]}>
+                Open the {label.toLowerCase()} PDF preview in a separate viewer.
+              </Text>
+              <TouchableOpacity
+                onPress={async () => {
+                  try {
+                    hapticLight();
+                    await Linking.openURL(activeUrl);
+                  } catch (error) {
+                    console.error('Failed to open PDF preview', error);
+                  }
+                }}
+                style={[styles.pdfOpenButton, { backgroundColor: brandBlueStrong }]}
+              >
+                <Text style={styles.pdfOpenButtonText}>Open</Text>
+              </TouchableOpacity>
+            </>
           ) : activeSource.base64 ? (
             <Text style={[styles.pdfHint, { color: muted }]}>
               Inline PDF preview is not available on mobile.
             </Text>
           ) : (
-            <Text style={[styles.pdfHint, { color: muted }]}>
+            <Text testID="pii-preview-pdf-unavailable" style={[styles.pdfHint, { color: muted }]}>
               {label === 'Redacted' ? 'Preview PDF unavailable.' : 'No PDF available.'}
             </Text>
           )}
         </View>
+      </View>
+    );
+  };
+
+  const renderCsvItem = (item: CsvPreviewItem, index: number) => {
+    const previewSource =
+      (item.part as any)?.csv ??
+      (item.part as any)?.csvText ??
+      (item.part as any)?.csv_text ??
+      (item.part as any)?.text ??
+      item.part ??
+      null;
+    let explicitOriginalSource =
+      (item.part as any)?.original_csv ??
+      (item.part as any)?.originalCsv ??
+      (item.part as any)?.original_csv_text ??
+      (item.part as any)?.originalText ??
+      (item.part as any)?.original ??
+      null;
+    let redactedSource =
+      (item.part as any)?.redacted_csv ??
+      (item.part as any)?.redactedCsv ??
+      (item.part as any)?.redacted_csv_text ??
+      (item.part as any)?.redactedText ??
+      (item.part as any)?.redacted ??
+      null;
+
+    if (typeof previewSource === 'object' && previewSource) {
+      const previewObject = previewSource as any;
+      if (!redactedSource) {
+        redactedSource =
+          previewObject.redacted ?? previewObject.redacted_csv ?? previewObject.redactedCsv ?? null;
+      }
+      if (!explicitOriginalSource) {
+        explicitOriginalSource =
+          previewObject.original ?? previewObject.original_csv ?? previewObject.originalCsv ?? null;
+      }
+    }
+
+    const draftSource = item.draft
+      ? {
+          fileName: item.draft.fileName,
+          text: item.draft.text,
+          rowCount: item.draft.rowCount,
+          columnCount: item.draft.columnCount,
+          delimiter: item.draft.delimiter,
+        }
+      : null;
+    const attachmentSource = item.attachment?.text
+      ? {
+          fileName: item.attachment.name,
+          text: item.attachment.text,
+          rowCount: item.attachment.rowCount,
+          columnCount: item.attachment.columnCount,
+          delimiter: item.attachment.delimiter,
+        }
+      : null;
+    const originalValue =
+      attachmentSource ??
+      draftSource ??
+      explicitOriginalSource ??
+      (redactedSource ? previewSource : null) ??
+      previewSource;
+    const resolvedRedactedSource = redactedSource ?? previewSource ?? null;
+    const activeSource = extractPiiPreviewCsvSource(
+      showingPreview && localRedactCsv ? resolvedRedactedSource : originalValue
+    );
+    const label = showingPreview && localRedactCsv ? 'Redacted' : 'Original';
+    const csvName =
+      item.attachment?.name ??
+      item.draft?.fileName ??
+      activeSource.name ??
+      `CSV ${index + 1}`;
+    const delimiter =
+      activeSource.delimiter ?? item.attachment?.delimiter ?? item.draft?.delimiter ?? ',';
+    const rows = activeSource.text
+      ? buildCsvPreviewRows(
+          activeSource.text,
+          delimiter,
+          CSV_PREVIEW_MAX_ROWS,
+          CSV_PREVIEW_MAX_COLUMNS
+        )
+      : [];
+    const headerRow = rows[0] ?? [];
+    const bodyRows = rows.slice(1);
+    const hasTable = headerRow.length > 0;
+
+    return (
+      <View
+        key={`csv-${item.attachmentIndex ?? index}`}
+        style={[
+          styles.mediaCard,
+          {
+            backgroundColor: glass,
+            borderColor: glassBorder,
+          },
+        ]}
+      >
+        <View style={styles.mediaHeader}>
+          <Text style={[styles.mediaTitle, { color: text }]} numberOfLines={1}>
+            {csvName}
+          </Text>
+          <View
+            style={[
+              styles.mediaBadge,
+              {
+                backgroundColor: showingPreview && localRedactCsv ? brandBlueStrong : glassStrong,
+              },
+            ]}
+          >
+            <Text style={styles.mediaBadgeText}>{label}</Text>
+          </View>
+        </View>
+
+        {activeSource.omitted ? (
+          <View
+            style={[
+              styles.mediaEmptyState,
+              {
+                backgroundColor: glassStrong,
+                borderColor: glassBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.mediaEmptyText, { color: muted }]}>
+              {label === 'Redacted' ? 'Redacted CSV preview is hidden.' : 'Original CSV omitted.'}
+            </Text>
+          </View>
+        ) : hasTable ? (
+          <View
+            testID="pii-preview-csv-redacted"
+            style={[
+              styles.csvCardBody,
+              {
+                backgroundColor: glassStrong,
+                borderColor: glassBorder,
+              },
+            ]}
+          >
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.csvTable}>
+                <View
+                  style={[
+                    styles.csvHeaderRow,
+                    {
+                      backgroundColor: brandBlueMuted,
+                      borderBottomColor: glassBorder,
+                    },
+                  ]}
+                >
+                  {headerRow.map((cell, cellIndex) => (
+                    <View
+                      key={`csv-header-${cellIndex}`}
+                      style={[styles.csvHeaderCell, { borderRightColor: glassBorder }]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.csvHeaderText, { color: text }]}
+                      >
+                        {cell || `Column ${cellIndex + 1}`}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+                {bodyRows.map((row, rowIndex) => (
+                  <View
+                    key={`csv-row-${rowIndex}`}
+                    style={[
+                      styles.csvRow,
+                      {
+                        backgroundColor: rowIndex % 2 === 0 ? 'rgba(255,255,255,0.18)' : 'transparent',
+                        borderBottomColor: glassBorder,
+                      },
+                    ]}
+                  >
+                    {headerRow.map((_, cellIndex) => (
+                      <View
+                        key={`csv-cell-${rowIndex}-${cellIndex}`}
+                        style={[styles.csvCell, { borderRightColor: glassBorder }]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.csvCellText, { color: textSecondary }]}
+                        >
+                          {row[cellIndex] ?? ''}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+            <Text style={[styles.csvFooterText, { color: textTertiary }]}>
+              Showing up to {CSV_PREVIEW_MAX_ROWS} rows and {CSV_PREVIEW_MAX_COLUMNS} columns
+            </Text>
+          </View>
+        ) : (
+          <View
+            testID="pii-preview-csv-unavailable"
+            style={[
+              styles.mediaEmptyState,
+              {
+                backgroundColor: glassStrong,
+                borderColor: glassBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.mediaEmptyText, { color: muted }]}>
+              {label === 'Redacted' ? 'Preview CSV unavailable.' : 'No CSV available.'}
+            </Text>
+          </View>
+        )}
       </View>
     );
   };
@@ -734,6 +1072,20 @@ export function PiiInlinePreview({
   }, [entitySearch]);
 
   const selectedModelValue = localModelId;
+  const providerLabel = preview?.preview?.provider || null;
+  const expiresInMinutes = preview?.expiresAt
+    ? Math.max(0, Math.ceil((preview.expiresAt - Date.now()) / 60000))
+    : null;
+
+  const renderMediaItem = (item: MediaItem) => {
+    if (item.kind === 'image') {
+      return renderImageItem(item.item, item.ordinal);
+    }
+    if (item.kind === 'pdf') {
+      return renderPdfItem(item.item, item.ordinal);
+    }
+    return renderCsvItem(item.item, item.ordinal);
+  };
 
   return (
     <View style={styles.container} testID="pii-inline-preview">
@@ -757,16 +1109,18 @@ export function PiiInlinePreview({
           <XIcon size={15} color={text} />
           <Text style={[styles.backButtonText, { color: text }]}>Back</Text>
         </TouchableOpacity>
-        <ModelSelector
-          selectedModel={selectedModelValue}
-          disabled={isPreviewing || isSending}
-          disabledModels={disabledModels}
-          onSelectModel={(modelId) => {
-            hapticLight();
-            setLocalModelId(modelId);
-            queuePreviewRefresh();
-          }}
-        />
+        <View style={styles.modelSelectorWrap}>
+          <ModelSelector
+            selectedModel={selectedModelValue}
+            disabled={isPreviewing || isSending}
+            disabledModels={disabledModels}
+            onSelectModel={(modelId) => {
+              hapticLight();
+              setLocalModelId(modelId);
+              queuePreviewRefresh();
+            }}
+          />
+        </View>
       </View>
 
       <View
@@ -795,35 +1149,76 @@ export function PiiInlinePreview({
         )}
 
         <View style={styles.summaryRow}>
-          <Text
-            testID={needsFreshPreview ? 'pii-preview-stale-banner' : undefined}
+          <View
             style={[
-              styles.summaryPillText,
+              styles.summaryStatusPill,
               {
-                color: needsFreshPreview ? '#8A6100' : textSecondary,
+                backgroundColor: needsFreshPreview ? 'rgba(250, 219, 126, 0.28)' : glassStrong,
+                borderColor: needsFreshPreview ? 'rgba(215, 162, 36, 0.28)' : glassBorder,
               },
             ]}
           >
-            {previewStatusText}
-          </Text>
-          {preview?.expiresAt ? (
-            <Text style={[styles.summaryMeta, { color: textTertiary }]}>
-              expires ~{Math.max(0, Math.ceil((preview.expiresAt - Date.now()) / 60000))} min
+            <Text
+              testID={needsFreshPreview ? 'pii-preview-stale-banner' : undefined}
+              style={[
+                styles.summaryPillText,
+                {
+                  color: needsFreshPreview ? '#8A6100' : textSecondary,
+                },
+              ]}
+            >
+              {previewStatusText}
             </Text>
-          ) : null}
+          </View>
+
+          <View style={styles.summaryMetaWrap}>
+            {expiresInMinutes !== null ? (
+              <View
+                style={[
+                  styles.summaryMetaChip,
+                  {
+                    backgroundColor: glassStrong,
+                    borderColor: glassBorder,
+                  },
+                ]}
+              >
+                <Text style={[styles.summaryMeta, { color: textTertiary }]}>
+                  expires in ~{expiresInMinutes} min
+                </Text>
+              </View>
+            ) : null}
+            {redactionCounts.length > 0 ? (
+              <View
+                style={[
+                  styles.summaryMetaChip,
+                  {
+                    backgroundColor: glassStrong,
+                    borderColor: glassBorder,
+                  },
+                ]}
+              >
+                <Text style={[styles.summaryMeta, { color: textTertiary }]}>
+                  {redactionCounts.length} grouped redaction{redactionCounts.length > 1 ? 's' : ''}
+                </Text>
+              </View>
+            ) : null}
+            {providerLabel ? (
+              <View
+                style={[
+                  styles.summaryMetaChip,
+                  {
+                    backgroundColor: glassStrong,
+                    borderColor: glassBorder,
+                  },
+                ]}
+              >
+                <Text style={[styles.summaryMeta, { color: textTertiary }]}>{providerLabel}</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
 
-        {hasMedia ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.mediaRow}
-            style={styles.mediaScroll}
-          >
-            {imageItems.map(renderImageItem)}
-            {pdfItems.map(renderPdfItem)}
-          </ScrollView>
-        ) : null}
+        {hasMedia ? <View style={styles.mediaStack}>{mediaItems.map(renderMediaItem)}</View> : null}
 
         <View
           style={[
@@ -839,7 +1234,9 @@ export function PiiInlinePreview({
               {showingPreview ? 'Preview text' : 'Draft text'}
             </Text>
             {!showingPreview ? (
-              <Text style={[styles.textPanelHint, { color: textTertiary }]}>Original content restored</Text>
+              <Text style={[styles.textPanelHint, { color: textTertiary }]}>
+                Original content restored
+              </Text>
             ) : null}
           </View>
           <Textarea
@@ -848,8 +1245,8 @@ export function PiiInlinePreview({
             onChangeText={handleTextChange}
             placeholder={isPreviewing ? 'Preparing preview...' : 'Preview will appear here'}
             placeholderTextColor={muted}
-            minHeight={88}
-            maxHeight={240}
+            minHeight={104}
+            maxHeight={260}
             style={[
               styles.previewTextarea,
               {
@@ -866,8 +1263,7 @@ export function PiiInlinePreview({
           <TouchableOpacity
             onPress={() => {
               hapticLight();
-              const nextSkipAll = !localSkipAll;
-              setLocalSkipAll(nextSkipAll);
+              setLocalSkipAll((current) => !current);
               queuePreviewRefresh();
             }}
             style={[
@@ -884,7 +1280,10 @@ export function PiiInlinePreview({
 
         <View style={styles.chipsRow}>
           {redactionCounts.map((count) => {
-            const active = !localSkipAll && localRedactText && localEntities.includes(count.entityType as PiiEntity);
+            const active =
+              !localSkipAll &&
+              localRedactText &&
+              localEntities.includes(count.entityType as PiiEntity);
             return (
               <TouchableOpacity
                 key={count.entityType}
@@ -908,7 +1307,7 @@ export function PiiInlinePreview({
                   },
                 ]}
               >
-                <Text style={[styles.chipText, { color: '#FFFFFF' }]}>
+                <Text style={[styles.chipText, { color: active ? '#FFFFFF' : textSecondary }]}>
                   {count.label}
                   {count.count > 1 ? ` (${count.count})` : ''}
                 </Text>
@@ -932,7 +1331,14 @@ export function PiiInlinePreview({
                 },
               ]}
             >
-              <Text style={[styles.chipText, { color: '#FFFFFF' }]}>Image{imageCount > 1 ? ` (${imageCount})` : ''}</Text>
+              <Text
+                style={[
+                  styles.chipText,
+                  { color: !localSkipAll && localRedactImage ? '#FFFFFF' : textSecondary },
+                ]}
+              >
+                Image{imageCount > 1 ? ` (${imageCount})` : ''}
+              </Text>
             </TouchableOpacity>
           ) : null}
 
@@ -952,7 +1358,41 @@ export function PiiInlinePreview({
                 },
               ]}
             >
-              <Text style={[styles.chipText, { color: '#FFFFFF' }]}>PDF{pdfCount > 1 ? ` (${pdfCount})` : ''}</Text>
+              <Text
+                style={[
+                  styles.chipText,
+                  { color: !localSkipAll && localRedactPdf ? '#FFFFFF' : textSecondary },
+                ]}
+              >
+                PDF{pdfCount > 1 ? ` (${pdfCount})` : ''}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
+          {csvCount > 0 ? (
+            <TouchableOpacity
+              onPress={() => {
+                hapticLight();
+                setLocalSkipAll(false);
+                setLocalRedactCsv((current) => !current || localSkipAll);
+                queuePreviewRefresh();
+              }}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: !localSkipAll && localRedactCsv ? brandBlueStrong : glassStrong,
+                  borderColor: !localSkipAll && localRedactCsv ? brandBlueStrong : glassBorder,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  { color: !localSkipAll && localRedactCsv ? '#FFFFFF' : textSecondary },
+                ]}
+              >
+                CSV{csvCount > 1 ? ` (${csvCount})` : ''}
+              </Text>
             </TouchableOpacity>
           ) : null}
 
@@ -975,11 +1415,23 @@ export function PiiInlinePreview({
                 },
               ]}
             >
-              <Text style={[styles.chipText, { color: '#FFFFFF' }]}>Face Blur</Text>
+              <Text
+                style={[
+                  styles.chipText,
+                  {
+                    color:
+                      !localSkipAll && localRedactImage && localFaceBlur
+                        ? '#FFFFFF'
+                        : textSecondary,
+                  },
+                ]}
+              >
+                Face Blur
+              </Text>
             </TouchableOpacity>
           ) : null}
 
-          {redactionCounts.length === 0 && imageCount === 0 && pdfCount === 0 ? (
+          {redactionCounts.length === 0 && imageCount === 0 && pdfCount === 0 && csvCount === 0 ? (
             <Text style={[styles.noDetectionsText, { color: textTertiary }]}>
               No grouped redactions detected in this preview.
             </Text>
@@ -1070,6 +1522,7 @@ export function PiiInlinePreview({
           </View>
 
           <View style={styles.advancedSection}>
+            <Text style={[styles.sectionTitle, { color: text }]}>Redaction coverage</Text>
             <ToggleRow
               label="Enable PII redaction"
               description="Turn redaction on or off for the next preview."
@@ -1114,6 +1567,17 @@ export function PiiInlinePreview({
               }}
             />
             <ToggleRow
+              label="Redact CSVs"
+              description="Apply redaction to attached CSV files."
+              checked={localRedactCsv}
+              disabled={localSkipAll || csvCount === 0}
+              onPress={() => {
+                hapticLight();
+                setLocalRedactCsv((current) => !current);
+                queuePreviewRefresh();
+              }}
+            />
+            <ToggleRow
               label="Blur faces"
               description="Blur faces inside images when image redaction is active."
               checked={localFaceBlur}
@@ -1124,13 +1588,25 @@ export function PiiInlinePreview({
                 queuePreviewRefresh();
               }}
             />
+          </View>
+
+          <View style={styles.advancedSection}>
+            <Text style={[styles.sectionTitle, { color: text }]}>Preview behavior</Text>
             <ToggleRow
               label="Include redacted media in preview"
-              description="Show redacted images and PDFs inside preview cards when available."
+              description="Show redacted images, PDFs, and CSVs in the preview when available."
               checked={localIncludeRedactedMedia}
               onPress={() => {
                 hapticLight();
                 setLocalIncludeRedactedMedia((current) => !current);
+                queuePreviewRefresh();
+              }}
+            />
+            <StepperControl
+              label="Redaction strictness"
+              value={localScoreThreshold}
+              onChange={(nextValue) => {
+                setLocalScoreThreshold(nextValue);
                 queuePreviewRefresh();
               }}
             />
@@ -1160,17 +1636,6 @@ export function PiiInlinePreview({
                 }}
               />
             </View>
-          </View>
-
-          <View style={styles.advancedSection}>
-            <StepperControl
-              label="Redaction strictness"
-              value={localScoreThreshold}
-              onChange={(nextValue) => {
-                setLocalScoreThreshold(nextValue);
-                queuePreviewRefresh();
-              }}
-            />
             <StepperControl
               label="Face detection strength"
               value={localFaceDetectionStrength}
@@ -1192,6 +1657,7 @@ export function PiiInlinePreview({
           </View>
 
           <View style={styles.advancedSection}>
+            <Text style={[styles.sectionTitle, { color: text }]}>PII entities</Text>
             {filteredCategories.map((category) => (
               <View key={category.title} style={styles.entityCategory}>
                 <Text style={[styles.sectionTitle, { color: text }]}>{category.title}</Text>
@@ -1225,16 +1691,21 @@ export function PiiInlinePreview({
 
 const styles = StyleSheet.create({
   container: {
-    gap: 10,
+    gap: 12,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  modelSelectorWrap: {
+    flexGrow: 1,
+    minWidth: 180,
   },
   backButton: {
-    minHeight: 32,
+    minHeight: 34,
     borderRadius: 999,
     borderWidth: 1,
     paddingHorizontal: 12,
@@ -1249,11 +1720,11 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   previewBody: {
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    gap: 14,
   },
   statusWrap: {
     gap: 8,
@@ -1272,37 +1743,52 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   summaryRow: {
-    gap: 4,
+    gap: 8,
+  },
+  summaryStatusPill: {
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   summaryPillText: {
     fontSize: 12,
     lineHeight: 17,
     fontWeight: '600',
   },
+  summaryMetaWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  summaryMetaChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
   summaryMeta: {
     fontSize: 11,
+    fontWeight: '600',
   },
-  mediaScroll: {
-    maxHeight: 192,
-  },
-  mediaRow: {
-    gap: 10,
+  mediaStack: {
+    gap: 12,
   },
   mediaCard: {
-    width: 170,
-    borderRadius: 18,
+    width: '100%',
+    borderRadius: 20,
     borderWidth: 1,
-    padding: 10,
-    gap: 10,
+    padding: 12,
+    gap: 12,
   },
   mediaHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 8,
   },
   mediaTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     flex: 1,
   },
@@ -1317,55 +1803,104 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.2,
   },
+  previewImageFrame: {
+    borderRadius: 18,
+    overflow: 'hidden',
+  },
   previewImage: {
     width: '100%',
-    height: 102,
-    borderRadius: 14,
+    aspectRatio: 1.45,
   },
   mediaEmptyState: {
-    minHeight: 102,
-    borderRadius: 14,
+    minHeight: 118,
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 12,
+    padding: 14,
     justifyContent: 'center',
   },
   mediaEmptyText: {
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
   },
   pdfBody: {
-    minHeight: 102,
-    borderRadius: 14,
+    minHeight: 132,
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 12,
-    gap: 8,
+    padding: 14,
+    gap: 10,
     justifyContent: 'center',
   },
   pdfLabel: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
   },
   pdfHint: {
     fontSize: 12,
-    lineHeight: 17,
+    lineHeight: 18,
   },
   pdfOpenButton: {
     alignSelf: 'flex-start',
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
   pdfOpenButtonText: {
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },
+  csvCardBody: {
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 12,
+    gap: 10,
+  },
+  csvTable: {
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  csvHeaderRow: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+  },
+  csvHeaderCell: {
+    minWidth: 120,
+    maxWidth: 180,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRightWidth: 1,
+  },
+  csvHeaderText: {
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
+  csvRow: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+  },
+  csvCell: {
+    minWidth: 120,
+    maxWidth: 180,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    borderRightWidth: 1,
+  },
+  csvCellText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+  },
+  csvFooterText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
   textPanel: {
     borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingTop: 10,
-    paddingBottom: 6,
+    paddingBottom: 8,
     gap: 8,
   },
   textPanelHeader: {
@@ -1403,10 +1938,10 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
   switchTrack: {
-    width: 44,
-    height: 24,
+    width: 46,
+    height: 26,
     borderRadius: 999,
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
     alignItems: 'center',
     flexDirection: 'row',
   },
@@ -1437,9 +1972,6 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 10,
   },
   advancedToggleButton: {
@@ -1449,8 +1981,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 14,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    flex: 1,
+    paddingVertical: 12,
+    width: '100%',
   },
   advancedToggleText: {
     fontSize: 12,
@@ -1461,14 +1993,15 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '180deg' }],
   },
   sendButton: {
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: 14,
     borderWidth: 1,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     justifyContent: 'center',
+    width: '100%',
   },
   sendButtonText: {
     color: '#FFFFFF',
@@ -1479,8 +2012,8 @@ const styles = StyleSheet.create({
   advancedPanel: {
     borderRadius: 18,
     borderWidth: 1,
-    padding: 10,
-    gap: 10,
+    padding: 12,
+    gap: 12,
   },
   advancedLead: {
     fontSize: 12,

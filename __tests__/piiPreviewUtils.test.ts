@@ -1,5 +1,9 @@
 import { normalizePiiPreviewResponse } from '@/lib/pii/client';
-import { getPiiPreviewText } from '@/utils/piiPreview';
+import {
+  extractPiiPreviewCsvSource,
+  getPiiPreviewText,
+  isPiiPreviewCsvPart,
+} from '@/utils/piiPreview';
 
 describe('PII preview normalization', () => {
   it('normalizes snake_case preview payloads and prefers cleanPrompt', () => {
@@ -97,5 +101,44 @@ describe('PII preview normalization', () => {
         chatId: 'chat-1',
       })
     ).toBe('Redacted fallback text');
+  });
+
+  it('detects and normalizes CSV preview parts', () => {
+    const csvPart = {
+      type: 'input_csv',
+      file_name: 'contacts.csv',
+      text: 'name,email\nAda,<EMAIL_ADDRESS_1>',
+      row_count: 2,
+      column_count: 2,
+      delimiter: ',',
+    };
+
+    expect(isPiiPreviewCsvPart(csvPart)).toBe(true);
+    expect(extractPiiPreviewCsvSource(csvPart)).toEqual({
+      omitted: false,
+      text: 'name,email\nAda,<EMAIL_ADDRESS_1>',
+      rowCount: 2,
+      columnCount: 2,
+      delimiter: ',',
+      name: 'contacts.csv',
+    });
+  });
+
+  it('preserves omitted CSV marker state', () => {
+    expect(
+      extractPiiPreviewCsvSource({
+        omitted: true,
+        file_name: 'contacts.csv',
+        row_count: 10,
+        column_count: 5,
+      })
+    ).toEqual({
+      omitted: true,
+      text: null,
+      rowCount: 10,
+      columnCount: 5,
+      delimiter: null,
+      name: 'contacts.csv',
+    });
   });
 });

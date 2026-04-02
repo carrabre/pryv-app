@@ -296,6 +296,13 @@ export function MultimodalInput({
               dataUrlHeader: file.dataUrl?.split(',')[0],
               base64DataLength: file.dataUrl?.split(',')[1]?.length || 0,
             });
+          } else if (file.type === 'csv') {
+            console.log(`📊 [INPUT] CSV ${index + 1} details:`, {
+              name: file.name,
+              rowCount: file.rowCount,
+              columnCount: file.columnCount,
+              delimiter: file.delimiter,
+            });
           }
         });
 
@@ -487,7 +494,12 @@ export function MultimodalInput({
                           ) : (
                             <View style={[styles.attachmentPdf, { backgroundColor: glassStrong }]}>
                               <Text style={[styles.attachmentPdfText, { color: text }]} numberOfLines={1}>
-                                {attachment.type === 'video' ? 'VIDEO' : 'PDF'} {attachment.name}
+                                {attachment.type === 'video'
+                                  ? 'VIDEO'
+                                  : attachment.type === 'csv'
+                                  ? 'CSV'
+                                  : 'PDF'}{' '}
+                                {attachment.name}
                               </Text>
                             </View>
                           )}

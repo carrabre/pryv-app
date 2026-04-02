@@ -673,4 +673,52 @@ describe('useChat stop behavior', () => {
     expect(latest!.status).toBe('error');
     expect(latest!.dataStream).toBeNull();
   });
+
+  it('includes csv attachments in prompt requests and uses the csv placeholder when needed', async () => {
+    let latest: UseChatReturn | null = null;
+
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    const prompt = latest!.buildPromptRequest('', {
+      attachments: [
+        {
+          name: 'contacts.csv',
+          type: 'csv',
+          mimeType: 'text/csv',
+          text: 'name,email\nAda,ada@example.com',
+          rowCount: 2,
+          columnCount: 2,
+          delimiter: ',',
+        },
+      ],
+    });
+
+    expect(prompt.promptPayload.message.content).toBe('[csv attachment]');
+    expect(prompt.promptPayload.csvs).toEqual([
+      {
+        fileName: 'contacts.csv',
+        text: 'name,email\nAda,ada@example.com',
+        rowCount: 2,
+        columnCount: 2,
+        delimiter: ',',
+      },
+    ]);
+    expect(prompt.userMessage.attachments).toMatchObject([
+      expect.objectContaining({
+        type: 'csv',
+        name: 'contacts.csv',
+      }),
+    ]);
+  });
 });

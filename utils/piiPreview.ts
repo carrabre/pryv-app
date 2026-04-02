@@ -130,6 +130,92 @@ export const extractPiiPreviewPdfSource = (
   return { omitted: false, url, base64, name };
 };
 
+export const extractPiiPreviewCsvSource = (
+  value: unknown
+): {
+  omitted: boolean;
+  text: string | null;
+  rowCount: number | null;
+  columnCount: number | null;
+  delimiter: string | null;
+  name?: string;
+} => {
+  if (typeof value === 'string') {
+    return {
+      omitted: false,
+      text: value,
+      rowCount: null,
+      columnCount: null,
+      delimiter: null,
+    };
+  }
+  if (typeof value !== 'object' || value == null) {
+    return {
+      omitted: false,
+      text: null,
+      rowCount: null,
+      columnCount: null,
+      delimiter: null,
+    };
+  }
+  if ('omitted' in (value as any)) {
+    return {
+      omitted: Boolean((value as any).omitted),
+      text: null,
+      rowCount: typeof (value as any).row_count === 'number' ? (value as any).row_count : null,
+      columnCount:
+        typeof (value as any).column_count === 'number' ? (value as any).column_count : null,
+      delimiter: typeof (value as any).delimiter === 'string' ? (value as any).delimiter : null,
+      name:
+        typeof (value as any).file_name === 'string'
+          ? (value as any).file_name
+          : typeof (value as any).fileName === 'string'
+          ? (value as any).fileName
+          : undefined,
+    };
+  }
+
+  const obj = value as any;
+  const text =
+    typeof obj.text === 'string'
+      ? obj.text
+      : typeof obj.csvText === 'string'
+      ? obj.csvText
+      : typeof obj.csv_text === 'string'
+      ? obj.csv_text
+      : typeof obj.content === 'string'
+      ? obj.content
+      : null;
+  const rowCount =
+    typeof obj.rowCount === 'number'
+      ? obj.rowCount
+      : typeof obj.row_count === 'number'
+      ? obj.row_count
+      : null;
+  const columnCount =
+    typeof obj.columnCount === 'number'
+      ? obj.columnCount
+      : typeof obj.column_count === 'number'
+      ? obj.column_count
+      : null;
+  const delimiter =
+    typeof obj.delimiter === 'string'
+      ? obj.delimiter
+      : typeof obj.separator === 'string'
+      ? obj.separator
+      : null;
+  const name =
+    typeof obj.fileName === 'string'
+      ? obj.fileName
+      : typeof obj.file_name === 'string'
+      ? obj.file_name
+      : typeof obj.name === 'string'
+      ? obj.name
+      : undefined;
+
+  return { omitted: false, text, rowCount, columnCount, delimiter, name };
+};
+
 export const isPiiPreviewImagePart = (part: ContentPart | null) => {
   if (!part || typeof part !== 'object') return false;
   const typed = part as any;
@@ -163,5 +249,30 @@ export const isPiiPreviewPdfPart = (part: ContentPart | null) => {
       typed.redactedPdfUrl ||
       typed.original_pdf_url ||
       typed.originalPdfUrl
+  );
+};
+
+export const isPiiPreviewCsvPart = (part: ContentPart | null) => {
+  if (!part || typeof part !== 'object') return false;
+  const typed = part as any;
+  if (typed.type === 'input_csv' || typed.type === 'csv') {
+    return true;
+  }
+  return Boolean(
+    typed.csv ||
+      typed.csvText ||
+      typed.csv_text ||
+      typed.redacted_csv ||
+      typed.redactedCsv ||
+      typed.redacted_csv_text ||
+      typed.redactedText ||
+      typed.original_csv ||
+      typed.originalCsv ||
+      typed.original_csv_text ||
+      typed.originalText ||
+      typed.file_name ||
+      typed.fileName ||
+      typed.row_count ||
+      typed.column_count
   );
 };

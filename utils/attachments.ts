@@ -15,15 +15,20 @@ import {
   MAX_VIDEO_MB,
   MAX_VIDEO_FILES,
 } from '@/constants/api';
+import { buildCsvAttachmentMetadata } from '@/utils/csv';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
-export type AttachmentType = 'image' | 'pdf' | 'video';
+export type AttachmentType = 'image' | 'pdf' | 'csv' | 'video';
 
 export interface Attachment {
   name: string;
   type: AttachmentType;
   dataUrl?: string;
   uri?: string;
+  text?: string;
+  rowCount?: number;
+  columnCount?: number;
+  delimiter?: string;
   mimeType: string;
   size?: number; // Optional, for UI display
   /**
@@ -59,6 +64,10 @@ function isLikelyVideoFile(name: string): boolean {
   return /\.(mp4|mov|m4v|avi|mkv|webm)$/i.test(name);
 }
 
+function isLikelyCsvFile(name: string): boolean {
+  return /\.csv$/i.test(name);
+}
+
 async function resolveFileSize(uri: string, reportedSize?: number | null): Promise<number | undefined> {
   if (typeof reportedSize === 'number' && Number.isFinite(reportedSize)) {
     return reportedSize;
@@ -72,6 +81,35 @@ async function resolveFileSize(uri: string, reportedSize?: number | null): Promi
     // Best-effort only.
   }
   return undefined;
+}
+
+async function uriToUtf8(uri: string): Promise<string> {
+  return FileSystem.readAsStringAsync(uri, {
+    encoding: FileSystem.EncodingType.UTF8,
+  });
+}
+
+export async function readCsvAttachment(options: {
+  uri: string;
+  fileName: string;
+  mimeType?: string;
+  reportedSize?: number | null;
+}): Promise<Attachment> {
+  const text = await uriToUtf8(options.uri);
+  const metadata = buildCsvAttachmentMetadata(text);
+  const size = await resolveFileSize(options.uri, options.reportedSize);
+
+  return {
+    name: options.fileName,
+    type: 'csv',
+    uri: options.uri,
+    text: metadata.text,
+    rowCount: metadata.rowCount,
+    columnCount: metadata.columnCount,
+    delimiter: metadata.delimiter,
+    mimeType: options.mimeType || 'text/csv',
+    size,
+  };
 }
 
 /**
@@ -492,12 +530,12 @@ export async function pickDocuments(): Promise<PickResult> {
 }
 
 /**
- * Pick files (images, PDFs, or videos)
+ * Pick files (images, PDFs, CSVs, or videos)
  */
 export async function pickFiles(): Promise<PickResult> {
   try {
     const result = await DocumentPicker.getDocumentAsync({
-      type: ['image/*', 'application/pdf', 'video/*'],
+      type: ['image/*', 'application/pdf', 'text/csv', 'video/*'],
       multiple: true,
     });
 
@@ -517,11 +555,12 @@ export async function pickFiles(): Promise<PickResult> {
       const fileName = asset.name || fallbackFileName(asset.uri, 'file');
       const isImage = mimeType.startsWith('image/');
       const isPdf = mimeType === 'application/pdf';
+      const isCsv = mimeType === 'text/csv' || isLikelyCsvFile(fileName);
       const isVideo =
         mimeType.startsWith('video/') ||
         (mimeType === 'application/octet-stream' && isLikelyVideoFile(fileName));
 
-      if (!isImage && !isPdf && !isVideo) continue;
+      if (!isImage && !isPdf && !isCsv && !isVideo) continue;
 
       if (isVideo) {
         if (videoCount >= MAX_VIDEO_FILES) {
@@ -543,6 +582,18 @@ export async function pickFiles(): Promise<PickResult> {
           mimeType: mimeType === 'application/octet-stream' ? 'video/mp4' : mimeType,
           size,
         });
+        continue;
+      }
+
+      if (isCsv) {
+        attachments.push(
+          await readCsvAttachment({
+            uri: asset.uri,
+            fileName,
+            mimeType: mimeType === 'application/octet-stream' ? 'text/csv' : mimeType,
+            reportedSize: (asset as any).size ?? (asset as any).fileSize,
+          })
+        );
         continue;
       }
 

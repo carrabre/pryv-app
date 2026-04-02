@@ -39,6 +39,23 @@ jest.mock('@/components/ui/Textarea', () => ({
 }));
 
 describe('PiiInlinePreview', () => {
+  const findPressableByText = (tree: renderer.ReactTestRenderer, label: string) => {
+    const match = tree.root
+      .findAll((node) => typeof node.props?.onPress === 'function')
+      .find(
+        (node) =>
+          node.findAll(
+            (child) => typeof child.props?.children === 'string' && child.props.children === label
+          ).length > 0
+      );
+
+    if (!match) {
+      throw new Error(`Unable to find pressable with label "${label}"`);
+    }
+
+    return match;
+  };
+
   const baseDraftReq: PromptRequestBase = {
     message: {
       id: 'msg-1',
@@ -55,7 +72,12 @@ describe('PiiInlinePreview', () => {
       preview: {
         includeRedactedMedia: true,
       },
+      analysis: {
+        scoreThreshold: 0.5,
+      },
       image: {
+        enabled: true,
+        entities: ['PHONE_NUMBER' as PiiEntity],
         scoreThreshold: 0.5,
         faces: {
           blur: true,
@@ -65,6 +87,12 @@ describe('PiiInlinePreview', () => {
         },
       },
       pdf: {
+        enabled: true,
+        entities: ['PHONE_NUMBER' as PiiEntity],
+        scoreThreshold: 0.5,
+      },
+      csv: {
+        enabled: true,
         scoreThreshold: 0.5,
       },
     },
@@ -131,7 +159,7 @@ describe('PiiInlinePreview', () => {
     });
 
     expect(tree.root.findByProps({ testID: 'pii-preview-stale-banner' })).toBeTruthy();
-    expect(JSON.stringify(tree.toJSON())).toContain('Refresh Preview');
+    expect(JSON.stringify(tree.toJSON())).toContain('Show Preview to send');
 
     const primaryButton = tree.root.findByProps({ testID: 'pii-preview-primary-button' });
     await act(async () => {
@@ -256,5 +284,239 @@ describe('PiiInlinePreview', () => {
       (node) => typeof node.props?.children === 'string' && node.props.children === 'Original'
     );
     expect(originalNodes.length).toBeGreaterThan(0);
+  });
+
+  it('renders a csv preview card in the mixed media stack', () => {
+    const attachments: Attachment[] = [
+      {
+        type: 'image',
+        name: 'photo.png',
+        mimeType: 'image/png',
+        size: 10,
+        uri: 'https://cdn.example.com/original.png',
+        dataUrl: 'data:image/png;base64,abc',
+      },
+      {
+        type: 'pdf',
+        name: 'taxes.pdf',
+        mimeType: 'application/pdf',
+        size: 10,
+        uri: 'https://cdn.example.com/original.pdf',
+      },
+      {
+        type: 'csv',
+        name: 'contacts.csv',
+        mimeType: 'text/csv',
+        text: 'name,email\nAda,<EMAIL_ADDRESS_1>',
+        rowCount: 2,
+        columnCount: 2,
+        delimiter: ',',
+      },
+    ];
+
+    const tree = renderPreview({
+      preview: {
+        ...basePreview,
+        preview: {
+          ...basePreview.preview,
+          contentForModel: [
+            ...(basePreview.preview.contentForModel as unknown[]),
+            {
+              type: 'input_image',
+              original_image_url: 'https://cdn.example.com/original.png',
+              redacted_image_url: 'https://cdn.example.com/redacted.png',
+            },
+            {
+              type: 'input_pdf',
+              pdf_url: 'https://cdn.example.com/original.pdf',
+              redacted_pdf_url: 'https://cdn.example.com/redacted.pdf',
+              fileName: 'taxes.pdf',
+            },
+            {
+              type: 'input_csv',
+              file_name: 'contacts.csv',
+              text: 'name,email\nAda,<EMAIL_ADDRESS_1>',
+              row_count: 2,
+              column_count: 2,
+              delimiter: ',',
+            },
+          ],
+        },
+      },
+      draftReq: {
+        ...baseDraftReq,
+        images: [{ url: 'https://cdn.example.com/original.png' }],
+        pdfs: [{ base64: 'JVBERi0xLjQ=', fileName: 'taxes.pdf' }],
+        csvs: [
+          {
+            fileName: 'contacts.csv',
+            text: 'name,email\nAda,ada@example.com',
+            rowCount: 2,
+            columnCount: 2,
+            delimiter: ',',
+          },
+        ],
+      },
+      attachments,
+    });
+
+    expect(JSON.stringify(tree.toJSON())).toContain('contacts.csv');
+    expect(JSON.stringify(tree.toJSON())).toContain('Showing up to 10 rows and 5 columns');
+  });
+
+  it('shows hidden and unavailable csv states from preview artifacts', () => {
+    const hiddenTree = renderPreview({
+      preview: {
+        ...basePreview,
+        preview: {
+          ...basePreview.preview,
+          contentForModel: [
+            ...(basePreview.preview.contentForModel as unknown[]),
+            {
+              type: 'input_csv',
+              omitted: true,
+              file_name: 'contacts.csv',
+            },
+          ],
+        },
+      },
+      draftReq: {
+        ...baseDraftReq,
+        csvs: [
+          {
+            fileName: 'contacts.csv',
+            text: 'name,email\nAda,ada@example.com',
+            rowCount: 2,
+            columnCount: 2,
+            delimiter: ',',
+          },
+        ],
+      },
+      attachments: [
+        {
+          type: 'csv',
+          name: 'contacts.csv',
+          mimeType: 'text/csv',
+          text: 'name,email\nAda,ada@example.com',
+          rowCount: 2,
+          columnCount: 2,
+          delimiter: ',',
+        },
+      ],
+    });
+
+    expect(JSON.stringify(hiddenTree.toJSON())).toContain('Redacted CSV preview is hidden.');
+
+    const unavailableTree = renderPreview({
+      preview: {
+        ...basePreview,
+        preview: {
+          ...basePreview.preview,
+          contentForModel: [
+            ...(basePreview.preview.contentForModel as unknown[]),
+            {
+              type: 'input_csv',
+              file_name: 'contacts.csv',
+            },
+          ],
+        },
+      },
+      draftReq: {
+        ...baseDraftReq,
+        csvs: [
+          {
+            fileName: 'contacts.csv',
+            text: 'name,email\nAda,ada@example.com',
+            rowCount: 2,
+            columnCount: 2,
+            delimiter: ',',
+          },
+        ],
+      },
+      attachments: [
+        {
+          type: 'csv',
+          name: 'contacts.csv',
+          mimeType: 'text/csv',
+          text: 'name,email\nAda,ada@example.com',
+          rowCount: 2,
+          columnCount: 2,
+          delimiter: ',',
+        },
+      ],
+    });
+
+    expect(JSON.stringify(unavailableTree.toJSON())).toContain('Preview CSV unavailable.');
+  });
+
+  it('supports csv quick toggles and shows csv controls in the advanced drawer', async () => {
+    const onRepreview = jest.fn();
+    const tree = renderPreview({
+      onRepreview,
+      preview: {
+        ...basePreview,
+        preview: {
+          ...basePreview.preview,
+          contentForModel: [
+            ...(basePreview.preview.contentForModel as unknown[]),
+            {
+              type: 'input_csv',
+              file_name: 'contacts.csv',
+              text: 'name,email\nAda,<EMAIL_ADDRESS_1>',
+              row_count: 2,
+              column_count: 2,
+              delimiter: ',',
+            },
+          ],
+        },
+      },
+      draftReq: {
+        ...baseDraftReq,
+        csvs: [
+          {
+            fileName: 'contacts.csv',
+            text: 'name,email\nAda,ada@example.com',
+            rowCount: 2,
+            columnCount: 2,
+            delimiter: ',',
+          },
+        ],
+      },
+      attachments: [
+        {
+          type: 'csv',
+          name: 'contacts.csv',
+          mimeType: 'text/csv',
+          text: 'name,email\nAda,ada@example.com',
+          rowCount: 2,
+          columnCount: 2,
+          delimiter: ',',
+        },
+      ],
+    });
+
+    await act(async () => {
+      findPressableByText(tree, 'CSV').props.onPress();
+    });
+
+    expect(JSON.stringify(tree.toJSON())).toContain('Refresh Preview to send');
+
+    await act(async () => {
+      tree.root.findByProps({ testID: 'pii-advanced-controls-toggle' }).props.onPress();
+    });
+
+    expect(JSON.stringify(tree.toJSON())).toContain('Redact CSVs');
+
+    await act(async () => {
+      tree.root.findByProps({ testID: 'pii-preview-primary-button' }).props.onPress();
+    });
+
+    expect(onRepreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nextKnobs: expect.objectContaining({
+          redactCsv: false,
+        }),
+      })
+    );
   });
 });

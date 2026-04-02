@@ -88,12 +88,15 @@ const DEFAULT_PII_PREVIEW_KNOBS: PiiPreviewKnobs = {
   redactText: true,
   redactImage: true,
   redactPdf: true,
+  redactCsv: true,
   scoreThreshold: 0.5,
   faceBlur: true,
   faceMethod: __DEV__ ? 'opencv' : 'auto',
   faceDetectionStrength: 0.85,
   faceBlurStrength: 0.9,
 };
+const CSV_PREVIEW_MAX_ROWS = 10;
+const CSV_PREVIEW_MAX_COLUMNS = 5;
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -354,6 +357,7 @@ export default function ChatScreen() {
       });
 
       const skipAll = effectivePiiSettings.skipAll;
+      const normalizedEntities = skipAll ? [] : effectivePiiSettings.entities;
 
       const draftReq: PromptRequestBase = {
         ...(promptPayload as PromptRequestBase),
@@ -364,13 +368,19 @@ export default function ChatScreen() {
               text: !knobs.redactText,
               image: !knobs.redactImage,
               pdf: !knobs.redactPdf,
+              csv: !knobs.redactCsv,
             },
-        piiEntities: skipAll ? undefined : effectivePiiSettings.entities,
+        piiEntities: skipAll ? undefined : normalizedEntities,
         piiConfig: {
           preview: {
             includeRedactedMedia: knobs.includeRedactedMedia,
           },
+          analysis: {
+            scoreThreshold: knobs.scoreThreshold,
+          },
           image: {
+            enabled: knobs.redactImage,
+            entities: normalizedEntities,
             scoreThreshold: knobs.scoreThreshold,
             faces: {
               blur: knobs.faceBlur,
@@ -380,8 +390,16 @@ export default function ChatScreen() {
             },
           },
           pdf: {
+            enabled: knobs.redactPdf,
+            entities: normalizedEntities,
             scoreThreshold: knobs.scoreThreshold,
             maxPages: MAX_PDF_PAGES,
+          },
+          csv: {
+            enabled: knobs.redactCsv,
+            scoreThreshold: knobs.scoreThreshold,
+            maxRowsPreview: CSV_PREVIEW_MAX_ROWS,
+            maxColumnsPreview: CSV_PREVIEW_MAX_COLUMNS,
           },
         },
       };
@@ -535,11 +553,12 @@ export default function ChatScreen() {
       }
       const hasImages = Boolean((draftReq as any)?.images?.length);
       const hasPdfs = Boolean((draftReq as any)?.pdfs?.length);
+      const hasCsvs = Boolean((draftReq as any)?.csvs?.length);
       const hasVideos = Boolean(attachments?.some((attachment) => attachment.type === 'video'));
-      if (!hasImages && !hasPdfs && !hasVideos) {
+      if (!hasImages && !hasPdfs && !hasCsvs && !hasVideos) {
         return content;
       }
-      return getAttachmentPlaceholder({ hasImages, hasPdfs, hasVideos });
+      return getAttachmentPlaceholder({ hasImages, hasPdfs, hasCsvs, hasVideos });
     },
     []
   );
@@ -1159,6 +1178,7 @@ export default function ChatScreen() {
         ...(nextDraftReq as PromptRequest),
         piiDraftId: approval.draftId,
         piiApprovalToken: approval.approvalToken,
+        csvs: undefined,
       };
 
       const userMessage: ChatHookMessage = {
