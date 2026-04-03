@@ -169,7 +169,7 @@ import { TEE_ENCLAVE_URL, buildTeeEnclaveUrl } from '@/constants/api';
 
 // Check if backend URL is configured
 if (!TEE_ENCLAVE_URL) {
-  console.error('Backend URL not configured');
+
 }
 
 // Build API URL

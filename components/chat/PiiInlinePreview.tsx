@@ -818,7 +818,6 @@ export function PiiInlinePreview({
                     hapticLight();
                     await Linking.openURL(activeUrl);
                   } catch (error) {
-                    console.error('Failed to open PDF preview', error);
                   }
                 }}
                 style={[styles.pdfOpenButton, { backgroundColor: brandBlueStrong }]}

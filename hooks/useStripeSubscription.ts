@@ -55,22 +55,6 @@ export interface UseSubscriptionOptions {
   enabled?: boolean;
 }
 
-export type SubscriptionDiagnosticValue = string | number | boolean | null;
-
-export interface SubscriptionDiagnosticEntry {
-  id: string;
-  timestamp: number;
-  level: 'info' | 'warn' | 'error';
-  scope: string;
-  message: string;
-  details?: Record<string, SubscriptionDiagnosticValue>;
-}
-
-export interface SubscriptionDiagnostics {
-  summary: Record<string, SubscriptionDiagnosticValue>;
-  events: readonly SubscriptionDiagnosticEntry[];
-}
-
 export interface UseSubscriptionReturn {
   // State
   subscription: SubscriptionStatus | null;
@@ -80,7 +64,6 @@ export interface UseSubscriptionReturn {
   error: string | null;
   provider: 'stripe' | 'apple' | 'unknown';
   productCatalog: readonly SubscriptionProduct[];
-  diagnostics: SubscriptionDiagnostics | null;
   
   // Legacy compatibility (for existing code)
   status: SubscriptionStatus;
@@ -123,20 +106,6 @@ export function useStripeSubscription({
   const requestInFlightRef = useRef(false);
   const lastWalletRef = useRef<string | undefined>(undefined);
   const lastHandledUrlRef = useRef<string | null>(null);
-  const lastLogKeyRef = useRef<Record<string, string>>({});
-
-  const logWhenChanged = useCallback((key: string, message: string, payload?: Record<string, unknown>) => {
-    const next = payload ? JSON.stringify(payload) : message;
-    if (lastLogKeyRef.current[key] === next) {
-      return;
-    }
-    lastLogKeyRef.current[key] = next;
-    if (payload) {
-      console.log(message, payload);
-      return;
-    }
-    console.log(message);
-  }, []);
 
   const fetchBestServerEntitlement = useCallback(async (
     options: FetchSubscriptionStatusOptions = {}
@@ -175,7 +144,6 @@ export function useStripeSubscription({
 
       return false;
     } catch (err: any) {
-      console.error('❌ [SUBSCRIPTION] Activation polling failed:', err);
       setError(err?.message || 'Failed to confirm subscription activation');
       return false;
     } finally {
@@ -183,40 +151,16 @@ export function useStripeSubscription({
     }
   }, [enabled, fetchBestServerEntitlement, signMessage, walletAddress]);
 
-  useEffect(() => {
-    logWhenChanged('stripe.init', '🚀 [SUBSCRIPTION] Stripe hook state', {
-      enabled,
-      stripeCheckoutEnabled: STRIPE_CHECKOUT_ENABLED,
-      purchasePlatform,
-      hasWalletAddress: Boolean(walletAddress),
-      hasSignMessage: Boolean(signMessage),
-      hasUserId: Boolean(userId),
-    });
-  }, [
-    enabled,
-    logWhenChanged,
-    purchasePlatform,
-    signMessage,
-    userId,
-    walletAddress,
-  ]);
-
   // Check subscription status with deduplication
   const checkSubscription = useCallback(async (
     options: FetchSubscriptionStatusOptions = {}
   ) => {
     if (!enabled || !walletAddress || !signMessage) {
-      logWhenChanged('stripe.skip_status', '⛔️ [SUBSCRIPTION] Skipping status check (missing auth)', {
-        enabled,
-        hasWalletAddress: Boolean(walletAddress),
-        hasSignMessage: Boolean(signMessage),
-      });
       return;
     }
 
     // Prevent duplicate concurrent requests
     if (requestInFlightRef.current) {
-      logWhenChanged('stripe.duplicate_request', '⏭️ [SUBSCRIPTION] Skipping duplicate request');
       return;
     }
 
@@ -225,22 +169,19 @@ export function useStripeSubscription({
     setError(null);
 
     try {
-      logWhenChanged('stripe.checking', '📊 [SUBSCRIPTION] Checking subscription status');
       const entitlement = await fetchBestServerEntitlement(options);
       const status = mapEntitlementToSubscriptionStatus(entitlement);
 
-      logWhenChanged('stripe.status', '✅ [SUBSCRIPTION] Status retrieved:', status as any);
       setSubscription(status);
       setPendingActivation(false);
     } catch (err: any) {
-      console.error('❌ [SUBSCRIPTION] Error checking subscription:', err);
       setError(err.message || 'Failed to check subscription');
       setSubscription(null);
     } finally {
       setChecking(false);
       requestInFlightRef.current = false;
     }
-  }, [enabled, fetchBestServerEntitlement, logWhenChanged, signMessage, walletAddress]);
+  }, [enabled, fetchBestServerEntitlement, signMessage, walletAddress]);
 
   // Auto-check when wallet address is available or changes
   useEffect(() => {
@@ -252,17 +193,13 @@ export function useStripeSubscription({
     const walletChanged = walletAddress !== lastWalletRef.current;
     
     if (walletChanged) {
-      logWhenChanged('stripe.wallet_changed', '🔄 [SUBSCRIPTION] Wallet changed, checking status', {
-        walletAddress,
-      });
       lastWalletRef.current = walletAddress;
       checkSubscription();
     } else if (!subscription && !requestInFlightRef.current) {
       // Also fetch if we don't have subscription data yet (initial load)
-      logWhenChanged('stripe.initial_load', '🔄 [SUBSCRIPTION] Initial load, checking status');
       checkSubscription();
     }
-  }, [checkSubscription, enabled, logWhenChanged, signMessage, subscription, walletAddress]); // Check when these change
+  }, [checkSubscription, enabled, signMessage, subscription, walletAddress]); // Check when these change
 
   // Handle deep links back into the app after checkout
   useEffect(() => {
@@ -345,13 +282,8 @@ export function useStripeSubscription({
         if (isExistingSubscriptionErrorMessage(preflightError?.message)) {
           throw preflightError;
         }
-        console.warn(
-          '⚠️ [SUBSCRIPTION] Unable to verify existing billing state before checkout:',
-          preflightError
-        );
       }
 
-      console.log('💳 [SUBSCRIPTION] Opening Stripe checkout');
       
       const checkoutParams: CreateCheckoutParams = {
         walletAddress,
@@ -365,7 +297,6 @@ export function useStripeSubscription({
         throw new Error('Failed to open checkout');
       }
 
-      console.log('✅ [SUBSCRIPTION] Checkout result:', result);
 
       if (result === 'success') {
         void pollForActivatedSubscription();
@@ -373,7 +304,6 @@ export function useStripeSubscription({
 
       return result;
     } catch (err: any) {
-      console.error('❌ [SUBSCRIPTION] Error subscribing:', err);
       setError(err.message || 'Failed to subscribe');
       throw err;
     } finally {
@@ -402,7 +332,6 @@ export function useStripeSubscription({
     setError(null);
 
     try {
-      console.log('🔧 [SUBSCRIPTION] Opening customer portal');
       const returnUrl = ExpoLinking.createURL('/manage');
       const portalUrl = await createStripePortalSession({
         userId,
@@ -413,7 +342,6 @@ export function useStripeSubscription({
       await WebBrowser.openAuthSessionAsync(portalUrl, returnUrl);
       await checkSubscription({ live: true });
     } catch (err: any) {
-      console.error('❌ [SUBSCRIPTION] Error managing subscription:', err);
       setError(err.message || 'Failed to open customer portal');
       throw err;
     } finally {
@@ -477,7 +405,6 @@ export function useStripeSubscription({
     error,
     provider: resolvedProvider,
     productCatalog: SUBSCRIPTION_PRODUCTS,
-    diagnostics: null,
     
     // Legacy compatibility
     status: legacyStatus,

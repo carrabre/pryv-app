@@ -20,13 +20,6 @@ const SUCCESS_CLOSE_REDIRECT = API_BASE_URL
   : undefined;
 const CANCEL_REDIRECT = `${APP_SCHEME}://chat?cancelled=true`;
 
-const debugLog = (...args: unknown[]) => {
-  if (!__DEV__) {
-    return;
-  }
-  console.log(...args);
-};
-
 export interface CreateCheckoutParams {
   walletAddress: string;
   signMessage: (message: string) => Promise<string>;
@@ -151,11 +144,9 @@ async function signAuthMessage(
   const timestamp = Date.now();
   const message = `pryv-auth:${walletAddress.toLowerCase()}:${timestamp}`;
   
-  debugLog('🔐 [STRIPE] Signing auth message:', message);
   
   const signature = await signMessageFn(message);
   
-  debugLog('✅ [STRIPE] Message signed successfully');
   
   return { signature, timestamp };
 }
@@ -174,11 +165,6 @@ export async function createCheckoutSession(
 ): Promise<CheckoutResponse> {
   const { walletAddress, signMessage, priceId, tier } = params;
   
-  debugLog('💳 [STRIPE] Creating checkout session:', { 
-    walletAddress, 
-    priceId, 
-    tier 
-  });
 
   if (!API_BASE_URL) {
     throw new Error('EXPO_PUBLIC_TEE_ENCLAVE_URL is not configured');
@@ -205,7 +191,6 @@ export async function createCheckoutSession(
   
   // Make API request
   const url = `${API_BASE_URL}/api/mobile/subscribe-simple`;
-  debugLog('🌐 [STRIPE] POST', url);
   
   const response = await fetch(url, {
     method: 'POST',
@@ -218,7 +203,6 @@ export async function createCheckoutSession(
     body: JSON.stringify(body),
   });
   
-  debugLog('📡 [STRIPE] Response status:', response.status);
   
   if (!response.ok) {
     const responseText = await response.text().catch(() => '');
@@ -239,7 +223,6 @@ export async function createCheckoutSession(
       '';
     const provider = errorData?.provider ?? errorData?.subscription?.provider;
 
-    console.error('❌ [STRIPE] Checkout session creation failed:', errorData ?? responseText);
 
     if (response.status === 409 || isExistingSubscriptionErrorMessage(rawMessage)) {
       throw new Error(getExistingSubscriptionMessage(provider));
@@ -251,11 +234,9 @@ export async function createCheckoutSession(
   const data = await response.json();
   
   if (!data.sessionId || !data.url) {
-    console.error('❌ [STRIPE] Invalid response:', data);
     throw new Error('Invalid response from server: missing sessionId or url');
   }
   
-  debugLog('✅ [STRIPE] Checkout session created:', data.sessionId);
   
   return data;
 }
@@ -271,7 +252,6 @@ export async function openStripeCheckout(
   params: CreateCheckoutParams
 ): Promise<'success' | 'cancelled' | 'error'> {
   try {
-    debugLog('🚀 [STRIPE] Opening checkout flow');
     
     // Create checkout session
     const { url } = await createCheckoutSession(params);
@@ -280,7 +260,6 @@ export async function openStripeCheckout(
       throw new Error('No checkout URL returned');
     }
     
-    debugLog('🌐 [STRIPE] Opening browser:', url);
     
     // Open in-app browser
     const result = await WebBrowser.openBrowserAsync(url, {
@@ -298,23 +277,19 @@ export async function openStripeCheckout(
       enableDefaultShareMenuItem: false,
     });
     
-    debugLog('📱 [STRIPE] Browser result:', result.type);
     
     // Browser was closed
     if (result.type === 'cancel') {
-      debugLog('⚠️ [STRIPE] User cancelled checkout');
       return 'cancelled';
     }
     
     // Browser was dismissed (user might have completed or cancelled)
     if (result.type === 'dismiss') {
-      debugLog('✅ [STRIPE] Browser dismissed (likely completed)');
       return 'success';
     }
     
     return 'success';
   } catch (error: any) {
-    console.error('❌ [STRIPE] Error opening checkout:', error);
     return 'error';
   }
 }
@@ -335,13 +310,11 @@ export async function getSubscriptionStatus(
       throw new Error('EXPO_PUBLIC_TEE_ENCLAVE_URL is not configured');
     }
 
-    debugLog('📊 [STRIPE] Fetching subscription status');
     
     const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
     const requestUrl =
       `${API_BASE_URL}/api/mobile/subscription-status` +
       `?walletAddress=${encodeURIComponent(walletAddress)}`;
-    debugLog('🌐 [STRIPE] GET /api/mobile/subscription-status', { requestUrl });
 
     const response = await fetch(requestUrl, {
       headers: {
@@ -353,24 +326,17 @@ export async function getSubscriptionStatus(
     });
     const responseText = await response.text();
 
-    debugLog('📡 [STRIPE] Subscription status response:', response.status);
     
     if (!response.ok) {
-      console.error('⚠️ [STRIPE] Subscription status check failed:', {
-        status: response.status,
-        body: responseText,
-      });
       throw new Error(
         `subscription-status failed: ${response.status} ${responseText || 'Empty response body'}`
       );
     }
 
     const data = responseText ? (JSON.parse(responseText) as SubscriptionStatus) : null;
-    debugLog('✅ [STRIPE] Subscription status:', data);
     
     return data;
   } catch (error) {
-    console.error('❌ [STRIPE] Error getting subscription status:', error);
     return null;
   }
 }
@@ -424,12 +390,10 @@ export async function openCustomerPortal(
   userId: string
 ): Promise<void> {
   try {
-    debugLog('🔧 [STRIPE] Opening customer portal for user:', userId);
     
     const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
     
     const url = `${API_BASE_URL}/api/mobile/create-portal-session`;
-    debugLog('🌐 [STRIPE] POST', url);
 
     const body: Record<string, unknown> = {
       walletAddress: walletAddress.toLowerCase(),
@@ -451,14 +415,12 @@ export async function openCustomerPortal(
       body: JSON.stringify(body),
     });
     
-    debugLog('📡 [STRIPE] Portal response:', response.status);
 
     const payload = await response.json().catch(() => null);
     
     if (!response.ok) {
       const errorMessage =
         parsePortalErrorMessage(payload) || 'Failed to create portal session';
-      console.error('❌ [STRIPE] Portal creation failed:', payload);
       throw new Error(errorMessage);
     }
     
@@ -468,7 +430,6 @@ export async function openCustomerPortal(
       throw new Error('No portal URL returned');
     }
     
-    debugLog('🌐 [STRIPE] Opening portal:', portalUrl);
     
     await WebBrowser.openBrowserAsync(portalUrl, {
       controlsColor: '#000000',
@@ -476,9 +437,7 @@ export async function openCustomerPortal(
       toolbarColor: '#ffffff',
     });
     
-    debugLog('✅ [STRIPE] Customer portal opened');
   } catch (error: any) {
-    console.error('❌ [STRIPE] Error opening customer portal:', error);
     throw error;
   }
 }

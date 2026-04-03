@@ -87,16 +87,16 @@ npm run ios:dev  # or android:dev
 ### Add Console Logs
 In your code:
 ```typescript
-console.log('Debug:', yourVariable);
-console.warn('Warning:', yourData);
-console.error('Error:', yourError);
+
+
+
 ```
 
 ### Check Network Requests
 Add this to your login screen temporarily:
 ```typescript
-console.log('Thirdweb Client ID:', process.env.EXPO_PUBLIC_THIRDWEB_CLIENT_ID);
-console.log('Backend URL:', process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL);
+
+
 ```
 
 ### React Native DevTools

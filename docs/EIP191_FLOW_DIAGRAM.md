@@ -233,12 +233,12 @@ const isValid = await verifyMessage({
 ### Check 1: Message Length
 ```typescript
 // Frontend log
-console.log('Message:', message)
-console.log('Length:', message.length)
+
+
 
 // Backend log  
-console.log('Received:', message)
-console.log('Length:', message.length)
+
+
 
 // Must match exactly!
 ```
@@ -246,8 +246,8 @@ console.log('Length:', message.length)
 ### Check 2: Signature Format
 ```typescript
 // Must be 132 characters (0x + 130 hex)
-console.log('Signature length:', signature.length)
-console.log('Valid format:', /^0x[a-fA-F0-9]{130}$/.test(signature))
+
+
 ```
 
 ### Check 3: Address Checksum

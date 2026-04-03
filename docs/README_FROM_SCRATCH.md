@@ -32,7 +32,7 @@ Route skeleton:
 - `/chat`
 - `/manage`
 - `/subscription`
-- `/diagnostics`
+
 
 ### 2. Wallet auth and identity
 
@@ -137,17 +137,6 @@ Add after the core chat flow is stable:
 - `transformers` web path
 - recording UI
 - model preload strategy
-
-### 10. Diagnostics and support
-
-Add a lightweight diagnostics event store with:
-
-- network events
-- chat lifecycle events
-- error capture
-- export/copy support
-
-This pays off quickly for mobile backgrounding and subscription debugging.
 
 ## Recommended provider tree
 

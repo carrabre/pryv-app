@@ -40,22 +40,22 @@ let data;
 try {
   data = JSON.parse(responseText);
 } catch (parseError) {
-  console.error('❌ [AUTH] Backend returned non-JSON response');
-  console.error('❌ [AUTH] Response body:', responseText.substring(0, 500));
+
+
   throw new Error(`Backend error (${res.status}): ${responseText.substring(0, 200)}`);
 }
 
-console.log('✅ [AUTH] Received hashed user ID from server:', {
+
   walletAddress: account.address,
   userHash: data.userHash,
   userHashLength: data.userHash?.length,
 });
 
 if (res.ok && data.userHash) {  // ✅ Correctly using userHash
-  console.log('✅ [AUTH] User hash retrieved successfully:', data.userHash);
+
   setUserHash(data.userHash);
 } else {
-  console.error('❌ [AUTH] Failed to get user hash:', data);
+
   throw new Error(data.error || data.message || `Backend returned status ${res.status}`);
 }
 ```
@@ -77,13 +77,9 @@ const url = buildTeeEnclaveUrl(
 );
 ```
 
-### 3. Enhanced Logging
+### 3. Request Flow Coverage
 
-Added comprehensive logging to track the flow:
-
-- ✅ **AccountProvider**: Logs user hash retrieval and user data fetching
-- ✅ **useChatHistory**: Logs chat history and individual chat fetching with full URLs
-- ✅ **useChat**: Logs the hashed user ID on initialization
+The fix now consistently carries the hashed user ID through account bootstrap, chat history fetches, and prompt submission.
 
 ## 🔍 How to Verify the Fix
 
@@ -135,15 +131,13 @@ When you click on a chat, you should see:
 1. **`providers/AccountProvider.tsx`**
    - Fixed: Reading `data.userHash` and validating it
    - Fixed: Sending wallet auth fields for `/user` (`walletAddress`, `message`, `signature`)
-   - Added: Comprehensive logging for debugging
 
 2. **`hooks/useChatHistory.ts`**
-   - Added: Detailed logging for chat history and individual chat fetching
-   - Added: Request URL logging to help verify correct hashed user ID is being used
+   - Fixed: Chat history and individual chat fetches use the validated hashed user ID
 
 3. **`hooks/useChat.ts`**
    - Added: `useEffect` import
-   - Added: Logging to show the hashed user ID when hook initializes
+   - Fixed: Initialization now depends on the validated hashed user ID flow
 
 ### No Breaking Changes
 
@@ -202,4 +196,3 @@ You'll know the fix is working when:
 - 🚀 Chat Requests
 - ✅ Success
 - ❌ Errors
-

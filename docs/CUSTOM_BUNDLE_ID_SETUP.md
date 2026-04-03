@@ -50,7 +50,7 @@ npm run android:dev
 
 After rebuilding:
 1. The app should launch with your new bundle ID
-2. Try logging in - the `BUNDLE_UNAUTHORIZED` error should be gone
+2. Try signing in - the `BUNDLE_UNAUTHORIZED` error should be gone
 3. Authentication should work smoothly
 
 ## 🎨 Want a Different Bundle ID?
@@ -110,4 +110,3 @@ If you see errors after rebuilding:
 2. Try deleting the app from simulator/device and reinstalling
 3. Clear cache: `npx expo start --clear`
 4. Check that your `.env` has the correct `EXPO_PUBLIC_THIRDWEB_CLIENT_ID`
-

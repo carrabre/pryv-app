@@ -277,32 +277,10 @@ export function MultimodalInput({
         const { attachments: files, warnings } = await picker();
         if (files.length === 0) return;
 
-        console.log('📎 [INPUT] Files picked:', files.length);
         files.forEach((file, index) => {
-          console.log(`📎 [INPUT] File ${index + 1}:`, {
-            name: file.name,
-            type: file.type,
-            mimeType: file.mimeType,
-            size: file.size,
-            wasCompressed: file.wasCompressed,
-            originalSize: file.originalSize,
-            dataUrlLength: file.dataUrl?.length || 0,
-          });
 
           if (file.type === 'image') {
-            console.log(`🖼️ [INPUT] Image ${index + 1} details:`, {
-              name: file.name,
-              mimeType: file.mimeType,
-              dataUrlHeader: file.dataUrl?.split(',')[0],
-              base64DataLength: file.dataUrl?.split(',')[1]?.length || 0,
-            });
           } else if (file.type === 'csv') {
-            console.log(`📊 [INPUT] CSV ${index + 1} details:`, {
-              name: file.name,
-              rowCount: file.rowCount,
-              columnCount: file.columnCount,
-              delimiter: file.delimiter,
-            });
           }
         });
 
@@ -324,7 +302,6 @@ export function MultimodalInput({
               : 'Attachments adjusted',
             text2: warnings[0],
           });
-          console.log('ℹ️ [INPUT] Attachment warnings:', warnings);
         }
       };
 
@@ -369,7 +346,6 @@ export function MultimodalInput({
 
       await pickAndHandle(pickFiles);
     } catch (error) {
-      console.error('❌ [INPUT] Error picking files:', error);
       Toast.show({
         type: 'error',
         text1: 'Failed to pick files',
@@ -381,21 +357,12 @@ export function MultimodalInput({
   const handleSubmit = () => {
     if (!canSend || isStreaming) return;
 
-    console.log('📤 [INPUT] Submitting message with:', {
-      hasText: value.trim().length > 0,
-      textLength: value.trim().length,
-      attachmentCount: attachments.length,
-      webSearchEnabled,
-    });
 
     if (webSearchEnabled) {
-      console.log('🌐 [INPUT] Web search toggle is ON - backend will search the web');
     }
 
     if (attachments.length > 0) {
-      console.log('📎 [INPUT] Submitting with attachments:');
       attachments.forEach((attachment, index) => {
-        console.log(`  📎 ${index + 1}. ${attachment.name} (${attachment.type})`);
       });
     }
 

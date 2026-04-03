@@ -103,7 +103,6 @@ export function useOnchainAssets() {
 				nfts: nftMap,
 			});
 		} catch (error) {
-			console.error("[useOnchainAssets]", error);
 			setState((prev) => ({
 				...prev,
 				loading: false,
@@ -217,7 +216,6 @@ async function readNftUri(
 				return normalized;
 			}
 		} catch (err) {
-			console.warn("[useOnchainAssets] Failed to read NFT URI", err);
 		}
 	}
 

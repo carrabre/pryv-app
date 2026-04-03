@@ -153,7 +153,7 @@ adb shell am start -W -a android.intent.action.VIEW -d "pryvapp://payment/succes
 ### Test 7: Backend Integration
 
 **Steps:**
-1. Enable network logging in browser/Charles Proxy
+1. Open the network inspector in your browser or Charles Proxy
 2. Tap "Upgrade to Basic"
 3. Check the request to `/api/mobile/subscribe-simple`
 
@@ -351,4 +351,3 @@ You'll know everything is working when:
 - 🔧 See [MOBILE_STRIPE_CHECKOUT_GUIDE.md](./MOBILE_STRIPE_CHECKOUT_GUIDE.md) for Stripe setup
 - 🌐 See [ENVIRONMENT_VARIABLES.md](./ENVIRONMENT_VARIABLES.md) for configuration
 - 🐛 See [DEBUGGING_GUIDE.md](./DEBUGGING_GUIDE.md) for troubleshooting
-

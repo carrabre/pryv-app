@@ -202,7 +202,7 @@ A valid user hash must be:
 import { isValidUserHash } from '@/utils/api';
 
 if (!isValidUserHash(userHash)) {
-  console.error('Invalid hash format!');
+
 }
 ```
 
@@ -257,7 +257,7 @@ await fetch(url);  // Might send invalid hash!
 ```typescript
 // DO THIS
 if (!isValidUserHash(userHash)) {
-  console.error('Invalid hash!');
+
   return;
 }
 const url = buildTeeEnclaveUrl(
@@ -269,43 +269,21 @@ const url = buildTeeEnclaveUrl(
 await fetch(url);
 ```
 
-## Debugging
+## Validation
 
 ### Check User Hash
 ```typescript
-import { debugUserHash } from '@/utils/api';
-
-debugUserHash(userHash);
+const isValid = /^[a-fA-F0-9]{64}$/.test(userHash);
 ```
 
-Output:
+Expected result:
 ```
-🔍 [DEBUG] User Hash Analysis: {
-  length: 64,
-  expectedLength: 64,
-  isValid: true,
-  isHex: true,
-  firstHalf: '6aa06e790c2c3b009f5fcaf1dfc2abca',
-  secondHalf: 'b622be106161eabdfc9737a5b66bdb12',
-  isDuplicated: false,
-  sample: '6aa06e790c...5b66bdb12'
-}
+true
 ```
 
-### Enable Request Logging
+### Request Flow Notes
 
-All API requests include comprehensive logging:
-
-```typescript
-// You'll see logs like:
-🔑 [AUTH] Requesting wallet signature for user hash...
-✅ [AUTH] Wallet signature obtained (EIP-191 format)
-📦 [AUTH] Complete payload for /user-hash: { ... }
-🌐 [AUTH] Full request URL: https://...
-📡 [AUTH] Response status: 200 OK
-✅ [AUTH] User hash retrieved successfully
-🔍 [DEBUG] User Hash Analysis: { ... }
-```
+Requests should keep auth details in approved transport fields only and avoid duplicating signed payloads in URLs or debug output.
 
 ## Files That Use These Endpoints
 

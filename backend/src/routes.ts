@@ -2,7 +2,6 @@ import type { Request, Response } from 'express';
 import express from 'express';
 import { z } from 'zod';
 import { requireRequestId } from './ids.js';
-import { log } from './log.js';
 import {
   appendMessage,
   createJob,
@@ -87,7 +86,6 @@ export function buildRouter() {
       res.status(400).json({ error: 'userId is required' });
       return;
     }
-    log('info', 'chat_history.fetch', { requestId, userId, route: '/chat-history' });
     const chats = await listChats(userId);
     res.json(chats);
   });
@@ -100,7 +98,6 @@ export function buildRouter() {
       res.status(400).json({ error: 'userId and chatId are required' });
       return;
     }
-    log('info', 'chat.fetch', { requestId, userId, chatId, route: '/chat' });
     const chat = await getChat(userId, chatId);
     if (!chat) {
       res.status(404).json({ error: 'chat not found' });
@@ -123,11 +120,6 @@ export function buildRouter() {
     const requestId = requireRequestId(req.headers as any);
     const parse = PromptRequestSchema.safeParse(req.body);
     if (!parse.success) {
-      log('warn', 'prompt.invalid', {
-        requestId,
-        route: '/prompt',
-        extra: { issues: parse.error.issues },
-      });
       res.status(400).json({ code: 'invalid_request', cause: 'Invalid prompt payload' });
       return;
     }
@@ -182,14 +174,6 @@ export function buildRouter() {
     }
 
     const job = await createJob({ requestId, userId, chatId });
-    log('info', 'prompt.enqueued', {
-      requestId,
-      jobId: job.id,
-      userId,
-      chatId,
-      route: '/prompt',
-      extra: { userMessageId },
-    });
 
     // Start the “worker” asynchronously; disconnect must not cancel this.
     void runJob(job, payload);
@@ -250,18 +234,10 @@ export function buildRouter() {
     req.on('close', () => {
       // Critical: client disconnect must not cancel job execution.
       cleanup();
-      log('warn', 'prompt.stream_disconnected', {
-        requestId,
-        jobId: job.id,
-        userId,
-        chatId,
-        route: '/prompt',
-      });
     });
   });
 
   router.get('/prompt/jobs/:jobId', async (req: any, res: any) => {
-    const requestId = requireRequestId(req.headers as any);
     const jobId = String(req.params.jobId || '').trim();
     const job = await getJob(jobId);
     if (!job) {
@@ -269,13 +245,6 @@ export function buildRouter() {
       return;
     }
 
-    log('info', 'job.fetch', {
-      requestId,
-      jobId,
-      userId: job.userId,
-      chatId: job.chatId,
-      route: '/prompt/jobs/:jobId',
-    });
 
     res.json(serializeJob(job));
   });
@@ -296,33 +265,17 @@ export function buildRouter() {
       return;
     }
 
-    log('info', 'job.fetch_by_request', {
-      requestId,
-      jobId: job.id,
-      userId: job.userId,
-      chatId: job.chatId,
-      route: '/prompt/requests/:requestId',
-      extra: { trackedRequestId },
-    });
 
     res.json(serializeJob(job));
   });
 
   router.get('/prompt/jobs/:jobId/stream', async (req: any, res: any) => {
-    const requestId = requireRequestId(req.headers as any);
     const jobId = String(req.params.jobId || '').trim();
     const job = await getJob(jobId);
     if (!job) {
       res.status(404).json({ error: 'job not found' });
       return;
     }
-    log('info', 'job.stream_connected', {
-      requestId,
-      jobId,
-      userId: job.userId,
-      chatId: job.chatId,
-      route: '/prompt/jobs/:jobId/stream',
-    });
 
     setNdjsonHeaders(res);
 
@@ -376,18 +329,10 @@ export function buildRouter() {
 
     req.on('close', () => {
       cleanup();
-      log('warn', 'job.stream_disconnected', {
-        requestId,
-        jobId,
-        userId: job.userId,
-        chatId: job.chatId,
-        route: '/prompt/jobs/:jobId/stream',
-      });
     });
   });
 
   router.post('/user/push-token', async (req: any, res: any) => {
-    const requestId = requireRequestId(req.headers as any);
     const parse = PushTokenSchema.safeParse(req.body);
     if (!parse.success) {
       res.status(400).json({ error: 'invalid_payload' });
@@ -395,7 +340,6 @@ export function buildRouter() {
     }
     const { userId, expoPushToken } = parse.data;
     await upsertPushToken(userId, expoPushToken);
-    log('info', 'push_token.upserted', { requestId, userId, route: '/user/push-token' });
     res.json({ ok: true });
   });
 

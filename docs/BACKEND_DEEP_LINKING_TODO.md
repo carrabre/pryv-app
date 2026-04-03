@@ -199,12 +199,12 @@ app.post('/api/mobile/subscribe-simple', async (req: Request, res: Response) => 
 
     // Validate redirect URLs (SECURITY!)
     if (successRedirect && !isValidRedirectUrl(successRedirect)) {
-      console.error('⚠️ Invalid successRedirect:', successRedirect);
+
       return res.status(400).json({ error: 'Invalid successRedirect URL' });
     }
 
     if (cancelRedirect && !isValidRedirectUrl(cancelRedirect)) {
-      console.error('⚠️ Invalid cancelRedirect:', cancelRedirect);
+
       return res.status(400).json({ error: 'Invalid cancelRedirect URL' });
     }
 
@@ -233,7 +233,7 @@ app.post('/api/mobile/subscribe-simple', async (req: Request, res: Response) => 
       billing_address_collection: 'auto',
     });
 
-    console.log('✅ Checkout session created:', {
+
       sessionId: session.id,
       tier,
       hasCustomRedirects: !!(successRedirect || cancelRedirect),
@@ -245,7 +245,7 @@ app.post('/api/mobile/subscribe-simple', async (req: Request, res: Response) => 
     });
 
   } catch (error) {
-    console.error('❌ Error creating checkout session:', error);
+
     res.status(500).json({ 
       error: 'Failed to create checkout session',
       details: error.message 
@@ -360,7 +360,7 @@ curl -X POST http://localhost:3000/api/mobile/subscribe-simple \
 - [ ] Tested with valid `pryvapp://` URLs
 - [ ] Tested with invalid URLs (should reject)
 - [ ] Tested backward compatibility (no redirects)
-- [ ] Added logging for redirect URLs
+- [ ] Added backend tests for redirect URLs
 - [ ] Verified Stripe sessions use custom URLs
 - [ ] Set up monitoring for invalid URL attempts
 - [ ] Tested with mobile app end-to-end
@@ -394,7 +394,7 @@ const session = await stripe.checkout.sessions.create({
 });
 
 // Debug:
-console.log('URLs:', { 
+
   success: session.success_url, 
   cancel: session.cancel_url 
 });
@@ -481,4 +481,3 @@ A: No - webhooks work the same way. The user just sees the app instead of a web 
 ---
 
 **That's it! Copy the code example above and you're 90% done.** 🚀
-

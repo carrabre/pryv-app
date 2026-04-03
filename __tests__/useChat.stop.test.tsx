@@ -17,10 +17,6 @@ jest.mock('@/utils/ndjson', () => ({
     ),
 }));
 
-jest.mock('@/utils/diagnostics', () => ({
-  diagLog: jest.fn(),
-}));
-
 jest.mock('@/utils/haptics', () => ({
   hapticError: jest.fn(),
   hapticHeavy: jest.fn(),

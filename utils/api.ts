@@ -166,22 +166,6 @@ export function isValidUserHash(hash: string): boolean {
 }
 
 /**
- * Debug user hash for troubleshooting
- */
-export function debugUserHash(hash: string): void {
-  console.log('🔍 [DEBUG] User Hash Analysis:', {
-    length: hash?.length || 0,
-    expectedLength: 64,
-    isValid: isValidUserHash(hash),
-    isHex: /^[a-fA-F0-9]+$/.test(hash || ''),
-    firstHalf: hash?.substring(0, 32) || '',
-    secondHalf: hash?.substring(32, 64) || '',
-    isDuplicated: hash?.substring(0, 32) === hash?.substring(32, 64),
-    sample: hash ? `${hash.substring(0, 10)}...${hash.substring(54, 64)}` : 'N/A',
-  });
-}
-
-/**
  * Calculate usage percentage from spent and max values
  * Returns a formatted percentage string (e.g., "45%")
  */

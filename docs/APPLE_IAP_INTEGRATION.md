@@ -92,7 +92,7 @@ Use `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox` for development and TestFlight, 
 3. Use `https://api.pryv.ai` for `EXPO_PUBLIC_TEE_ENCLAVE_URL` when testing Apple purchase verification or restore. Loopback and LAN backends are intentionally rejected by the Apple subscription hook.
 4. In the app, sign in, navigate to `/subscription`, and purchase `Pryv Basic` or `Pryv Pro`.
 5. After Apple confirms the purchase, the app sends the StoreKit JWS to `/apple-iap/verify`. The backend will return the canonical entitlement JSON, which instantly updates the UI.
-6. Test “Restore purchases” by uninstalling/reinstalling or logging out, then using the restore button. You should see the UI refresh without buying again.
+6. Test “Restore purchases” by uninstalling/reinstalling or signing out, then using the restore button. You should see the UI refresh without buying again.
 7. Monitor backend logs for `/apple-iap/verify` and `/subscription-status` along with App Store Server Notifications.
 
 Important testing boundary:

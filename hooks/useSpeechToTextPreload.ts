@@ -31,12 +31,9 @@ export function useSpeechToTextPreload(enabled: boolean): void {
 
       preloadingRef.current = true;
       try {
-        console.log('🎙️ [ASR] Starting background model preload:', { reason });
         await preloadSpeechToTextModel();
-        console.log('✅ [ASR] Model preload complete');
         clearRetryTimer();
       } catch (error) {
-        console.warn('⚠️ [ASR] Model preload failed, will retry:', error);
         clearRetryTimer();
         retryTimerRef.current = setTimeout(() => {
           void maybePreload('retry');

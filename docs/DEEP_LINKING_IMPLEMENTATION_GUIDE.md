@@ -251,12 +251,12 @@ app.post('/api/mobile/subscribe-simple', async (req: Request, res: Response) => 
 
     // Validate redirect URLs (security)
     if (successRedirect && !isValidRedirectUrl(successRedirect)) {
-      console.error('Invalid successRedirect:', successRedirect);
+
       return res.status(400).json({ error: 'Invalid successRedirect URL' });
     }
 
     if (cancelRedirect && !isValidRedirectUrl(cancelRedirect)) {
-      console.error('Invalid cancelRedirect:', cancelRedirect);
+
       return res.status(400).json({ error: 'Invalid cancelRedirect URL' });
     }
 
@@ -291,7 +291,7 @@ app.post('/api/mobile/subscribe-simple', async (req: Request, res: Response) => 
       automatic_tax: { enabled: true },
     });
 
-    console.log('✅ Checkout session created:', {
+
       sessionId: session.id,
       customerId: customer.id,
       tier,
@@ -306,7 +306,7 @@ app.post('/api/mobile/subscribe-simple', async (req: Request, res: Response) => 
     });
 
   } catch (error) {
-    console.error('❌ Error creating checkout session:', error);
+
     res.status(500).json({ 
       error: 'Failed to create checkout session',
       details: error.message 
@@ -379,7 +379,7 @@ app.post('/stripe/create-portal-session', async (req: Request, res: Response) =>
 
     res.json({ url: session.url });
   } catch (error) {
-    console.error('❌ Error creating portal session:', error);
+
     res.status(500).json({ error: 'Failed to create portal session' });
   }
 });
@@ -589,7 +589,7 @@ if (url.startsWith('http')) { /* DANGEROUS */ }
 - [ ] Set up webhook endpoints
 - [ ] Configure webhook signing secrets
 - [ ] Test backward compatibility (no redirects)
-- [ ] Add logging for redirect URLs
+- [ ] Add backend tests covering redirect URLs
 - [ ] Set up error monitoring
 
 ### After Deployment
@@ -634,7 +634,7 @@ const session = await stripe.checkout.sessions.create({
   cancel_url: cancelRedirect,     // ← Make sure these are set
 });
 
-console.log('Session URLs:', {
+
   success: session.success_url,
   cancel: session.cancel_url,
 });
@@ -663,7 +663,7 @@ const event = stripe.webhooks.constructEvent(
 
 ```javascript
 // Log checkout session creation
-console.log('📱 Mobile checkout session created:', {
+
   sessionId: session.id,
   walletAddress: walletAddress,
   tier: tier,
@@ -674,7 +674,7 @@ console.log('📱 Mobile checkout session created:', {
 
 // Log redirect URL validation
 if (!isValidRedirectUrl(successRedirect)) {
-  console.warn('⚠️ Invalid redirect URL attempted:', {
+
     url: successRedirect,
     walletAddress: walletAddress,
     ip: request.ip,
@@ -762,4 +762,3 @@ app.post('/api/mobile/subscribe-simple', async (req, res) => {
 ```
 
 That's it! 🚀
-

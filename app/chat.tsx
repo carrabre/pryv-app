@@ -54,7 +54,6 @@ import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { usePiiSettings } from '@/hooks/usePiiSettings';
 import type { ChatMessage as ChatHookMessage } from '@/hooks/useChat';
 import { hapticLight } from '@/utils/haptics';
-import { diagLog } from '@/utils/diagnostics';
 import { shouldShowThinkingAnimation } from '@/utils/chatLoadingState';
 import { dedupeMessagesById } from '@/utils/chatHydration';
 import { isRecoverableNdjsonTransportError } from '@/utils/ndjson';
@@ -598,7 +597,6 @@ export default function ChatScreen() {
 
   // Log chat status changes
   useEffect(() => {
-    console.log('🔄 [CHAT SCREEN] Chat status changed:', status);
   }, [status]);
 
   useEffect(() => {
@@ -606,7 +604,6 @@ export default function ChatScreen() {
       if (streamStartAtRef.current === null) {
         streamStartAtRef.current = Date.now();
         firstStreamTokenLoggedRef.current = false;
-        console.log('⏱️ [CHAT SCREEN] Streaming started');
       }
       return;
     }
@@ -619,38 +616,24 @@ export default function ChatScreen() {
       return;
     }
     thinkingVisibilityRef.current = shouldShowThinking;
-    console.log('🧠 [CHAT SCREEN] ThinkingMessage visibility:', {
-      visible: shouldShowThinking,
-      status,
-      contentLength: dataStream?.content?.length ?? 0,
-      asyncPending,
-    });
   }, [asyncPending, dataStream, shouldShowThinking, status]);
 
   // Log messages changes
   useEffect(() => {
-    console.log('💬 [CHAT SCREEN] Messages updated, count:', messages.length);
   }, [messages]);
 
   // Log dataStream changes
   useEffect(() => {
-    console.log('📊 [CHAT SCREEN] DataStream updated:', dataStream ? `Content length: ${dataStream.content.length}` : 'null');
     if (dataStream && !firstStreamTokenLoggedRef.current) {
       firstStreamTokenLoggedRef.current = true;
       const now = Date.now();
       const streamStartAt = streamStartAtRef.current;
       const submitStartedAt = inFlightStartedAtRef.current;
-      console.log('💫 [CHAT SCREEN] First data received:', {
-        contentLength: dataStream.content.length,
-        msSinceStreaming: streamStartAt ? now - streamStartAt : null,
-        msSinceSubmit: submitStartedAt ? now - submitStartedAt : null,
-      });
     }
   }, [dataStream]);
 
   useEffect(() => {
     if (limitInfo?.limitReached) {
-      console.log('🚫 [CHAT SCREEN] Usage blocked in read-only mode');
       setPromptStatus({
         type: 'error',
         message: 'Subscription required to send messages. View plans to continue.',
@@ -895,7 +878,6 @@ export default function ChatScreen() {
     const webSearch = webSearchEnabled;
 
     if (input.trim().length === 0 && attachments.length === 0) {
-      console.log('⚠️ [CHAT SCREEN] Submit blocked - no input or attachments');
       return;
     }
 
@@ -908,13 +890,11 @@ export default function ChatScreen() {
     }
 
     if (isSubscriptionBlocked) {
-      console.warn('🚫 [CHAT SCREEN] Subscription gate blocked submission');
       openSubscriptionPaywall();
       return;
     }
 
     if (!isWalletReadyForChat) {
-      console.warn('⚠️ [CHAT SCREEN] Submit blocked: wallet/auth not ready');
       setPromptStatus({
         type: 'info',
         message: WALLET_RECONNECTING_MESSAGE,
@@ -927,22 +907,14 @@ export default function ChatScreen() {
     const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
     const prompt = input;
 
-    console.log('📤 [CHAT SCREEN] Submitting message:', {
-      model: selectedModel,
-      attachments: attachments.length,
-      webSearch,
-    });
     if (hasVideoAttachments && !piiSettings.skipAll) {
-      console.log('🛡️ [CHAT SCREEN] PII redaction disabled for video upload');
     }
     setAsyncPending(false);
 
     if (webSearch) {
-      console.log('🌐 [CHAT SCREEN] Web search ENABLED for this query');
     }
 
     if (attachments.length > 0) {
-      console.log('📎 [CHAT SCREEN] Sending attachments:', attachments.length);
     }
 
     const wasEditingMessageId = editingMessageId;
@@ -989,12 +961,6 @@ export default function ChatScreen() {
         requestMode: 'stream',
         title: optimisticTitle,
       });
-      void diagLog('chat.submit', {
-        chatId: submittedChatId,
-        requestId,
-        webSearchEnabled: webSearch,
-        preferAsync,
-      });
       inFlightChatIdRef.current = submittedChatId;
       inFlightUserMessageIdRef.current = userMessage.id;
       inFlightStartedAtRef.current = userMessage.createdAt;
@@ -1005,9 +971,7 @@ export default function ChatScreen() {
         requestId,
         preferAsync,
       });
-      console.log('✅ [CHAT SCREEN] Message submitted successfully');
       if (wasEditingMessageId) {
-        console.log('✏️ [CHAT SCREEN] Edited message re-sent, exiting edit mode');
         setEditingMessageId(null);
         setEditingMessagePreview(null);
       }
@@ -1035,11 +999,8 @@ export default function ChatScreen() {
         Boolean(submittedRequestId) &&
         (appStateRef.current !== 'active' || backgroundAbortedRef.current);
       if (recoverableTransportError) {
-        console.warn('⚠️ [CHAT SCREEN] Recoverable submit interruption:', error);
       } else if (shouldRecoverPendingAbort) {
-        console.log('⏯️ [CHAT SCREEN] Background submit interruption will recover after resume');
       } else {
-        console.error('❌ [CHAT SCREEN] Error submitting message:', error);
       }
 
       if ((recoverableTransportError || shouldRecoverPendingAbort) && submittedRequestId) {
@@ -1271,9 +1232,7 @@ export default function ChatScreen() {
         (appStateRef.current !== 'active' || backgroundAbortedRef.current);
 
       if (recoverableTransportError) {
-        console.warn('⚠️ [CHAT SCREEN] Recoverable approved-send interruption:', error);
       } else if (shouldRecoverPendingAbort) {
-        console.log('⏯️ [CHAT SCREEN] Background approved-send interruption will recover after resume');
       }
 
       if (recoverableTransportError || shouldRecoverPendingAbort) {
@@ -1411,7 +1370,6 @@ export default function ChatScreen() {
         stop();
       }
 
-      console.log('✏️ [CHAT SCREEN] Editing message', message.id);
       resetInlinePreviewState();
       setEditingMessageId(message.id);
       setEditingMessagePreview(message.content);
@@ -1437,7 +1395,6 @@ export default function ChatScreen() {
   );
 
   const handleCancelEdit = useCallback(() => {
-    console.log('↩️ [CHAT SCREEN] Cancelled edit mode');
     setEditingMessageId(null);
     setEditingMessagePreview(null);
     setPromptStatus(null);
@@ -1557,7 +1514,6 @@ export default function ChatScreen() {
   );
 
   const selectChatById = useCallback(async (selectedChatId: string, options?: { respectStreamingGuard?: boolean }) => {
-    console.log('🔄 [CHAT SCREEN] Loading chat:', selectedChatId);
     if (!userHash) return false;
     setPromptStatus(null);
 
@@ -1601,7 +1557,6 @@ export default function ChatScreen() {
   }, [resetInlinePreviewState, selectChatById]);
 
   const handleNewChat = () => {
-    console.log('✨ [CHAT SCREEN] Creating new chat');
     resetInlinePreviewState();
     setPromptStatus(null);
     autoScrollPausedRef.current = false;
@@ -1730,13 +1685,6 @@ export default function ChatScreen() {
     const anchorStartedAt = trackedRequest.startedAt || inFlightStartedAtRef.current;
     const requestId = trackedRequest.requestId || generateUuid();
 
-    console.log('🧭 [CHAT SCREEN] Resume reconcile anchors:', {
-      anchorChatId,
-      anchorMessageId,
-      anchorStartedAt,
-      currentChatId: chatId,
-      jobId: trackedRequest.jobId,
-    });
 
     if (anchorChatId && anchorChatId !== chatId) {
       // User navigated to a different chat; don't reconcile the wrong one.
@@ -1798,17 +1746,6 @@ export default function ChatScreen() {
         );
 
         if (!hasAssistant) {
-          console.log('🕰️ [CHAT SCREEN] Resume reconcile: assistant not persisted yet', {
-            chatId,
-            messageCount: chatData.messages.length,
-          });
-          void diagLog('chat.resume.chat_poll', {
-            chatId,
-            requestId,
-            attempt,
-            elapsedMs: elapsed,
-            messageCount: chatData.messages.length,
-          });
           attempt += 1;
           await sleep(nextDelay);
           continue;
@@ -1827,7 +1764,6 @@ export default function ChatScreen() {
         error: new Error('Timed out while waiting for the server response.'),
       });
     } catch (error) {
-      console.error('❌ [CHAT SCREEN] Error reconciling chat after resume:', error);
       await failPendingPrompt(trackedRequest.requestId, {
         error,
         fallbackUserMessage: 'Connection interrupted. Please retry.',
@@ -2088,14 +2024,6 @@ export default function ChatScreen() {
         getPendingRequestForChat(chatId, { includeFailed: true }) ||
         (latestPendingRequest?.chatId === chatId ? latestPendingRequest : undefined);
 
-      void diagLog('chat.appstate', {
-        previousState,
-        nextAppState,
-        status,
-        isStreaming: isStreamingRef.current,
-        uiStreaming: uiStreamingRef.current,
-        chatId,
-      });
 
       if (nextAppState === 'background' || nextAppState === 'inactive') {
         backgroundAbortedRef.current = Boolean(pendingRequest) || isStreamingRef.current;
@@ -2136,21 +2064,9 @@ export default function ChatScreen() {
           const hadRecentStreamActivity =
             lastStreamActivityAtRef.current > 0 && msSinceLastActivity < 1200;
           if (uiStreamingRef.current && hadRecentStreamActivity) {
-            void diagLog('chat.resume.skip_recovery', {
-              reason: 'natural_stream_resume',
-              chatId,
-              requestId: activePendingRequest.requestId,
-              msSinceLastActivity,
-            });
             return;
           }
 
-          void diagLog('chat.resume.begin_recovery', {
-            chatId,
-            status,
-            requestId: activePendingRequest.requestId,
-            msSinceLastActivity,
-          });
           void recoverPendingRequest(
             activePendingRequest,
             activePendingRequest.requestMode === 'async' ? 'async_accept' : 'resume',

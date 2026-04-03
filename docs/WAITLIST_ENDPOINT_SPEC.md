@@ -161,7 +161,7 @@ async function handleWaitlistPost(req, res) {
     });
     
   } catch (error) {
-    console.error('Error adding to waitlist:', error);
+
     return res.status(500).json({
       success: false,
       message: 'Failed to add to waitlist',

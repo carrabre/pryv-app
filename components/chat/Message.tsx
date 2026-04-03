@@ -150,7 +150,6 @@ const decodeMetaValue = (value: string) => {
   try {
     return decodeURIComponent(value);
   } catch (error) {
-    console.warn('Failed to decode PII metadata value', value, error);
     return value;
   }
 };
@@ -278,7 +277,6 @@ const createMarkdownRules = () => ({
         }
         await Linking.openURL(url);
       } catch (error) {
-        console.error('❌ [MESSAGE] Error opening URL:', error);
         Alert.alert('Error', 'Failed to open link');
       }
     };
@@ -296,7 +294,6 @@ const createMarkdownRules = () => ({
           visibilityTime: 2000,
         });
       } catch (error) {
-        console.error('❌ [MESSAGE] Failed to copy link:', error);
         Alert.alert('Copy failed', 'Unable to copy link to clipboard right now.');
       }
     };

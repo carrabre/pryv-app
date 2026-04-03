@@ -22,7 +22,6 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     hasResolvedAuth && isAuthenticated && !canSignAuthenticatedRequests;
 
   useEffect(() => {
-    console.log('🚀 [SUBSCRIPTION PROVIDER] Mounted');
   }, []);
 
   const lastAuthKeyRef = useRef<string>('');
@@ -36,13 +35,6 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       return;
     }
     lastAuthKeyRef.current = nextKey;
-    console.log('🚀 [SUBSCRIPTION PROVIDER] Auth state', {
-      hasResolvedAuth,
-      hasAccount: Boolean(account),
-      hasUserHash: Boolean(userHash),
-      isAuthenticated,
-      canCheckSubscription,
-    });
   }, [account, canCheckSubscription, hasResolvedAuth, isAuthenticated, userHash]);
 
   const signSubscriptionMessage = useCallback(

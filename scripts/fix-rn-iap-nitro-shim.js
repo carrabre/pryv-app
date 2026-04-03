@@ -235,12 +235,10 @@ let changed = false;
 
 if (ensureFile(swiftShimPath, swiftShimContent)) {
   changed = true;
-  console.log("[postinstall] Created NitroIap Swift compatibility shim.");
 }
 
 if (ensureFile(cppShimPath, cppShimContent)) {
   changed = true;
-  console.log("[postinstall] Created NitroIap C++ compatibility shim.");
 }
 
 if (fs.existsSync(sharedCppDir) && fs.existsSync(podPublicHeadersDir)) {
@@ -281,18 +279,10 @@ if (fs.existsSync(sharedCppDir) && fs.existsSync(podPublicHeadersDir)) {
 
   if (repaired > 0) {
     changed = true;
-    console.log(`[postinstall] Repaired NitroIap header symlinks: ${repaired}`);
   }
 }
 
 const swiftRepairResult = repairNitroIapSwiftSourcesInPodsProject();
 if (swiftRepairResult.changed) {
   changed = true;
-  console.log(
-    `[postinstall] Repaired NitroIap Pods Swift membership: +${swiftRepairResult.addedGroup} group refs, +${swiftRepairResult.addedSources} sources.`
-  );
-}
-
-if (!changed) {
-  console.log("[postinstall] NitroIap shims already in a good state.");
 }

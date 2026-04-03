@@ -54,22 +54,6 @@ export function isValidUserHash(hash: string): boolean {
   // Must be exactly 64 characters and only contain hex characters (0-9, a-f, A-F)
   return /^[a-fA-F0-9]{64}$/.test(hash);
 }
-
-/**
- * Debug user hash for troubleshooting
- */
-export function debugUserHash(hash: string): void {
-  console.log('🔍 [DEBUG] User Hash Analysis:', {
-    length: hash?.length || 0,
-    expectedLength: 64,
-    isValid: isValidUserHash(hash),
-    isHex: /^[a-fA-F0-9]+$/.test(hash || ''),
-    firstHalf: hash?.substring(0, 32) || '',
-    secondHalf: hash?.substring(32, 64) || '',
-    isDuplicated: hash?.substring(0, 32) === hash?.substring(32, 64),
-    sample: hash ? `${hash.substring(0, 10)}...${hash.substring(54, 64)}` : 'N/A',
-  });
-}
 ```
 
 ### 2. Validation Before Requests
@@ -79,8 +63,6 @@ Added validation checks in `AccountProvider.tsx`:
 **When receiving user hash from backend:**
 ```typescript
 if (!isValidUserHash(data.userHash)) {
-  console.error('❌ [AUTH] Invalid user hash format received from server');
-  debugUserHash(data.userHash);
   throw new Error('Invalid user hash format - must be 64 hex characters');
 }
 ```
@@ -88,8 +70,6 @@ if (!isValidUserHash(data.userHash)) {
 **Before making user fetch request:**
 ```typescript
 if (!isValidUserHash(userHash)) {
-  console.error('❌ [AUTH] Invalid user hash format, cannot fetch user');
-  debugUserHash(userHash);
   return;
 }
 ```
@@ -106,7 +86,7 @@ if (!isValidUserHash(userHash)) {
 | **User Hash Storage** | ✅ Correct | Stored in React state |
 | **User Fetch (FIXED)** | ✅ Correct | Now uses `userHash` parameter |
 | **Hash Validation** | ✅ Added | Validates 64-char hex format |
-| **Error Logging** | ✅ Excellent | Comprehensive logging throughout |
+| **Error Handling** | ✅ Strong | Clear validation and failure paths throughout |
 
 ### What Was Already Correct ✅
 
@@ -202,4 +182,3 @@ If the hash is invalid, you'll see:
 The main issue was a simple parameter naming mismatch: using `userId` instead of `userHash` for the `/user` endpoint. This has been fixed, and additional validation has been added to catch similar issues in the future.
 
 The authentication flow is now fully aligned with the backend API expectations.
-

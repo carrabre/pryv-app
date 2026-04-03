@@ -120,7 +120,6 @@ const createSubscriptionContext = (
   error: billingError,
   provider: (subscriptionOverride?.provider as 'apple' | 'stripe' | undefined) ?? 'apple',
   productCatalog: productCatalogOverride,
-  diagnostics: null,
   isSubscribed: Boolean(subscriptionOverride?.hasSubscription),
   isLoading: false,
   subscribe:

@@ -2,7 +2,7 @@
 
 ## Overview
 
-The password gate feature allows you to protect your app with a simple password. When enabled, users must enter the correct password after logging in before they can access the chat interface.
+The password gate feature allows you to protect your app with a simple password. When enabled, users must enter the correct password after signing in before they can access the chat interface.
 
 ## Quick Start
 
@@ -192,7 +192,7 @@ EXPO_PUBLIC_APP_PASSWORD=productionPassword123
 2. Restart Expo with cache clear: `npx expo start --clear`
 3. Verify the environment variable is loading:
    ```typescript
-   console.log('Password gate enabled:', PASSWORD_GATE_ENABLED);
+
    ```
 
 ### Wrong Password Entered
@@ -227,7 +227,7 @@ EXPO_PUBLIC_APP_PASSWORD=productionPassword123
 4. Verify the password in code:
    ```typescript
    import { APP_PASSWORD } from '@/constants/api';
-   console.log('Expected password:', APP_PASSWORD);
+
    ```
 
 ## Resetting Password Access
@@ -310,11 +310,11 @@ import { PASSWORD_GATE_ENABLED, APP_PASSWORD } from '@/constants/api';
 
 // Check if password gate is enabled
 if (PASSWORD_GATE_ENABLED) {
-  console.log('Password gate is active');
+
 }
 
 // Get the configured password (for debugging only!)
-console.log('Password:', APP_PASSWORD);
+
 ```
 
 ### Storage Key
@@ -362,4 +362,3 @@ If you encounter issues:
 1. Check the [Troubleshooting](#troubleshooting) section above
 2. Review the [Environment Variables](./ENVIRONMENT_VARIABLES.md) documentation
 3. Ensure you've restarted Expo after changing environment variables
-

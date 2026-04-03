@@ -303,7 +303,7 @@ function WalletProviderInner({ children }: { children: ReactNode }) {
       const signature = await signer.signMessage(message)
       return signature
     } catch (error: any) {
-      console.error('Error signing message:', error)
+
       throw new Error(error.message || 'Failed to sign message')
     }
   }
@@ -312,7 +312,7 @@ function WalletProviderInner({ children }: { children: ReactNode }) {
     try {
       await sdk?.wallet.disconnect()
     } catch (error) {
-      console.error('Error disconnecting:', error)
+
     }
   }
 
@@ -504,7 +504,7 @@ export async function openStripeCheckout(
     
     return 'success'
   } catch (error: any) {
-    console.error('Error opening Stripe checkout:', error)
+
     return 'error'
   }
 }
@@ -535,14 +535,14 @@ export async function getSubscriptionStatus(
     )
     
     if (!response.ok) {
-      console.warn('Subscription status check failed:', response.status)
+
       return null
     }
     
     const data = await response.json()
     return data
   } catch (error) {
-    console.error('Error getting subscription status:', error)
+
     return null
   }
 }
@@ -594,7 +594,7 @@ export async function openCustomerPortal(
       toolbarColor: '#ffffff',
     })
   } catch (error: any) {
-    console.error('Error opening customer portal:', error)
+
     throw error
   }
 }
@@ -784,11 +784,11 @@ async function checkUserSubscription(walletAddress: string) {
   const status = await getSubscriptionStatus(walletAddress)
   
   if (status?.hasSubscription) {
-    console.log('Active subscription!')
-    console.log('Tier:', status.tier)
-    console.log('Expires:', new Date(status.periodEnd! * 1000))
+
+
+
   } else {
-    console.log('No active subscription')
+
   }
 }
 ```
@@ -822,7 +822,7 @@ export async function POST(req: Request) {
   try {
     event = stripe.webhooks.constructEvent(body, signature, webhookSecret)
   } catch (err: any) {
-    console.error('Webhook signature verification failed:', err.message)
+
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 })
   }
   
@@ -830,7 +830,7 @@ export async function POST(req: Request) {
   switch (event.type) {
     case 'checkout.session.completed': {
       const session = event.data.object as Stripe.Checkout.Session
-      console.log('Checkout completed:', session.id)
+
       // Update your database or send notification to user
       break
     }
@@ -838,28 +838,28 @@ export async function POST(req: Request) {
     case 'customer.subscription.created':
     case 'customer.subscription.updated': {
       const subscription = event.data.object as Stripe.Subscription
-      console.log('Subscription updated:', subscription.id, subscription.status)
+
       // Update subscription status in your system
       break
     }
     
     case 'customer.subscription.deleted': {
       const subscription = event.data.object as Stripe.Subscription
-      console.log('Subscription deleted:', subscription.id)
+
       // Mark subscription as cancelled
       break
     }
     
     case 'invoice.payment_succeeded': {
       const invoice = event.data.object as Stripe.Invoice
-      console.log('Payment succeeded:', invoice.id)
+
       // Extend subscription period
       break
     }
     
     case 'invoice.payment_failed': {
       const invoice = event.data.object as Stripe.Invoice
-      console.log('Payment failed:', invoice.id)
+
       // Notify user of payment failure
       break
     }
@@ -939,9 +939,9 @@ stripe trigger customer.subscription.updated
 ```typescript
 // Log the message being signed
 const message = `pryv-auth:${walletAddress.toLowerCase()}:${timestamp}`
-console.log('Message to sign:', message)
-console.log('Signature:', signature)
-console.log('Timestamp:', timestamp, new Date(timestamp))
+
+
+
 ```
 
 ### Issue: Deep Link Doesn't Work
@@ -977,9 +977,9 @@ console.log('Timestamp:', timestamp, new Date(timestamp))
 try {
   const session = await createCheckoutSession(params)
 } catch (error: any) {
-  console.error('Full error:', error)
-  console.error('Response:', error.response)
-  console.error('Status:', error.status)
+
+
+
 }
 ```
 
@@ -1018,12 +1018,12 @@ https://abc123.ngrok.io/api/stripe-webhook-simple
 const customers = await stripe.customers.search({
   query: `metadata['walletAddress']:'${walletAddress.toLowerCase()}'`,
 })
-console.log('Customer:', customers.data[0])
+
 
 const subscriptions = await stripe.subscriptions.list({
   customer: customers.data[0]?.id,
 })
-console.log('Subscriptions:', subscriptions.data)
+
 ```
 
 ---

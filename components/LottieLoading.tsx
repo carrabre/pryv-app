@@ -40,9 +40,6 @@ const warnOnceAboutMissingNativeModule = () => {
     return;
   }
   hasLoggedFallbackWarning = true;
-  console.warn(
-    '⚠️ [LOTTIE] Native module unavailable. Showing ActivityIndicator fallback until the dev client is rebuilt with lottie-react-native.'
-  );
 };
 
 export interface LottieLoadingProps {
@@ -54,12 +51,10 @@ export function LottieLoading({ size = 40, style }: LottieLoadingProps) {
   const animationRef = useRef<any>(null);
 
   useEffect(() => {
-    console.log(`✨ [LOTTIE] LottieLoading rendered with size: ${size}`);
 
     // Start animation when component mounts
     if (shouldUseLottie && animationRef.current) {
       animationRef.current.play();
-      console.log('▶️ [LOTTIE] Animation play() called');
     }
   }, [size]);
 
@@ -85,7 +80,6 @@ export function LottieLoading({ size = 40, style }: LottieLoadingProps) {
         style={styles.lottie}
         resizeMode="contain"
         onAnimationFailure={(error) => {
-          console.error('❌ [LOTTIE] Animation failed to load:', error);
         }}
       />
     </View>

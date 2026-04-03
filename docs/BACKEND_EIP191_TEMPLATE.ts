@@ -45,7 +45,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     // 1. Extract query parameters
     const { walletAddress, message, signature } = req.query
     
-    console.log('📥 [AUTH] Signature verification request:', {
+
       walletAddress,
       messagePreview: typeof message === 'string' ? message.substring(0, 50) + '...' : undefined,
       signaturePreview: typeof signature === 'string' ? signature.substring(0, 20) + '...' : undefined,
@@ -54,7 +54,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     
     // 2. Validate required parameters
     if (!walletAddress || !message || !signature) {
-      console.warn('⚠️  [AUTH] Missing required parameters')
+
       return res.status(400).json({
         error: 'Missing required parameters',
         required: ['walletAddress', 'message', 'signature'],
@@ -68,7 +68,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     
     // 3. Validate parameter types
     if (typeof walletAddress !== 'string' || typeof message !== 'string' || typeof signature !== 'string') {
-      console.warn('⚠️  [AUTH] Invalid parameter types')
+
       return res.status(400).json({
         error: 'Invalid parameter types',
         expected: 'All parameters must be strings'
@@ -78,7 +78,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     // 4. Validate wallet address format
     const addressRegex = /^0x[a-fA-F0-9]{40}$/
     if (!addressRegex.test(walletAddress)) {
-      console.warn('⚠️  [AUTH] Invalid wallet address format:', walletAddress)
+
       return res.status(400).json({
         error: 'Invalid wallet address format',
         expected: '0x followed by 40 hexadecimal characters'
@@ -88,7 +88,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     // 5. Validate signature format
     const signatureRegex = /^0x[a-fA-F0-9]{130}$/
     if (!signatureRegex.test(signature)) {
-      console.warn('⚠️  [AUTH] Invalid signature format')
+
       return res.status(400).json({
         error: 'Invalid signature format',
         expected: '0x followed by 130 hexadecimal characters (65 bytes)',
@@ -99,7 +99,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     // 6. Validate message format
     const messageRegex = /^Retrieve My User Hash\. UUID: [0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
     if (!messageRegex.test(message)) {
-      console.warn('⚠️  [AUTH] Invalid message format:', message)
+
       return res.status(400).json({
         error: 'Invalid message format',
         expected: 'Retrieve My User Hash. UUID: {valid-uuid-v4}',
@@ -110,7 +110,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     // 7. Extract and validate UUID
     const uuid = message.split('UUID: ')[1]
     if (!UUID_REGEX.test(uuid)) {
-      console.warn('⚠️  [AUTH] Invalid UUID format:', uuid)
+
       return res.status(400).json({
         error: 'Invalid UUID format',
         expected: 'Valid UUID v4'
@@ -119,7 +119,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     
     // 8. Check for UUID replay (prevent reuse)
     if (usedUUIDs.has(uuid)) {
-      console.warn('⚠️  [AUTH] UUID already used (possible replay attack):', uuid)
+
       return res.status(401).json({
         error: 'UUID already used',
         message: 'This authentication request has already been processed'
@@ -127,7 +127,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     }
     
     // 9. Verify EIP-191 signature using viem
-    console.log('🔐 [AUTH] Verifying EIP-191 signature...')
+
     
     let isValid: boolean
     try {
@@ -137,7 +137,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
         signature: signature as Hex
       })
     } catch (verifyError) {
-      console.error('❌ [AUTH] Signature verification error:', verifyError)
+
       return res.status(500).json({
         error: 'Signature verification failed',
         message: 'An error occurred while verifying the signature'
@@ -146,12 +146,12 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     
     // 10. Check verification result
     if (!isValid) {
-      console.warn('⚠️  [AUTH] Invalid signature for wallet:', walletAddress)
-      console.warn('⚠️  [AUTH] Message:', message)
-      console.warn('⚠️  [AUTH] This could indicate:')
-      console.warn('    - Wrong private key used')
-      console.warn('    - Message was modified')
-      console.warn('    - Signature was tampered with')
+
+
+
+
+
+
       
       return res.status(401).json({
         error: 'Invalid signature',
@@ -159,7 +159,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
       })
     }
     
-    console.log('✅ [AUTH] Signature verified successfully')
+
     
     // 11. Mark UUID as used
     usedUUIDs.add(uuid)
@@ -173,7 +173,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
     
     const duration = Date.now() - startTime
     
-    console.log('✅ [AUTH] User authenticated successfully:', {
+
       walletAddress,
       userHash,
       duration: `${duration}ms`,
@@ -190,7 +190,7 @@ app.get('/user-hash', async (req: Request, res: Response) => {
   } catch (error: any) {
     const duration = Date.now() - startTime
     
-    console.error('❌ [AUTH] Unexpected error:', {
+
       error: error.message,
       stack: error.stack,
       duration: `${duration}ms`
@@ -234,7 +234,7 @@ app.get('/user', async (req: Request, res: Response) => {
     }
     
     // TODO: Verify EIP-191/EIP-6492 signature for the message
-    console.log('👤 [USER] Fetching user data for:', userHash)
+
     
     // TODO: Fetch user from database
     // For now, return mock data
@@ -251,7 +251,7 @@ app.get('/user', async (req: Request, res: Response) => {
     })
     
   } catch (error: any) {
-    console.error('❌ [USER] Error fetching user:', error)
+
     return res.status(500).json({
       error: 'Failed to fetch user data'
     })
@@ -276,33 +276,33 @@ app.get('/health', (req: Request, res: Response) => {
 setInterval(() => {
   const size = usedUUIDs.size
   usedUUIDs.clear()
-  console.log(`🧹 [CLEANUP] Cleared ${size} used UUIDs from cache`)
+
 }, 60 * 60 * 1000)
 
 /**
  * Start server
  */
 app.listen(PORT, () => {
-  console.log('🚀 TEE Enclave API Server Started')
-  console.log(`📡 Listening on http://localhost:${PORT}`)
-  console.log('')
-  console.log('Available endpoints:')
-  console.log(`  GET  /user-hash - Verify EIP-191 signature`)
-  console.log(`  GET  /user      - Fetch user data`)
-  console.log(`  GET  /health    - Health check`)
-  console.log('')
-  console.log('🔐 EIP-191 signature verification enabled')
-  console.log('✅ Ready to accept authentication requests')
+
+
+
+
+
+
+
+
+
+
 })
 
 // Graceful shutdown
 process.on('SIGTERM', () => {
-  console.log('👋 [SHUTDOWN] Received SIGTERM, shutting down gracefully')
+
   process.exit(0)
 })
 
 process.on('SIGINT', () => {
-  console.log('👋 [SHUTDOWN] Received SIGINT, shutting down gracefully')
+
   process.exit(0)
 })
 

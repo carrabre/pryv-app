@@ -17,7 +17,6 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
   const walletAddress = account?.address?.trim();
 
   useEffect(() => {
-    console.log('🚀 [CHAT HISTORY PROVIDER] Mounted');
   }, []);
 
   const lastAuthKeyRef = React.useRef<string>('');
@@ -31,11 +30,6 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
       return;
     }
     lastAuthKeyRef.current = nextKey;
-    console.log('🚀 [CHAT HISTORY PROVIDER] Auth state', {
-      hasAccount: Boolean(account),
-      hasUserHash: Boolean(userHash),
-      isAuthenticated,
-    });
   }, [account, isAuthenticated, userHash]);
 
   const signHistoryMessage = useCallback(
@@ -72,13 +66,11 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    console.log('📜 [CHAT HISTORY PROVIDER] Prefetching chat history');
     fetchChatHistory(userHash)
       .then(() => {
         lastPrefetchKeyRef.current = prefetchKey;
       })
       .catch((err) => {
-        console.warn('⚠️ [CHAT HISTORY PROVIDER] Prefetch failed:', err);
       });
   }, [fetchChatHistory, isAuthenticated, userHash, walletAddress]);
 

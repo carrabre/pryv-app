@@ -37,29 +37,6 @@ if (!thirdwebClientId) {
 	);
 }
 
-function disableConsoleOutput() {
-	const g = globalThis as any;
-	if (g.__pryvConsoleDisabled) {
-		return;
-	}
-	g.__pryvConsoleDisabled = true;
-	const noop = (..._args: unknown[]) => {};
-	console.log = noop;
-	console.info = noop;
-	console.warn = noop;
-	console.error = noop;
-	console.debug = noop;
-	console.trace = noop;
-}
-
-const shouldDisableConsole =
-	!__DEV__ &&
-	(process.env.EXPO_PUBLIC_DISABLE_CONSOLE || "").toLowerCase() === "true";
-
-if (shouldDisableConsole) {
-	disableConsoleOutput();
-}
-
 export function RootLayoutNav() {
 	const router = useRouter();
 	const segments = useSegments();
@@ -233,7 +210,6 @@ export function RootLayoutNav() {
 				<Stack.Screen name="chat" />
 				<Stack.Screen name="manage" />
 				<Stack.Screen name="subscription" />
-				<Stack.Screen name="smoke" />
 				<Stack.Screen name="+not-found" />
 			</Stack>
 		</NavigationThemeProvider>

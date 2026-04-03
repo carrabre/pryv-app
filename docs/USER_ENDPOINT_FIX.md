@@ -113,7 +113,7 @@ app.get('/user', async (req, res) => {
   let user = await db.findUserByHash(userHash);
   
   if (!user) {
-    console.log('Creating new user for hash:', userHash);
+
     
     // Create new user with defaults
     user = await db.createUser({
@@ -222,7 +222,7 @@ Update your backend to return mock data temporarily:
 
 ```typescript
 app.get('/user', (req, res) => {
-  console.log('User endpoint hit with userHash:', req.query.userHash);
+
   
   // Return mock data to test
   return res.status(200).json({
@@ -278,7 +278,7 @@ app.get('/user', async (req, res) => {
       return res.status(401).json({ error: 'Missing wallet auth fields' });
     }
     
-    console.log('[USER] Request for userHash:', userHash);
+
     
     // TODO: Replace with real database query
     const mockUser = {
@@ -292,7 +292,7 @@ app.get('/user', async (req, res) => {
     return res.status(200).json({ user: mockUser });
     
   } catch (error) {
-    console.error('[USER] Error:', error);
+
     return res.status(500).json({ 
       error: 'Internal server error',
       message: error.message 

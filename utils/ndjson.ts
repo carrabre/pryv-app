@@ -4,7 +4,6 @@
  * Uses XMLHttpRequest for React Native compatibility
  */
 
-import { diagLog } from '@/utils/diagnostics';
 
 export interface NdjsonStreamMeta {
   requestId?: string;
@@ -112,18 +111,7 @@ export async function* streamNdjson(
 
   try {
     const u = new URL(url);
-    void diagLog('ndjson.open', {
-      requestId: meta.requestId,
-      method: init?.method || 'GET',
-      host: u.host,
-      path: u.pathname,
-    });
   } catch {
-    void diagLog('ndjson.open', {
-      requestId: meta.requestId,
-      method: init?.method || 'GET',
-      url: typeof url === 'string' ? url.split('?')[0] : String(url),
-    });
   }
   
   // Set headers
@@ -200,29 +188,10 @@ export async function* streamNdjson(
 
     if (!loggedFirstChunk) {
       loggedFirstChunk = true;
-      void diagLog('ndjson.first_chunk', {
-        requestId: meta.requestId,
-        msSinceStart: now - requestStartedAt,
-        bytes: newText.length,
-        lines: completeLineCount,
-      });
     }
 
     if (msSinceLastChunk >= CHUNK_GAP_LOG_MS) {
-      void diagLog('ndjson.chunk_gap', {
-        requestId: meta.requestId,
-        ms: msSinceLastChunk,
-        bytes: newText.length,
-        lines: completeLineCount,
-        chunkCount,
-      });
     } else if (newText.length >= LARGE_CHUNK_LOG_BYTES) {
-      void diagLog('ndjson.large_chunk', {
-        requestId: meta.requestId,
-        bytes: newText.length,
-        lines: completeLineCount,
-        chunkCount,
-      });
     }
 
     // Process each complete line
@@ -282,13 +251,6 @@ export async function* streamNdjson(
     }
     streamEnded = true;
 
-    void diagLog('ndjson.status', {
-      requestId: meta.requestId,
-      status: xhr.status,
-      statusText: xhr.statusText,
-      responseTextLength: typeof xhr.responseText === 'string' ? xhr.responseText.length : 0,
-      hadData: dataStarted,
-    });
 
     if (xhr.status < 200 || xhr.status >= 300) {
       const error = buildHttpError(xhr.status, xhr.statusText, xhr.responseText || '');
@@ -351,14 +313,6 @@ export async function* streamNdjson(
     }
     streamEnded = true;
 
-    void diagLog('ndjson.error', {
-      requestId: meta.requestId,
-      kind: 'onerror',
-      status: xhr.status,
-      statusText: xhr.statusText,
-      responseTextLength: typeof xhr.responseText === 'string' ? xhr.responseText.length : 0,
-      hadData: dataStarted,
-    });
     
     queue.push(error);
     if (resolveNext) {
@@ -382,14 +336,6 @@ export async function* streamNdjson(
     }
     streamEnded = true;
 
-    void diagLog('ndjson.error', {
-      requestId: meta.requestId,
-      kind: 'ontimeout',
-      status: xhr.status,
-      statusText: xhr.statusText,
-      responseTextLength: typeof xhr.responseText === 'string' ? xhr.responseText.length : 0,
-      hadData: dataStarted,
-    });
     
     queue.push(error);
     if (resolveNext) {
@@ -416,13 +362,6 @@ export async function* streamNdjson(
       const abortError = new Error('Request aborted');
       (abortError as any).name = 'AbortError';
 
-      void diagLog('ndjson.abort', {
-        requestId: meta.requestId,
-        status: xhr.status,
-        statusText: xhr.statusText,
-        responseTextLength: typeof xhr.responseText === 'string' ? xhr.responseText.length : 0,
-        hadData: dataStarted,
-      });
       queue.push(abortError);
       if (resolveNext) {
         resolveNext();

@@ -99,20 +99,20 @@ curl "http://localhost:5002/user-hash?walletAddress=0x...&message=...&signature=
 **Check 1:** Message matches exactly
 ```typescript
 // Backend
-console.log('Received message:', message)
-console.log('Message length:', message.length)
+
+
 ```
 
 **Check 2:** Signature format
 ```typescript
-console.log('Signature length:', signature.length) // Should be 132
-console.log('Starts with 0x:', signature.startsWith('0x')) // Should be true
+
+
 ```
 
 **Check 3:** Address format
 ```typescript
-console.log('Wallet address:', walletAddress)
-console.log('Is valid address:', /^0x[a-fA-F0-9]{40}$/.test(walletAddress))
+
+
 ```
 
 ### Issue: Works in Postman but not in app

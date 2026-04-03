@@ -16,12 +16,10 @@ import {
   Platform,
   RefreshControl,
 } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
 import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useAccount } from '@/providers/AccountProvider';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import type { SubscriptionDiagnostics } from '@/hooks/useSubscription';
 import { LottieLoading } from '@/components/LottieLoading';
 import { LoadingScreen } from '@/components/LoadingScreen';
 import { formatHumanDate } from '@/utils/time';
@@ -56,77 +54,6 @@ const STRIPE_PRICE_IDS: Partial<Record<Tier, string | undefined>> = {
 
 const PRIVACY_POLICY_URL = 'https://www.pryv.ai/privacy-policy';
 const TERMS_OF_USE_URL = 'https://www.pryv.ai/terms-of-use';
-const DIAGNOSTIC_KEY_LABELS: Record<string, string> = {
-  hookEnabled: 'Hook enabled',
-  shouldEnable: 'Apple flow enabled',
-  canUseApplePurchaseFlow: 'Apple purchase flow',
-  appleEnvironment: 'Apple verify environment',
-  appleEnvironmentIsExplicit: 'Apple environment explicit',
-  hasUserId: 'Has user ID',
-  hasWalletAddress: 'Wallet connected',
-  hasSignMessage: 'Wallet signing ready',
-  storeKitConnection: 'StoreKit connection',
-  storeKitReady: 'StoreKit ready',
-  purchaseListenersReady: 'Purchase listeners ready',
-  purchasePhase: 'Purchase phase',
-  hasResolvedAppleProductIds: 'Resolved product IDs',
-  approvedProductCount: 'Approved product count',
-  approvedProductIds: 'Approved product IDs',
-  loadedProductCount: 'Loaded App Store products',
-  loadedProductIds: 'Loaded product IDs',
-  transactionEnvironment: 'Transaction environment',
-  hasAppAccountToken: 'Has appAccountToken',
-  loading: 'Hook loading',
-  checking: 'Hook checking',
-  hasSubscription: 'Has subscription',
-  subscriptionProvider: 'Subscription provider',
-  subscriptionStatus: 'Subscription status',
-  requestedEnvironment: 'Requested environment',
-  detectedEnvironment: 'Detected transaction environment',
-  retriedEnvironment: 'Retried environment',
-  attemptedEnvironments: 'Verification attempts',
-  environmentConfigError: 'Environment config error',
-  billingConfigError: 'Billing config error',
-  lastError: 'Last error',
-};
-
-const formatDiagnosticLabel = (key: string) =>
-  DIAGNOSTIC_KEY_LABELS[key] ??
-  key
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/^./, (value) => value.toUpperCase());
-
-const formatDiagnosticValue = (value: unknown) => {
-  if (typeof value === 'boolean') {
-    return value ? 'Yes' : 'No';
-  }
-
-  if (value === null || value === undefined || value === '') {
-    return 'N/A';
-  }
-
-  return String(value);
-};
-
-const formatDiagnosticDetails = (details?: Record<string, unknown>) => {
-  if (!details) {
-    return null;
-  }
-
-  const parts = Object.entries(details).map(
-    ([key, value]) => `${formatDiagnosticLabel(key)}: ${formatDiagnosticValue(value)}`
-  );
-
-  return parts.length > 0 ? parts.join(' • ') : null;
-};
-
-const formatDiagnosticTimestamp = (timestamp: number) =>
-  new Date(timestamp).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
-
 const formatTierName = (tier?: string | null) => {
   const normalizedTier = String(tier ?? '').trim().toLowerCase();
   if (normalizedTier === 'basic') {
@@ -136,25 +63,6 @@ const formatTierName = (tier?: string | null) => {
     return 'Pro';
   }
   return 'your next';
-};
-
-const buildDiagnosticsClipboardText = (diagnostics: SubscriptionDiagnostics) => {
-  const summaryLines = Object.entries(diagnostics.summary).map(
-    ([key, value]) => `${formatDiagnosticLabel(key)}: ${formatDiagnosticValue(value)}`
-  );
-  const eventLines = diagnostics.events.map((event) => {
-    const details = formatDiagnosticDetails(event.details);
-    return [
-      `[${formatDiagnosticTimestamp(event.timestamp)}] ${event.level.toUpperCase()} ${event.scope}: ${event.message}`,
-      details ? `  ${details}` : null,
-    ]
-      .filter(Boolean)
-      .join('\n');
-  });
-
-  return ['Apple IAP Diagnostics', '', 'Summary', ...summaryLines, '', 'Events', ...eventLines].join(
-    '\n'
-  );
 };
 
 export function SubscriptionScreen() {
@@ -187,7 +95,6 @@ export function SubscriptionScreen() {
     restorePurchases,
     provider,
     productCatalog,
-    diagnostics,
   } = useSubscriptionContext();
   const latestBillingErrorRef = useRef(error);
   latestBillingErrorRef.current = error;
@@ -295,21 +202,6 @@ export function SubscriptionScreen() {
       ? `Your ${formatTierName(activePaidTier)} plan stays active until ${pendingChangeDateLabel}. Apple will switch you to ${formatTierName(pendingChange.toTier)} on that date.`
       : `Apple scheduled a switch from ${formatTierName(activePaidTier)} to ${formatTierName(pendingChange.toTier)}.`
     : null;
-  const showAppleDiagnostics =
-    Platform.OS === 'ios' &&
-    Boolean(diagnostics) &&
-    (isApplePurchasePlatform || subscriptionProvider === 'apple');
-  const diagnosticSummaryEntries = useMemo(
-    () =>
-      Object.entries(diagnostics?.summary ?? {}).filter(
-        ([, value]) => value !== null && value !== undefined && value !== ''
-      ),
-    [diagnostics]
-  );
-  const recentDiagnosticEvents = useMemo(
-    () => diagnostics?.events.slice(-10).reverse() ?? [],
-    [diagnostics]
-  );
   const screenTitle = isSubscriptionStatePending
     ? 'Checking Your Subscription'
     : stripeManagedAccount
@@ -368,7 +260,6 @@ export function SubscriptionScreen() {
     }
 
     try {
-      console.log('🎯 [SUBSCRIPTION_SCREEN] Subscribe clicked:', { tier, priceId });
       const result = await subscribe({ tier, priceId });
       
       if (result === 'success') {
@@ -383,11 +274,8 @@ export function SubscriptionScreen() {
           'Purchase Not Confirmed',
           latestBillingErrorRef.current || APPLE_PURCHASE_SYNC_PENDING_MESSAGE
         );
-      } else if (result === 'cancelled') {
-        console.log('⚠️ [SUBSCRIPTION_SCREEN] User cancelled checkout');
       }
     } catch (err: any) {
-      console.error('❌ [SUBSCRIPTION_SCREEN] Subscribe error:', err);
       const message = err?.message || 'Failed to subscribe';
       Alert.alert(
         isExistingSubscriptionErrorMessage(message)
@@ -413,10 +301,8 @@ export function SubscriptionScreen() {
     }
 
     try {
-      console.log('🔧 [SUBSCRIPTION_SCREEN] Manage clicked');
       await manageSubscription();
     } catch (err: any) {
-      console.error('❌ [SUBSCRIPTION_SCREEN] Manage error:', err);
       Alert.alert('Error', err.message || 'Failed to open subscription management');
     }
   };
@@ -473,29 +359,9 @@ export function SubscriptionScreen() {
         Alert.alert('Unable to open link', 'Please try again later.');
       }
     } catch (err: any) {
-      console.error('❌ [SUBSCRIPTION_SCREEN] Link open error:', err);
       Alert.alert('Unable to open link', err.message || 'Please try again later.');
     }
   };
-
-  const handleCopyDiagnostics = useCallback(async () => {
-    if (!diagnostics) {
-      return;
-    }
-
-    try {
-      await Clipboard.setStringAsync(buildDiagnosticsClipboardText(diagnostics));
-      Alert.alert(
-        'Diagnostics copied',
-        'Apple IAP diagnostics were copied to your clipboard.'
-      );
-    } catch (err: any) {
-      Alert.alert(
-        'Copy failed',
-        err?.message || 'Unable to copy diagnostics right now.'
-      );
-    }
-  }, [diagnostics]);
 
   if (!hasResolvedAuth || (authLoading && !isAuthenticated)) {
     return <LoadingScreen />;
@@ -744,102 +610,6 @@ export function SubscriptionScreen() {
         {error && (
           <View style={styles.errorCard}>
             <Text style={styles.errorText}>{error}</Text>
-          </View>
-        )}
-
-        {showAppleDiagnostics && diagnostics && (
-          <View style={[styles.diagnosticsCard, { backgroundColor: card, borderColor: border }]}>
-            <View style={styles.diagnosticsHeader}>
-              <View style={styles.diagnosticsHeaderCopy}>
-                <Text style={[styles.diagnosticsTitle, { color: text }]}>
-                  Apple IAP Diagnostics
-                </Text>
-                <Text style={[styles.diagnosticsSubtitle, { color: subtext }]}>
-                  Live state plus the most recent StoreKit and verification events.
-                </Text>
-              </View>
-              <TouchableOpacity
-                style={[styles.diagnosticsCopyButton, { borderColor: brandBlue }]}
-                onPress={() => {
-                  void handleCopyDiagnostics();
-                }}
-              >
-                <Text style={[styles.diagnosticsCopyButtonText, { color: brandBlue }]}>
-                  Copy Log
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.diagnosticsSummaryList}>
-              {diagnosticSummaryEntries.map(([key, value]) => (
-                <View
-                  key={key}
-                  style={[styles.diagnosticsSummaryRow, { borderBottomColor: border }]}
-                >
-                  <Text style={[styles.diagnosticsSummaryLabel, { color: subtext }]}>
-                    {formatDiagnosticLabel(key)}
-                  </Text>
-                  <Text style={[styles.diagnosticsSummaryValue, { color: text }]}>
-                    {formatDiagnosticValue(value)}
-                  </Text>
-                </View>
-              ))}
-            </View>
-
-            <View style={styles.diagnosticsEventsSection}>
-              <Text style={[styles.diagnosticsEventsTitle, { color: text }]}>
-                Recent Events
-              </Text>
-              {recentDiagnosticEvents.length === 0 ? (
-                <Text style={[styles.diagnosticsEmptyText, { color: subtext }]}>
-                  Waiting for Apple IAP activity.
-                </Text>
-              ) : (
-                recentDiagnosticEvents.map((event) => {
-                  const levelColor =
-                    event.level === 'error'
-                      ? '#ef4444'
-                      : event.level === 'warn'
-                      ? '#f59e0b'
-                      : '#2563eb';
-                  const detailText = formatDiagnosticDetails(event.details);
-
-                  return (
-                    <View
-                      key={event.id}
-                      style={[styles.diagnosticsEventRow, { borderColor: border }]}
-                    >
-                      <View style={styles.diagnosticsEventHeader}>
-                        <Text style={[styles.diagnosticsEventTime, { color: subtext }]}>
-                          {formatDiagnosticTimestamp(event.timestamp)}
-                        </Text>
-                        <View
-                          style={[
-                            styles.diagnosticsLevelBadge,
-                            { backgroundColor: `${levelColor}1A`, borderColor: levelColor },
-                          ]}
-                        >
-                          <Text style={[styles.diagnosticsLevelText, { color: levelColor }]}>
-                            {event.level.toUpperCase()}
-                          </Text>
-                        </View>
-                      </View>
-                      <Text style={[styles.diagnosticsEventMessage, { color: text }]}>
-                        {event.message}
-                      </Text>
-                      <Text style={[styles.diagnosticsEventScope, { color: subtext }]}>
-                        {event.scope}
-                      </Text>
-                      {detailText && (
-                        <Text style={[styles.diagnosticsEventDetails, { color: subtext }]}>
-                          {detailText}
-                        </Text>
-                      )}
-                    </View>
-                  );
-                })
-              )}
-            </View>
           </View>
         )}
 
@@ -1209,109 +979,6 @@ const styles = StyleSheet.create({
   errorText: {
     color: '#dc2626',
     fontSize: 14,
-  },
-  diagnosticsCard: {
-    marginHorizontal: 16,
-    marginBottom: 8,
-    padding: 16,
-    borderRadius: 20,
-    borderWidth: 1,
-    gap: 16,
-  },
-  diagnosticsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  diagnosticsHeaderCopy: {
-    flex: 1,
-    gap: 4,
-  },
-  diagnosticsTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  diagnosticsSubtitle: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  diagnosticsCopyButton: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  diagnosticsCopyButtonText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  diagnosticsSummaryList: {
-    gap: 10,
-  },
-  diagnosticsSummaryRow: {
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 4,
-  },
-  diagnosticsSummaryLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  diagnosticsSummaryValue: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  diagnosticsEventsSection: {
-    gap: 10,
-  },
-  diagnosticsEventsTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  diagnosticsEmptyText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  diagnosticsEventRow: {
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 12,
-    gap: 6,
-  },
-  diagnosticsEventHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  diagnosticsEventTime: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  diagnosticsLevelBadge: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  diagnosticsLevelText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  diagnosticsEventMessage: {
-    fontSize: 14,
-    fontWeight: '600',
-    lineHeight: 19,
-  },
-  diagnosticsEventScope: {
-    fontSize: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  diagnosticsEventDetails: {
-    fontSize: 12,
-    lineHeight: 18,
   },
   plansContainer: {
     padding: 16,

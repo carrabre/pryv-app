@@ -124,26 +124,9 @@ Look for:
 - ❌ Empty response
 - ❌ Error message
 
-## 📊 New Detailed Logs
+## 📊 Interpreting The Response
 
-I've added detailed logging to help debug. **Try sending another message** and look for these new logs:
-
-```
-🌐 [NDJSON] Fetching: http://127.0.0.1:5003/prompt
-📡 [NDJSON] Response received: {
-  status: 200,
-  ok: true,
-  headers: {...},
-  bodyExists: true/false  ← Check this!
-}
-```
-
-**If `bodyExists: false`:**
-- Backend is returning 200 OK with no body
-- This is a backend issue
-
-**If `bodyExists: true` but still errors:**
-- Look for subsequent logs showing what's happening
+If the response body is missing despite a `200 OK`, the backend is returning an empty NDJSON stream and needs to be fixed server-side.
 
 ## 🎯 Most Common Solution
 
@@ -214,4 +197,3 @@ After fixing, you should see:
 5. **Look at backend logs** to see if it's receiving the request
 
 The detailed logs will now show you exactly where the problem is! 🔍
-

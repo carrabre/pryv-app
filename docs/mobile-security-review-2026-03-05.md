@@ -6,7 +6,7 @@ Date: 2026-03-05
 
 Pryv’s mobile app has a solid privacy-oriented server routing model for chat and PII flows, but the client currently undermines several of those privacy guarantees. The most serious issues are: sensitive identity/session artifacts stored in `AsyncStorage`, wallet-auth material propagated in query strings and logs, intentional unsigned fallbacks for chat-history operations, and an Android release configuration that is not production-safe.
 
-Positive controls are present. iOS App Transport Security disables arbitrary loads, Android disables backup and device-transfer extraction, diagnostics are disabled by default and sanitize sensitive fields when enabled, and I did not find app-code persistence of full chat transcripts in `AsyncStorage` or MMKV. Those controls do not offset the high-risk gaps above.
+Positive controls are present. iOS App Transport Security disables arbitrary loads, Android disables backup and device-transfer extraction, and I did not find app-code persistence of full chat transcripts in `AsyncStorage` or MMKV. Those controls do not offset the high-risk gaps above.
 
 ## 2. Scope & Methodology
 
@@ -121,34 +121,30 @@ Evidence:
 - `attachWalletQueryAuth` writes `walletAddress`, `message`, and `signature` into URLs in [`utils/api.ts:110`](../utils/api.ts#L110).
 - `AccountProvider` uses query-string auth for `/user-hash` and `/user` in [`providers/AccountProvider.tsx:407`](../providers/AccountProvider.tsx#L407) and [`providers/AccountProvider.tsx:618`](../providers/AccountProvider.tsx#L618).
 - `useChatHistory` does the same for `/chat-history` and `/chat` in [`hooks/useChatHistory.ts:331`](../hooks/useChatHistory.ts#L331) and [`hooks/useChatHistory.ts:501`](../hooks/useChatHistory.ts#L501).
-- `useChatHistory` logs the full outgoing request URL, headers, and auth object in [`hooks/useChatHistory.ts:347`](../hooks/useChatHistory.ts#L347).
 - Prompt submission duplicates `walletAddress`, `authMessage`, and `signature` inside the JSON body even though they are already in headers in [`hooks/useChat.ts:810`](../hooks/useChat.ts#L810) and [`hooks/useChat.ts:831`](../hooks/useChat.ts#L831).
-- Release log suppression is optional and only occurs when `EXPO_PUBLIC_DISABLE_CONSOLE=true` in [`app/_layout.tsx:41`](../app/_layout.tsx#L41).
-- Stripe dev logging includes wallet address, signed auth message, and user ID in [`services/stripeService.ts:74`](../services/stripeService.ts#L74), [`services/stripeService.ts:97`](../services/stripeService.ts#L97), and [`services/stripeService.ts:320`](../services/stripeService.ts#L320).
 
 Repro:
 
 1. Trigger `/user-hash`, `/user`, or `/chat-history`.
-2. Observe request URLs or device logs.
-3. Confirm signed auth values are present in URLs and/or structured logs.
+2. Inspect the outgoing requests with a proxy or instrumentation layer.
+3. Confirm signed auth values are present in URLs and/or duplicated in prompt bodies.
 4. For prompts, inspect the outgoing request body in a proxy or instrumentation layer and confirm auth duplication.
 
 Impact:
 
-- Signed auth payloads can leak via device logs, proxy logs, crash reporting, network intermediaries, or tooling.
+- Signed auth payloads can leak via request capture tooling, network intermediaries, or any system that stores request URLs or bodies.
 - This is especially problematic for a privacy-positioned app because the client itself broadens exposure of otherwise transient auth artifacts.
 
 Fix:
 
 - Remove auth from query strings entirely.
 - Do not duplicate signatures in request bodies when headers already carry them.
-- Strip sensitive logging at build time instead of relying on an opt-in environment flag.
-- Ban structured logs that contain URLs, headers, auth messages, or signatures.
+- Avoid reintroducing debug output that serializes URLs, headers, auth messages, or signatures.
 
 Verify:
 
 - Confirm request URLs no longer contain auth material.
-- Confirm production builds do not emit these logs.
+- Confirm production builds do not emit sensitive request details through debug output.
 - Confirm proxies only see auth in headers or short-lived session tokens, not URLs and duplicate bodies.
 
 ### F-03: Chat-history read and pin flows intentionally fall back to unsigned requests
@@ -413,7 +409,7 @@ Verify:
 - Replace repeated signed-message transport with short-lived mobile session tokens minted after wallet authentication.
 - Add automated CI checks for:
   - auth-in-query regressions
-  - console logging of sensitive fields
+  - sensitive fields exposed through debug output
   - debug keystore usage in release
   - missing minification/obfuscation
   - untracked native build files
@@ -429,10 +425,9 @@ Verify:
 | Network security | 2 | ATS and Android release cleartext defaults are reasonable, but query-string auth, unauthenticated push registration, and no pinning keep this low. |
 | Deep links | 2 | Custom schemes are broad and callback/navigation validation is weak. |
 | Upload safety | 3 | Size limits and type gating exist, but MIME trust and inline base64 conversion still rely heavily on backend-side revalidation. |
-| Privacy / Telemetry | 2 | Diagnostics are off and sanitized by default, but console logging is extensive and production suppression is optional. |
+| Privacy / Telemetry | 2 | Repo-owned debug surfaces have been removed, but signed auth transport and local persistence still need follow-up hardening. |
 | Supply chain | 2 | Manual spot-checking found no confirmed currently affected direct dependency in the sampled set, but Android source-control posture and release hygiene are weak. |
 
 Supply-chain note:
 
 - The repo resolves `react-native-mmkv` 3.2.0 and a nested 2.12.2 in `package-lock.json`, which are above the affected ranges described in OSV advisory GHSA-fh52-7272-96j8. I did not establish additional current package advisories from primary sources during this session.
-

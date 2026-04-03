@@ -36,7 +36,7 @@ Current product areas in the app:
 
 | Path | Purpose |
 | --- | --- |
-| `app/` | Expo Router routes such as `chat`, `login`, `manage`, `subscription`, and diagnostics |
+| `app/` | Expo Router routes such as `chat`, `login`, `manage`, and `subscription` |
 | `components/` | Shared UI, chat UI, PII approval UI, and controls |
 | `hooks/` | Chat, history, subscription, speech-to-text, theme, and PII settings |
 | `providers/` | App-wide auth, subscription, chat, history, theme, and notifications state |
@@ -109,7 +109,7 @@ EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox
 EXPO_PUBLIC_STRIPE_CHECKOUT_ENABLED=true
 EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID=price_basic
 EXPO_PUBLIC_STRIPE_PRO_PRICE_ID=price_pro
-EXPO_PUBLIC_ENABLE_DIAGNOSTICS=false
+
 EXPO_PUBLIC_ASR_PRELOAD_ON_START=true
 ```
 

@@ -104,14 +104,10 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
         try {
           await Promise.resolve(onAccountDeleted(result));
         } catch (callbackError) {
-          console.warn('[DeleteAccountButton] onAccountDeleted handler threw:', callbackError);
           signOutMessage =
             'Your data was deleted, but we could not sign you out automatically. Please close and reopen the app to finish.';
         }
       } else {
-        console.warn(
-          '[DeleteAccountButton] No onAccountDeleted handler provided. User will remain signed in after deletion.'
-        );
         signOutMessage = 'Please sign out to complete the deletion process.';
       }
 

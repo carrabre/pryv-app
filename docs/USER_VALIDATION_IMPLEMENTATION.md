@@ -14,8 +14,8 @@ isAuthenticated: !!account && !!userHash
 - Now requires BOTH wallet account AND userHash to be present
 - This ensures authentication is only complete when we have the hashed user ID from the backend
 
-**Added authentication state logging:**
-- Logs complete authentication state including:
+**Added authentication state validation:**
+- Verifies the full authentication state before enabling requests:
   - `hasAccount` - whether wallet is connected
   - `hasUserHash` - whether user hash has been retrieved
   - `userHashLength` - length of the user hash (should be 64 for valid hash)
@@ -26,8 +26,8 @@ isAuthenticated: !!account && !!userHash
 ```typescript
 // CRITICAL: Don't allow sending prompts until you have a valid userId
 if (!userHash || userHash.length < 10) {
-  console.error('❌ [CHAT SCREEN] Cannot send prompt: userId not ready', userHash);
-  console.error('❌ [CHAT SCREEN] userId length:', userHash?.length || 0);
+
+
   return;
 }
 ```
@@ -45,8 +45,8 @@ if (!userHash || userHash.length < 10) {
 ```typescript
 // CRITICAL: Don't allow sending prompts until you have a valid userId
 if (!userId || userId.length < 10) {
-  console.error('❌ [CHAT] Cannot send prompt: userId not ready', userId);
-  console.error('❌ [CHAT] userId length:', userId?.length || 0);
+
+
   throw new Error('Cannot send prompt: userId not ready');
 }
 ```
@@ -81,7 +81,7 @@ if (!userId || userId.length < 10) {
 1. **Prevents Invalid Requests:** No API calls made without valid user identification
 2. **Better UX:** Clear visual feedback (disabled button) when not ready to send
 3. **Security:** Multiple validation layers ensure no bypass
-4. **Debugging:** Detailed logging makes issues easy to diagnose
+4. **Maintainability:** The validation boundaries make issues easier to isolate
 5. **Data Integrity:** Ensures all messages are properly attributed to correct user hash
 
 ## Testing Recommendations
@@ -99,4 +99,3 @@ if (!userId || userId.length < 10) {
    - Disconnect wallet during chat → should block sending
    - Network error during user hash retrieval → should block sending
    - Manual state manipulation → validation layers should prevent sending
-

@@ -126,7 +126,7 @@ router.post('/waitlist', async (req, res) => {
       onWaitlist: true
     });
     
-    console.log(`✅ [WAITLIST] User added to waitlist: ${user.email || user.walletAddress}`);
+
     
     return res.status(200).json({
       success: true,
@@ -134,7 +134,7 @@ router.post('/waitlist', async (req, res) => {
     });
     
   } catch (error) {
-    console.error('❌ [WAITLIST] Error:', error);
+
     return res.status(500).json({
       success: false,
       message: 'Internal server error'

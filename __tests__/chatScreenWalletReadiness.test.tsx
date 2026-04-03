@@ -119,10 +119,6 @@ jest.mock('@/utils/haptics', () => ({
   hapticLight: jest.fn(),
 }));
 
-jest.mock('@/utils/diagnostics', () => ({
-  diagLog: jest.fn(),
-}));
-
 describe('ChatScreen wallet readiness', () => {
   let appStateListener: ((state: string) => void) | null = null;
   let originalFetch: typeof global.fetch | undefined;

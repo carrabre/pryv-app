@@ -228,15 +228,6 @@ async function compressImageToDataUrl(options: {
     }
   }
 
-  console.warn('🖼️ [ATTACHMENTS] Auto-compress failed to reach target size', {
-    fileName: originalFileName,
-    originalMimeType,
-    maxBytes,
-    maxHuman: `${MAX_VISION_IMAGE_MB}MB`,
-    originalDimensions: width && height ? `${width}x${height}` : undefined,
-    finalEstimatedBytes: lastSize,
-    finalEstimatedHuman: formatBytes(lastSize),
-  });
 
   return { dataUrl: lastDataUrl, mimeType: 'image/jpeg', estimatedBytes: lastSize, attempts: compressFactors.length };
 }
@@ -337,7 +328,6 @@ export async function pickImages(): Promise<PickResult> {
 
     return { attachments, warnings };
   } catch (error) {
-    console.error('Error picking images:', error);
     throw error;
   }
 }
@@ -387,7 +377,6 @@ export async function pickVideos(): Promise<PickResult> {
       warnings: [],
     };
   } catch (error) {
-    console.error('Error picking videos:', error);
     throw error;
   }
 }
@@ -449,16 +438,6 @@ export async function takePhoto(): Promise<PickResult> {
       );
 
       if (estimatedBytes > MAX_VISION_IMAGE_BYTES) {
-        console.warn(`Captured photo ${asset.fileName || asset.uri} is still too large after compression`, {
-          maxBytes: MAX_VISION_IMAGE_BYTES,
-          maxHuman: `${MAX_VISION_IMAGE_MB}MB`,
-          estimatedBytes,
-          estimatedHuman: formatBytes(estimatedBytes),
-        fileSize: asset.fileSize,
-        width: asset.width,
-        height: asset.height,
-          mimeType,
-        });
         throw new Error(
           `Captured photo is too large. Tried auto-compressing, but it still exceeds the ${MAX_VISION_IMAGE_MB}MB limit.`
         );
@@ -480,7 +459,6 @@ export async function takePhoto(): Promise<PickResult> {
       warnings,
     };
   } catch (error) {
-    console.error('Error taking photo:', error);
     throw error;
   }
 }
@@ -509,7 +487,6 @@ export async function pickDocuments(): Promise<PickResult> {
       
       // Validate size
       if (estimateDataUriBytes(dataUrl) > MAX_PDF_BYTES) {
-        console.warn(`PDF ${asset.name} is too large, skipping`);
         warnings.push(`"${asset.name}" is too large and was skipped.`);
         continue;
       }
@@ -524,7 +501,6 @@ export async function pickDocuments(): Promise<PickResult> {
 
     return { attachments, warnings };
   } catch (error) {
-    console.error('Error picking documents:', error);
     throw error;
   }
 }
@@ -628,7 +604,6 @@ export async function pickFiles(): Promise<PickResult> {
             continue;
           }
         } else {
-          console.warn(`File ${fileName} is too large, skipping`);
           warnings.push(`"${fileName}" is too large and was skipped.`);
           continue;
         }
@@ -653,7 +628,6 @@ export async function pickFiles(): Promise<PickResult> {
 
     return { attachments, warnings };
   } catch (error) {
-    console.error('Error picking files:', error);
     throw error;
   }
 }

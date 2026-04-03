@@ -1,9 +1,5 @@
 import { streamNdjson } from '@/utils/ndjson';
 
-jest.mock('@/utils/diagnostics', () => ({
-  diagLog: jest.fn(),
-}));
-
 describe('streamNdjson transport errors', () => {
   const originalXhr = global.XMLHttpRequest;
 

@@ -368,10 +368,6 @@ describe('apple IAP subscription helpers', () => {
     expect(latestHookState?.error).toBe(
       'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.'
     );
-    expect(latestHookState?.diagnostics?.summary.appleEnvironment).toBe('Sandbox');
-    expect(latestHookState?.diagnostics?.summary.subscriptionApiBase).toBeNull();
-    expect(latestHookState?.diagnostics?.summary.subscriptionApiTarget).toBe('(missing)');
-    expect(latestHookState?.diagnostics?.summary.isLoopbackBackend).toBe(false);
 
     act(() => {
       tree!.unmount();
@@ -395,13 +391,6 @@ describe('apple IAP subscription helpers', () => {
     expect(latestHookState?.error).toBe(
       'Apple IAP sync must use https://api.pryv.ai. This build is pointing to a local backend.'
     );
-    expect(latestHookState?.diagnostics?.summary.subscriptionApiBase).toBe(
-      'http://127.0.0.1:5002'
-    );
-    expect(latestHookState?.diagnostics?.summary.subscriptionApiTarget).toBe(
-      '127.0.0.1'
-    );
-    expect(latestHookState?.diagnostics?.summary.isLoopbackBackend).toBe(true);
 
     act(() => {
       tree!.unmount();
@@ -437,7 +426,6 @@ describe('apple IAP subscription helpers', () => {
 
     expect(mockPurchaseUpdatedListenerRegistrationStates).toEqual([true]);
     expect(mockPurchaseErrorListenerRegistrationStates).toEqual([true]);
-    expect(latestHookState?.diagnostics?.summary.purchaseListenersReady).toBe(true);
     expect(mockPurchaseUpdatedCallback).not.toBeNull();
     expect(mockPurchaseErrorCallback).not.toBeNull();
 
@@ -465,9 +453,6 @@ describe('apple IAP subscription helpers', () => {
 
     expect(mockInitConnection).toHaveBeenCalledTimes(2);
     expect(latestHookState?.error).toBeNull();
-    expect(latestHookState?.diagnostics?.summary.storeKitConnection).toBe(
-      'connected'
-    );
     expect(latestHookState?.productCatalog).toEqual([
       expect.objectContaining({
         productId: 'pryv.basic',
@@ -502,12 +487,6 @@ describe('apple IAP subscription helpers', () => {
     expect(latestHookState?.error).toBe(
       'We did not receive a purchase update from the App Store. Please try again.'
     );
-    expect(latestHookState?.diagnostics?.summary.purchasePhase).toBe('idle');
-    expect(
-      latestHookState?.diagnostics?.events.some((event) =>
-        event.message.includes('Purchase timed out waiting for a StoreKit purchase update')
-      )
-    ).toBe(true);
 
     act(() => {
       tree!.unmount();
@@ -726,7 +705,8 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    expect(latestHookState?.diagnostics?.summary.purchaseListenersReady).toBe(false);
+    expect(mockPurchaseUpdatedCallback).toBeNull();
+    expect(mockPurchaseErrorCallback).toBeNull();
     expect(mockEndConnection).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -737,7 +717,6 @@ describe('apple IAP subscription helpers', () => {
 
     expect(mockPurchaseUpdatedListenerRegistrationStates).toEqual([true, true]);
     expect(mockPurchaseErrorListenerRegistrationStates).toEqual([true, true]);
-    expect(latestHookState?.diagnostics?.summary.purchaseListenersReady).toBe(true);
     expect(mockPurchaseUpdatedCallback).not.toBeNull();
 
     act(() => {
@@ -827,7 +806,6 @@ describe('apple IAP subscription helpers', () => {
         productId: 'pryv.basic',
       })
     );
-    expect(latestHookState?.diagnostics?.summary.transactionEnvironment).toBe('Mars');
 
     act(() => {
       tree!.unmount();
@@ -860,15 +838,6 @@ describe('apple IAP subscription helpers', () => {
 
     expect(latestHookState?.error).toBe(
       'Apple purchase verification used the Production environment, but the transaction looks like Sandbox. Update the Apple IAP environment for this build, then refresh again.'
-    );
-    expect(latestHookState?.diagnostics?.summary.requestedEnvironment).toBe('Production');
-    expect(latestHookState?.diagnostics?.summary.detectedEnvironment).toBe('Sandbox');
-    expect(latestHookState?.diagnostics?.summary.retriedEnvironment).toBe('Sandbox');
-    expect(latestHookState?.diagnostics?.summary.attemptedEnvironments).toBe(
-      'Production, Sandbox'
-    );
-    expect(latestHookState?.diagnostics?.summary.verificationStatus).toBe(
-      'invalid_certificate'
     );
 
     act(() => {

@@ -20,7 +20,7 @@ If the backend ties “generation lifetime” to the streaming connection (or on
 
 ## Evidence (production)
 
-### Device diagnostics (iOS production build)
+### Device troubleshooting (iOS production build)
 Backgrounded request shows:
 
 - `ndjson.error` with:

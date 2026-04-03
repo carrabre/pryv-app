@@ -76,7 +76,7 @@ app.get('/user-hash', async (req, res) => {
     return res.json({ userHash })
     
   } catch (error) {
-    console.error('Signature verification error:', error)
+
     return res.status(500).json({ error: 'Signature verification failed' })
   }
 })
@@ -155,9 +155,9 @@ curl -v "http://localhost:5002/user-hash?walletAddress=${WALLET}&message=${MESSA
 - Log both messages on backend to compare
 
 ```typescript
-console.log('Received message:', message)
-console.log('Message length:', message.length)
-console.log('Message bytes:', Buffer.from(message).toString('hex'))
+
+
+
 ```
 
 ### Issue 2: Signature sometimes valid, sometimes invalid
@@ -230,7 +230,7 @@ app.get('/user-hash', async (req, res) => {
     }
     
     // 4. Verify EIP-191 signature
-    console.log('Verifying signature for:', walletAddress)
+
     const isValid = await verifyMessage({
       address: walletAddress as Address,
       message: message as string,
@@ -238,7 +238,7 @@ app.get('/user-hash', async (req, res) => {
     })
     
     if (!isValid) {
-      console.warn('Invalid signature attempt:', { walletAddress, message: message.substring(0, 50) })
+
       return res.status(401).json({ error: 'Invalid signature' })
     }
     
@@ -251,12 +251,12 @@ app.get('/user-hash', async (req, res) => {
       .update(walletAddress.toLowerCase())
       .digest('hex')
     
-    console.log('User authenticated:', { walletAddress, userHash })
+
     
     return res.json({ userHash })
     
   } catch (error) {
-    console.error('Signature verification error:', error)
+
     return res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -267,7 +267,7 @@ setInterval(() => {
 }, 60 * 60 * 1000)
 
 app.listen(5002, () => {
-  console.log('Server running on http://localhost:5002')
+
 })
 ```
 

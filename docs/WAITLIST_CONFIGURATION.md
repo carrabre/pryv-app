@@ -101,7 +101,7 @@ From `app/beta-waitlist.tsx`:
 // Redirect to login if not authenticated
 useEffect(() => {
   if (!isAuthenticated) {
-    console.log('🔒 [WAITLIST] Not authenticated, redirecting to login');
+
     router.replace('/login');
   }
 }, [isAuthenticated]);
@@ -109,7 +109,7 @@ useEffect(() => {
 // Redirect to chat if waitlist is disabled
 useEffect(() => {
   if (isAuthenticated && !WAITLIST_ENABLED) {
-    console.log('⚠️ [WAITLIST] Waitlist disabled, redirecting to chat');
+
     router.replace('/chat');
   }
 }, [isAuthenticated]);

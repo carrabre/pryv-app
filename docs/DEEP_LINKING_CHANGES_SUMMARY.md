@@ -80,7 +80,7 @@ This document summarizes all changes made to implement proper deep linking for S
 ```typescript
 // Handle payment success (pryvapp://payment/success)
 if (hostname === 'payment' && path === '/success') {
-  console.log('✅ [LAYOUT] Payment successful, session:', queryParams?.session_id);
+
   Alert.alert(
     'Payment Successful!',
     'Your subscription has been activated.',
@@ -89,7 +89,7 @@ if (hostname === 'payment' && path === '/success') {
 }
 // Handle payment cancel (pryvapp://payment/cancel)
 else if (hostname === 'payment' && path === '/cancel') {
-  console.log('⚠️ [LAYOUT] Payment cancelled');
+
   Alert.alert(
     'Payment Cancelled',
     'You can subscribe anytime from the subscription page.',

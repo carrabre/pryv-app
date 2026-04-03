@@ -59,7 +59,6 @@ export function usePiiSettings(userId?: string): UsePiiSettingsReturn {
     try {
       await AsyncStorage.setItem(storageKey, JSON.stringify(next));
     } catch (error) {
-      console.error('Failed to save PII settings:', error);
     }
   }, [applySettings, storageKey]);
 
@@ -86,7 +85,6 @@ export function usePiiSettings(userId?: string): UsePiiSettingsReturn {
       }
       applySettings(getDefaultSettings());
     } catch (error) {
-      console.error('Failed to load PII settings:', error);
       applySettings(getDefaultSettings());
     } finally {
       setIsLoading(false);

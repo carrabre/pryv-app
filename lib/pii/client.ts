@@ -73,19 +73,6 @@ export async function piiPreview(
   }
 
   const body = JSON.stringify(payload);
-  console.log('🛡️ [PII] Preview request:', {
-    url,
-    requestId: options.requestId,
-    bodyBytes: body.length,
-    hasImages: Boolean((payload as any)?.images?.length),
-    imageCount: (payload as any)?.images?.length || 0,
-    hasPdfs: Boolean((payload as any)?.pdfs?.length),
-    pdfCount: (payload as any)?.pdfs?.length || 0,
-    hasCsvs: Boolean((payload as any)?.csvs?.length),
-    csvCount: (payload as any)?.csvs?.length || 0,
-    modelId: (payload as any)?.modelId,
-    provider: (payload as any)?.provider,
-  });
 
   const res = await fetch(url, {
     method: 'POST',
@@ -94,7 +81,6 @@ export async function piiPreview(
   });
 
   if (!res.ok) {
-    console.warn('🛡️ [PII] Preview failed:', { status: res.status, statusText: res.statusText });
     await handleErrorResponse(res);
   }
 

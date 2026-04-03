@@ -1001,7 +1001,7 @@ translateX.value = withTiming(100, { duration: 300 });
    <Image
      source={{ uri: imageUrl }}
      defaultSource={require('@/assets/images/placeholder.png')}
-     onError={() => console.warn('Image failed to load')}
+
    />
    ```
 

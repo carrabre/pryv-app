@@ -11,7 +11,6 @@ import {
   buildWalletAuthHeaders,
 } from '@/utils/api';
 import type { PiiSegment } from '@/utils/piiSegments';
-import { diagLog } from '@/utils/diagnostics';
 
 export interface ChatSummary {
   id: string;
@@ -218,7 +217,6 @@ export function useChatHistory(
       return;
     }
 
-    console.log('🔄 [CHAT HISTORY] Active user changed, clearing in-memory chat cache');
     lastResetUserRef.current = nextUser;
     historyRequestRef.current = null;
     lastFetchedUserRef.current = null;
@@ -282,7 +280,6 @@ export function useChatHistory(
   const fetchChatHistory = useCallback(async (uid: string, options?: { force?: boolean }) => {
     if (!uid) return;
     if (activeUserRef.current !== uid) {
-      console.log('⚠️ [CHAT HISTORY] Ignoring fetch for inactive user');
       return;
     }
 
@@ -294,12 +291,10 @@ export function useChatHistory(
       lastFetchedUserRef.current === uid &&
       now - lastFetchedAtRef.current < MIN_FETCH_INTERVAL_MS
     ) {
-      console.log('ℹ️  [CHAT HISTORY] Recently fetched, skipping duplicate request');
       return;
     }
 
     if (historyRequestRef.current) {
-      console.log('ℹ️  [CHAT HISTORY] Fetch already in progress, reusing promise');
       return historyRequestRef.current;
     }
 
@@ -319,13 +314,8 @@ export function useChatHistory(
         authMessage = buildAuthMessage('chat_history_read');
         signature = await signMessage!(authMessage);
       } catch (err: any) {
-        console.warn(
-          '⚠️ [CHAT HISTORY] Failed to sign auth message, falling back to unsigned fetch:',
-          err
-        );
       }
     } else {
-      console.log('ℹ️  [CHAT HISTORY] Wallet auth not ready, using unsigned history fetch');
     }
 
     const requestUrl = new URL(url);
@@ -344,19 +334,6 @@ export function useChatHistory(
         : {}),
     };
 
-    console.log('🛰️ [CHAT HISTORY] Outgoing history request', {
-      method: 'GET',
-      requestUrl: requestUrl.toString(),
-      headers: requestHeaders,
-      auth:
-        resolvedWalletAddress && authMessage && signature
-          ? {
-              walletAddress: resolvedWalletAddress,
-              authMessage,
-              signature,
-            }
-          : null,
-    });
 
     const requestPromise = (async () => {
       const isActiveUser = () => activeUserRef.current === uid;
@@ -375,7 +352,6 @@ export function useChatHistory(
         }
 
         try {
-          console.log('📜 [CHAT HISTORY] Fetching chat history');
 
           const res = await fetch(requestUrl.toString(), {
             method: 'GET',
@@ -387,7 +363,6 @@ export function useChatHistory(
           if (!res.ok) {
             const transient = res.status === 429 || res.status >= 500;
             const errorMessage = `Failed to load chat history (${res.status})`;
-            console.error('❌ [CHAT HISTORY] Server returned error:', { status: res.status });
 
             if (transient) {
               lastError = new Error(errorMessage);
@@ -403,7 +378,6 @@ export function useChatHistory(
             throw new Error('Chat history response was not valid JSON');
           }
 
-          console.log('✅ [CHAT HISTORY] Successfully loaded', data.length, 'chats');
           if (!isActiveUser()) {
             return;
           }
@@ -470,7 +444,6 @@ export function useChatHistory(
   const fetchChat = useCallback(
     async (uid: string, chatId: string): Promise<ChatPayload | null> => {
       if (activeUserRef.current !== uid) {
-        console.log('⚠️ [CHAT HISTORY] Ignoring chat fetch for inactive user');
         return null;
       }
       try {
@@ -490,12 +463,8 @@ export function useChatHistory(
             authMessage = buildAuthMessage('chat_read');
             signature = await signMessage!(authMessage);
           } catch {
-            console.warn(
-              '⚠️ [CHAT HISTORY] Failed to sign chat fetch auth, falling back to unsigned request'
-            );
           }
         } else {
-          console.log('ℹ️  [CHAT HISTORY] Wallet auth not ready, using unsigned chat fetch');
         }
 
         const requestUrl = new URL(url);
@@ -505,8 +474,6 @@ export function useChatHistory(
           attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
         }
 
-        console.log('💬 [CHAT HISTORY] Fetching individual chat');
-        void diagLog('chat.fetch_chat.start', { chatId, hasUserId: Boolean(uid) });
 
         const res = await fetch(requestUrl.toString(), {
           method: 'GET',
@@ -523,16 +490,9 @@ export function useChatHistory(
         });
 
         const responseText = await res.text();
-        void diagLog('chat.fetch_chat.response', {
-          chatId,
-          status: res.status,
-          ok: res.ok,
-          bytes: responseText.length,
-        });
 
         if (!res.ok) {
           const transient = res.status === 429 || res.status >= 500;
-          console.error('❌ [CHAT HISTORY] Server returned error:', { status: res.status });
           if (transient) {
             throw new Error(`Retryable chat fetch error (${res.status})`);
           }
@@ -545,15 +505,9 @@ export function useChatHistory(
         } catch {
           throw new Error('Chat response was not valid JSON');
         }
-        console.log(
-          '✅ [CHAT HISTORY] Successfully loaded chat with',
-          data.messages?.length || 0,
-          'messages'
-        );
         if (!isActiveUser()) {
           return null;
         }
-        void diagLog('chat.fetch_chat.parsed', { chatId, messageCount: data.messages?.length || 0 });
         if (chatId && data?.piiParameters) {
           setPiiParametersByChatId((prev) => ({
             ...prev,
@@ -565,12 +519,6 @@ export function useChatHistory(
         }
         return data as ChatPayload;
       } catch (err: any) {
-        console.error('❌ [CHAT HISTORY] Error fetching chat:', err);
-        void diagLog('chat.fetch_chat.error', {
-          chatId,
-          errorMessage: err?.message,
-          errorName: err?.name,
-        });
         if (activeUserRef.current === uid) {
           setError(err.message || 'Failed to load chat');
         }
@@ -605,12 +553,8 @@ export function useChatHistory(
           authMessage = buildAuthMessage('chat_history_write');
           signature = await signMessage!(authMessage);
         } catch {
-          console.warn(
-            '⚠️ [CHAT HISTORY] Failed to sign pin update auth, falling back to unsigned request'
-          );
         }
       } else {
-        console.log('ℹ️  [CHAT HISTORY] Wallet auth not ready, using unsigned pin update');
       }
 
       const requestBody: Record<string, string> = {
@@ -688,7 +632,6 @@ export function useChatHistory(
       lastFetchedAtRef.current = 0;
       if (activeUserRef.current === uid) {
         void fetchChatHistory(uid, { force: true }).catch((err) => {
-          console.warn('⚠️ [CHAT HISTORY] Failed to refresh after pin update:', err);
         });
       }
 

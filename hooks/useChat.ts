@@ -9,7 +9,6 @@ import {
   type NdjsonHttpError,
   isRecoverableNdjsonTransportError,
 } from '@/utils/ndjson';
-import { diagLog } from '@/utils/diagnostics';
 import { buildTeeEnclaveUrl, MAX_VIDEO_FILES, MAX_VISION_IMAGES } from '@/constants/api';
 import {
   attachWalletQueryAuth,
@@ -384,7 +383,6 @@ export function useChat({
     }
 
     identityKeyRef.current = identityKey;
-    console.log('🔄 [CHAT] Auth identity changed, resetting chat state');
 
     // Invalidate and abort anything still tied to the previous identity.
     requestTokenRef.current += 1;
@@ -444,7 +442,6 @@ export function useChat({
 
       if (hasVideos) {
         if (!sanitizedPiiSettings.skipAll) {
-          console.log('🛡️ [CHAT] Forcing PII redaction OFF for video upload');
         }
         sanitizedPiiSettings.skipAll = true;
       }
@@ -457,22 +454,18 @@ export function useChat({
 
       if (hasImages && !isVisionModel(effectiveModelId)) {
         effectiveModelId = ensureVisionModel(modelId);
-        console.log(`🔄 [CHAT] Auto-switched to ${getModel(effectiveModelId).name} for image support`);
       }
 
       if (hasPdfs && !supportsPdf(effectiveModelId)) {
         effectiveModelId = DEFAULT_PDF_MODEL;
-        console.log(`🔄 [CHAT] Auto-switched to ${getModel(effectiveModelId).name} for PDF support`);
       }
 
       if (webSearch && !modelSupportsWebSearch(effectiveModelId)) {
         effectiveModelId = DEFAULT_WEB_SEARCH_MODEL;
-        console.log(`🔄 [CHAT] Auto-switched to ${getModel(effectiveModelId).name} for web search support`);
       }
 
       if (hasVideos && !supportsVideo(effectiveModelId)) {
         effectiveModelId = DEFAULT_VIDEO_MODEL;
-        console.log(`🔄 [CHAT] Auto-switched to ${getModel(effectiveModelId).name} for video support`);
       }
 
       const model = getModel(effectiveModelId);
@@ -486,7 +479,6 @@ export function useChat({
         }));
 
       if (attachments.filter((a) => a.type === 'image').length > MAX_VISION_IMAGES) {
-        console.warn('⚠️ [CHAT] Too many images attached, trimming to server limit');
       }
 
       const pdfAttachments = attachments
@@ -647,11 +639,6 @@ export function useChat({
       }
 
       runtime.setStatusIfActive('submitted');
-      void diagLog('chat.request.resume_lookup_start', {
-        chatId: requestChatId,
-        requestId: resolvedRequestId,
-        jobId: resumedJobId,
-      });
 
       const lookupStartAt = Date.now();
       const lookupDelayMs = [150, 250, 500, 750, 1000, 1500, 2000, 2500];
@@ -698,13 +685,6 @@ export function useChat({
             };
           }
 
-          void diagLog('chat.request.resume_lookup_error', {
-            chatId: requestChatId,
-            requestId: resolvedRequestId,
-            jobId: resumedJobId,
-            errorMessage:
-              error instanceof Error ? error.message : 'resume_lookup_failed',
-          });
           return {
             kind: 'needs_reconcile',
             requestId: resolvedRequestId,
@@ -721,12 +701,6 @@ export function useChat({
       }
 
       if (!snapshot) {
-        void diagLog('chat.request.resume_lookup_missing', {
-          chatId: requestChatId,
-          requestId: resolvedRequestId,
-          jobId: resumedJobId,
-          msSinceStart: Date.now() - lookupStartAt,
-        });
         return {
           kind: 'needs_reconcile',
           requestId: resolvedRequestId,
@@ -743,14 +717,6 @@ export function useChat({
         assistantMessageId: snapshot.assistantMessageId,
       });
 
-      void diagLog('chat.request.resume_lookup_hit', {
-        chatId: requestChatId,
-        requestId: resolvedRequestId,
-        jobId: resumedJobId,
-        status: snapshot.status,
-        outputLength: snapshot.output?.length ?? 0,
-        msSinceStart: Date.now() - lookupStartAt,
-      });
 
       if (snapshot.status === 'failed') {
         return {
@@ -784,13 +750,6 @@ export function useChat({
           { userId: resolvedUserId }
         );
       } catch (error) {
-        void diagLog('chat.request.resume_stream_unavailable', {
-          chatId: requestChatId,
-          requestId: resolvedRequestId,
-          jobId: resumedJobId,
-          errorMessage:
-            error instanceof Error ? error.message : 'resume_stream_unavailable',
-        });
         return {
           kind: 'needs_reconcile',
           requestId: resolvedRequestId,
@@ -800,12 +759,6 @@ export function useChat({
       }
 
       runtime.setStatusIfActive('streaming');
-      void diagLog('chat.request.resume_stream_start', {
-        chatId: requestChatId,
-        requestId: resolvedRequestId,
-        jobId: snapshot.jobId,
-        outputLength: snapshot.output?.length ?? 0,
-      });
 
       try {
         await runtime.consumeNdjsonStream(
@@ -1077,13 +1030,11 @@ export function useChat({
       preferAsync: preferAsyncOverride,
     }: SendPromptOptions): Promise<SendPromptResult | void> => {
       if (limitInfo?.limitReached) {
-        console.warn('🚫 [CHAT] Usage limit reached, blocking new prompt submission');
         throw new Error('Usage limit reached');
       }
 
       const resolvedUserId = userId || promptPayload.userId;
       if (!resolvedUserId || resolvedUserId.length < 10) {
-        console.error('❌ [CHAT] Cannot send prompt: userId not ready');
         throw new Error('Cannot send prompt: userId not ready');
       }
 
@@ -1095,13 +1046,6 @@ export function useChat({
       const requestStartedAt = Date.now();
       let jobId: string | undefined;
       let loggedFirstToken = false;
-      void diagLog('chat.request.start', {
-        chatId: requestChatId,
-        requestId: resolvedRequestId,
-        modelId: promptPayload.modelId,
-        provider: promptPayload.provider,
-        tools: promptPayload.tools,
-      });
       const setStatusIfActive = (nextStatus: ChatStatus) => {
         setStatus((current) => (isChatActive() && isRequestActive() ? nextStatus : current));
       };
@@ -1394,7 +1338,6 @@ export function useChat({
       try {
         const promptUrl = buildTeeEnclaveUrl('/prompt');
         if (!promptUrl) {
-          console.error('❌ [CHAT] TEE enclave URL not configured');
           throw new Error('TEE enclave URL not configured');
         }
 
@@ -1404,38 +1347,20 @@ export function useChat({
           typeof preferAsyncOverride === 'boolean' ? preferAsyncOverride : false;
         const expectAsyncAcceptance = preferAsync;
 
-        void diagLog('chat.request.headers', {
-          chatId: requestChatId,
-          requestId: resolvedRequestId,
-          preferAsync,
-        });
 
         await new Promise((resolve) => setTimeout(resolve, 100));
         // If the user pressed Stop during the submit->streaming transition, bail immediately.
         if (!isChatActive() || !isRequestActive() || controller.signal.aborted) {
-          void diagLog('chat.request.bail_before_streaming', {
-            chatId: requestChatId,
-            requestId: resolvedRequestId,
-            isChatActive: isChatActive(),
-            isRequestActive: isRequestActive(),
-            aborted: controller.signal.aborted,
-          });
           markRequestDone();
           return;
         }
         setStatusIfActive('streaming');
-        void diagLog('chat.request.streaming_start', {
-          chatId: requestChatId,
-          requestId: resolvedRequestId,
-        });
 
         const resolvedWalletAddress = walletAddress?.trim();
         if (!resolvedWalletAddress) {
-          console.error('❌ [CHAT] Cannot send prompt: walletAddress not ready');
           throw new Error('Cannot send prompt: walletAddress not ready');
         }
         if (!signMessage) {
-          console.error('❌ [CHAT] Cannot send prompt: signMessage not available');
           throw new Error('Cannot send prompt: signMessage not available');
         }
         const authMessage = buildAuthMessage('prompt');
@@ -1455,9 +1380,6 @@ export function useChat({
 
         const videoAttachments = userMessage.attachments?.filter((a) => a.type === 'video') || [];
         if (videoAttachments.length > MAX_VIDEO_FILES) {
-          console.warn(
-            `⚠️ [CHAT] Too many video attachments (${videoAttachments.length}); only the first ${MAX_VIDEO_FILES} will be sent.`
-          );
         }
 
         const { message, modelId, userId: _payloadUserId, chatId: _payloadChatId, ...restPayload } =
@@ -1505,11 +1427,6 @@ export function useChat({
 
             if (obj?.jobId && typeof obj.jobId === 'string') {
               jobId = obj.jobId;
-              void diagLog('chat.request.job_meta', {
-                chatId: requestChatId,
-                requestId: resolvedRequestId,
-                jobId,
-              });
               onJobMeta?.({
                 requestId: resolvedRequestId,
                 chatId: requestChatId,
@@ -1561,12 +1478,6 @@ export function useChat({
               hapticStreamTickThrottled();
               if (!loggedFirstToken) {
                 loggedFirstToken = true;
-                void diagLog('chat.request.first_token', {
-                  chatId: requestChatId,
-                  requestId: resolvedRequestId,
-                  msSinceStart: Date.now() - requestStartedAt,
-                  jobId,
-                });
               }
               const tokens = Array.isArray(obj.w)
                 ? obj.w.map((t: any) => String(t ?? ''))
@@ -1575,15 +1486,6 @@ export function useChat({
               if (lastStreamTokenAt) {
                 const gapMs = now - lastStreamTokenAt;
                 if (gapMs >= STREAM_TOKEN_GAP_LOG_MS) {
-                  void diagLog('chat.stream.token_gap', {
-                    chatId: requestChatId,
-                    requestId: resolvedRequestId,
-                    jobId,
-                    ms: gapMs,
-                    msSinceStart: now - requestStartedAt,
-                    tokens: tokens.length,
-                    contentLength: streamContent.length,
-                  });
                 }
               }
               lastStreamTokenAt = now;
@@ -1594,13 +1496,6 @@ export function useChat({
 
             if (obj.complete) {
               handleStreamComplete(obj.assistantMessage);
-              void diagLog('chat.request.complete', {
-                chatId: requestChatId,
-                requestId: resolvedRequestId,
-                msSinceStart: Date.now() - requestStartedAt,
-                hadTokens: loggedFirstToken,
-                jobId,
-              });
               return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
             }
 
@@ -1614,11 +1509,6 @@ export function useChat({
                   assistantMessageId: obj.assistantMessageId,
                 });
               }
-              void diagLog('chat.request.accepted', {
-                chatId: requestChatId,
-                requestId: resolvedRequestId,
-                jobId: typeof obj?.jobId === 'string' ? obj.jobId : jobId,
-              });
               markRequestDone();
               return { mode: 'async' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
             }
@@ -1639,14 +1529,8 @@ export function useChat({
                 usdSpentInPeriod:
                   obj.usdSpentInPeriod ?? obj.usd_spent_in_period ?? undefined,
               };
-              console.warn('🚫 [CHAT] Usage limit reached:', usageLimit);
               setLimitInfo(usageLimit);
               markRequestDone();
-              void diagLog('chat.request.limit_reached', {
-                chatId: requestChatId,
-                requestId: resolvedRequestId,
-                jobId,
-              });
               return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
             }
 
@@ -1665,18 +1549,11 @@ export function useChat({
                 markRequestDone();
                 return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
               }
-              console.error('❌ [CHAT] Stream error:', obj.error);
               hapticErrorOnce();
               streamContent = '';
               abortStream();
               setStatusIfActive('error');
               setDataStreamIfActive(null);
-              void diagLog('chat.request.error', {
-                chatId: requestChatId,
-                requestId: resolvedRequestId,
-                jobId,
-                error: typeof obj.error === 'string' ? obj.error : 'stream_error',
-              });
               throw createPromptFailureError(
                 normalizePromptFailure({
                   error: {
@@ -1693,23 +1570,11 @@ export function useChat({
 
           if (streamContent) {
             handleStreamComplete();
-            void diagLog('chat.request.ended_with_content', {
-              chatId: requestChatId,
-              requestId: resolvedRequestId,
-              jobId,
-              msSinceStart: Date.now() - requestStartedAt,
-            });
             return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
           }
 
           if (jobId && !loggedFirstToken) {
             markRequestDone();
-            void diagLog('chat.request.async_mode', {
-              chatId: requestChatId,
-              requestId: resolvedRequestId,
-              jobId,
-              msSinceStart: Date.now() - requestStartedAt,
-            });
             return { mode: 'async' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
           }
 
@@ -1769,36 +1634,12 @@ export function useChat({
 
         if (error.name === 'AbortError') {
           if (requestStoppedByUser) {
-            void diagLog('chat.request.stopped', {
-              chatId: requestChatId,
-              requestId: resolvedRequestId,
-              jobId,
-              msSinceStart: Date.now() - requestStartedAt,
-              hadPartialContent: userStopHadPartialContent,
-            });
             return;
           }
 
-          console.log('Request aborted');
-          void diagLog('chat.request.aborted', {
-            chatId: requestChatId,
-            requestId: resolvedRequestId,
-            jobId,
-            msSinceStart: Date.now() - requestStartedAt,
-          });
           return await attemptInterruptedRecovery();
         } else {
           if (isRecoverableNdjsonTransportError(error)) {
-            console.warn('⚠️ [CHAT] Recoverable transport interruption while awaiting prompt response');
-            void diagLog('chat.request.transport_interrupted', {
-              chatId: requestChatId,
-              requestId: resolvedRequestId,
-              jobId,
-              kind: error.kind,
-              status: error.status,
-              hadData: error.hadData,
-              recoverable: error.recoverable,
-            });
 
             return await attemptInterruptedRecovery();
           }
@@ -1812,19 +1653,8 @@ export function useChat({
             ? error
             : createPromptFailureError(promptFailure);
 
-          console.error('Chat error:', error);
           hapticErrorOnce();
           setStatusIfActive('error');
-          void diagLog('chat.request.exception', {
-            chatId: requestChatId,
-            requestId: resolvedRequestId,
-            jobId: promptFailure.jobId || jobId,
-            errorName: normalizedError.name,
-            errorMessage: promptFailure.userMessage,
-            rawErrorMessage: promptFailure.rawMessage,
-            statusCode: promptFailure.statusCode,
-            code: promptFailure.code,
-          });
           error = normalizedError;
         }
         setDataStreamIfActive(null);
@@ -1853,7 +1683,6 @@ export function useChat({
       const { attachments = [], webSearch = false } = options;
       const trimmedPrompt = prompt.trim();
       if (!trimmedPrompt && attachments.length === 0) {
-        console.warn('⚠️ [CHAT] No prompt or attachments provided');
         return;
       }
 
@@ -1863,28 +1692,14 @@ export function useChat({
       );
 
       if (sanitizedPiiSettings.skipAll) {
-        console.log('🛡️ [CHAT] User opted out of PII redaction for this request');
       } else {
-        console.log(
-          '🛡️ [CHAT] Redacting PII entities:',
-          sanitizedPiiSettings.entities.length
-        );
       }
 
-      console.log('🚀 [CHAT] Starting chat request:', {
-        modelId: promptPayload.modelId,
-        attachmentsCount: attachments.length,
-        webSearch,
-        piiRedactionEnabled: !sanitizedPiiSettings.skipAll,
-        piiEntityCount: sanitizedPiiSettings.entities.length,
-      });
 
       if (webSearch) {
-        console.log('🌐 [CHAT] Web search is ENABLED');
       }
 
       if (attachments.length > 0) {
-        console.log('📎 [CHAT] Processing attachments:', attachments.length);
       }
 
       await sendPromptRequest({ promptPayload, userMessage });
@@ -1914,7 +1729,6 @@ export function useChat({
 
   const loadChat = useCallback((newChatId: string, newMessages: ChatMessage[]) => {
     const dedupedMessages = dedupeMessagesById(newMessages);
-    console.log('📂 [CHAT] Loading chat:', newChatId, 'with', dedupedMessages.length, 'messages');
     activeChatIdRef.current = newChatId;
     setChatId(newChatId);
     setMessages(dedupedMessages);
@@ -1923,7 +1737,6 @@ export function useChat({
   }, []);
 
   const startNewChat = useCallback(() => {
-    console.log('✨ [CHAT] Starting new chat');
     const newId = generateId();
     activeChatIdRef.current = newId;
     setChatId(newId);

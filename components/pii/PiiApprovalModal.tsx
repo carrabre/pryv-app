@@ -1137,7 +1137,6 @@ export function PiiApprovalModal({
       if (!supported) return;
       await Linking.openURL(url);
     } catch (error) {
-      console.error('Failed to open URL', error);
     }
   };
 
