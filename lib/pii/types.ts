@@ -1,4 +1,5 @@
 import type { PiiEntity } from '@/constants/pii';
+import type { ReasoningConfig } from '@/lib/ai/reasoning';
 
 export type PiiRedactionModality = 'text' | 'image' | 'pdf' | 'csv';
 
@@ -80,6 +81,7 @@ export interface PromptRequestBase {
   context?: string;
   message: PromptMessage;
   modelId: string;
+  reasoning?: ReasoningConfig;
   provider: string;
   userId: string;
   chatId: string;
@@ -125,6 +127,7 @@ export interface PiiPreviewResponse {
   preview: {
     provider: string | null;
     modelId: string;
+    reasoning?: ReasoningConfig;
     cleanPrompt: string;
     contentForModel: unknown;
     normalizedTools?: Array<{ type: string }> | null;

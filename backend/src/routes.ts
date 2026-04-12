@@ -14,8 +14,9 @@ import {
 import { getJobEmitter, runJob } from './jobs.js';
 import { setNdjsonHeaders, writeNdjson } from './ndjson.js';
 import {
+  GPT_5_4_REASONING_EFFORTS,
   getSupportedModel,
-  isSupportedModelId,
+  normalizeSupportedModelSelection,
   SUPPORTED_MODEL_IDS,
   SUPPORTED_MODELS,
   SUPPORTED_MODELS_LAST_UPDATED,
@@ -131,8 +132,14 @@ export function buildRouter() {
     const createdAt = payload.message?.createdAt || Date.now();
     const promptText = String(payload.message?.content ?? '').trim();
     const requestedModelId = String((payload as any)?.modelId ?? '').trim();
+    const requestedReasoning = (payload as any)?.reasoning;
 
-    if (!requestedModelId || !isSupportedModelId(requestedModelId)) {
+    const normalizedSelection = normalizeSupportedModelSelection(
+      requestedModelId,
+      requestedReasoning
+    );
+
+    if (!requestedModelId || !normalizedSelection.modelId) {
       res.status(400).json({
         code: 'unsupported_model',
         cause: 'Model is not supported',
@@ -141,7 +148,17 @@ export function buildRouter() {
       return;
     }
 
-    const supportedModel = getSupportedModel(requestedModelId)!;
+    if (normalizedSelection.invalidReasoning) {
+      res.status(400).json({
+        code: 'invalid_reasoning',
+        cause: 'Invalid reasoning.effort',
+        modelId: normalizedSelection.modelId,
+        supportedEfforts: GPT_5_4_REASONING_EFFORTS,
+      });
+      return;
+    }
+
+    const supportedModel = getSupportedModel(normalizedSelection.modelId)!;
     const requestedTools = Array.isArray((payload as any)?.tools)
       ? (payload as any).tools
       : [];
@@ -161,6 +178,11 @@ export function buildRouter() {
     }
 
     (payload as any).modelId = supportedModel.id;
+    if (normalizedSelection.reasoning) {
+      (payload as any).reasoning = normalizedSelection.reasoning;
+    } else {
+      delete (payload as any).reasoning;
+    }
     (payload as any).provider = supportedModel.provider;
 
     // Persist the user message immediately so it exists even if the stream dies.

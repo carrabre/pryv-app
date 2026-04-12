@@ -30,6 +30,7 @@ import { MessageActions } from '@/components/chat/MessageActions';
 import { MultimodalInput } from '@/components/chat/MultimodalInput';
 import { Greeting } from '@/components/chat/Greeting';
 import { ModelSelector } from '@/components/chat/ModelSelector';
+import { Gpt54ThinkingSelector } from '@/components/chat/Gpt54ThinkingSelector';
 import { PiiSettingsModal } from '@/components/chat/PiiSettingsModal';
 import { ChatDrawer, type ChatDrawerPanel } from '@/components/ChatDrawer';
 import { AuthSheet } from '@/components/AuthSheet';
@@ -38,6 +39,12 @@ import type { ModelId } from '@/constants/models';
 import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
 import { MAX_PDF_PAGES } from '@/constants/api';
 import type { PiiEntity, PiiSettings } from '@/constants/pii';
+import {
+  buildReasoningConfig,
+  getGpt54ReasoningEffort,
+  DEFAULT_GPT_5_4_REASONING_EFFORT,
+  type Gpt54ReasoningEffort,
+} from '@/lib/ai/reasoning';
 import type { Attachment } from '@/utils/attachments';
 import { getAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import { hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
@@ -137,6 +144,8 @@ export default function ChatScreen() {
   const [input, setInput] = useState('');
   const [draftAttachments, setDraftAttachments] = useState<Attachment[]>([]);
   const [selectedModel, setSelectedModel] = useState<ModelId>(DEFAULT_MODEL);
+  const [selectedReasoningEffort, setSelectedReasoningEffort] =
+    useState<Gpt54ReasoningEffort>(DEFAULT_GPT_5_4_REASONING_EFFORT);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [drawerPanel, setDrawerPanel] = useState<ChatDrawerPanel>('history');
   const [showPiiModal, setShowPiiModal] = useState(false);
@@ -345,11 +354,13 @@ export default function ChatScreen() {
       attachments: Attachment[],
       webSearch: boolean,
       modelId: ModelId,
+      reasoningEffort: Gpt54ReasoningEffort,
       effectivePiiSettings: PiiSettings,
       knobs: PiiPreviewKnobs
     ) => {
       const { promptPayload } = buildPromptRequest(prompt, {
         modelId,
+        reasoning: buildReasoningConfig(modelId, reasoningEffort),
         attachments,
         webSearch,
         piiSettings: effectivePiiSettings,
@@ -746,6 +757,7 @@ export default function ChatScreen() {
       attachments: Attachment[];
       webSearch: boolean;
       modelId: ModelId;
+      reasoningEffort: Gpt54ReasoningEffort;
       nextSettings: PiiSettings;
       knobs: PiiPreviewKnobs;
       preserveCurrent?: boolean;
@@ -772,6 +784,7 @@ export default function ChatScreen() {
           attachments,
           webSearch,
           modelId,
+          reasoningEffort,
           nextSettings,
           knobs
         );
@@ -820,6 +833,9 @@ export default function ChatScreen() {
         const authPayload = await buildPiiAuthPayload('pii_preview');
         const preview = await piiPreview({ ...nextDraftReq, ...authPayload }, { requestId });
         setSelectedModel(nextDraftReq.modelId as ModelId);
+        setSelectedReasoningEffort(
+          getGpt54ReasoningEffort(nextDraftReq.modelId, nextDraftReq.reasoning)
+        );
         if (persistSettings) {
           void setPiiSettings(nextSettings);
         }
@@ -861,6 +877,7 @@ export default function ChatScreen() {
       attachments: draftAttachments,
       webSearch: webSearchEnabled,
       modelId: selectedModel,
+      reasoningEffort: selectedReasoningEffort,
       nextSettings: getEffectivePiiSettings(draftAttachments),
       knobs: DEFAULT_PII_PREVIEW_KNOBS,
     });
@@ -870,6 +887,7 @@ export default function ChatScreen() {
     input,
     requestInlinePreview,
     selectedModel,
+    selectedReasoningEffort,
     webSearchEnabled,
   ]);
 
@@ -944,6 +962,7 @@ export default function ChatScreen() {
     try {
       const { promptPayload, userMessage } = buildPromptRequest(prompt, {
         modelId: selectedModel,
+        reasoning: buildReasoningConfig(selectedModel, selectedReasoningEffort),
         attachments,
         webSearch,
         piiSettings: effectivePiiSettings,
@@ -1029,11 +1048,13 @@ export default function ChatScreen() {
       nextSettings,
       nextKnobs,
       nextModelId,
+      nextReasoningEffort,
     }: {
       nextDraftText: string;
       nextSettings: PiiSettings;
       nextKnobs: PiiPreviewKnobs;
       nextModelId: ModelId;
+      nextReasoningEffort: Gpt54ReasoningEffort;
     }) => {
       const hasVideoAttachments = draftAttachments.some((attachment) => attachment.type === 'video');
       const effectiveNextSettings = hasVideoAttachments
@@ -1048,6 +1069,7 @@ export default function ChatScreen() {
         attachments: draftAttachments,
         webSearch: webSearchEnabled,
         modelId: nextModelId,
+        reasoningEffort: nextReasoningEffort,
         nextSettings: effectiveNextSettings,
         knobs: nextKnobs,
         preserveCurrent: true,
@@ -1358,6 +1380,11 @@ export default function ChatScreen() {
     }
     invalidateInlinePreview();
     setSelectedModel(modelId);
+  };
+
+  const handleSelectReasoningEffort = (effort: Gpt54ReasoningEffort) => {
+    invalidateInlinePreview();
+    setSelectedReasoningEffort(effort);
   };
 
   const handleStartEditMessage = useCallback(
@@ -2376,12 +2403,20 @@ export default function ChatScreen() {
               webSearchDisabled={!selectedModelSupportsWebSearch}
               collapsed={shouldCollapseComposer}
               headerAccessory={
-                <ModelSelector
-                  selectedModel={selectedModel}
-                  onSelectModel={handleSelectModel}
-                  disabled={status === 'streaming' || status === 'submitted'}
-                  disabledModels={webSearchEnabled ? modelsWithoutWebSearch : undefined}
-                />
+                <View style={styles.headerAccessoryControls}>
+                  <ModelSelector
+                    selectedModel={selectedModel}
+                    onSelectModel={handleSelectModel}
+                    disabled={status === 'streaming' || status === 'submitted'}
+                    disabledModels={webSearchEnabled ? modelsWithoutWebSearch : undefined}
+                  />
+                  <Gpt54ThinkingSelector
+                    selectedModel={selectedModel}
+                    selectedEffort={selectedReasoningEffort}
+                    onSelectEffort={handleSelectReasoningEffort}
+                    disabled={status === 'streaming' || status === 'submitted'}
+                  />
+                </View>
               }
             />
           </View>
@@ -2436,6 +2471,13 @@ const styles = StyleSheet.create({
     height: 40,
     alignItems: 'flex-start',
     justifyContent: 'center',
+  },
+  headerAccessoryControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
   },
   upgradePill: {
     flexDirection: 'row',

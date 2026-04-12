@@ -1,4 +1,9 @@
 export type SupportedModelProvider = 'openai' | 'xai' | 'anthropic' | 'google';
+export type Gpt54ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh';
+
+export interface ReasoningConfig {
+  readonly effort: Gpt54ReasoningEffort;
+}
 
 export interface SupportedModel {
   readonly id: string;
@@ -10,19 +15,20 @@ export interface SupportedModel {
 }
 
 export const SUPPORTED_MODELS_LAST_UPDATED = '2026-03-06';
+export const GPT_5_4_MODEL_ID = 'gpt-5.4' as const;
+export const LEGACY_GPT_5_4_PRO_MODEL_ID = 'gpt-5.4-pro' as const;
+export const GPT_5_4_REASONING_EFFORTS = [
+  'none',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+] as const satisfies readonly Gpt54ReasoningEffort[];
 
 export const SUPPORTED_MODELS = [
   {
-    id: 'gpt-5.4',
+    id: GPT_5_4_MODEL_ID,
     name: 'GPT 5.4',
-    provider: 'openai',
-    supportsVision: true,
-    supportsPdf: true,
-    supportsWebSearch: true,
-  },
-  {
-    id: 'gpt-5.4-pro',
-    name: 'GPT 5.4 Pro',
     provider: 'openai',
     supportsVision: true,
     supportsPdf: true,
@@ -64,7 +70,7 @@ export const SUPPORTED_MODELS = [
 
 export type SupportedModelId = (typeof SUPPORTED_MODELS)[number]['id'];
 
-export const DEFAULT_SUPPORTED_MODEL_ID: SupportedModelId = 'gpt-5.4';
+export const DEFAULT_SUPPORTED_MODEL_ID: SupportedModelId = GPT_5_4_MODEL_ID;
 
 export const SUPPORTED_MODEL_IDS: SupportedModelId[] = SUPPORTED_MODELS.map((model) => model.id);
 
@@ -72,8 +78,88 @@ const supportedModelMap = new Map<SupportedModelId, SupportedModel>(
   SUPPORTED_MODELS.map((model) => [model.id, model] as const)
 );
 
+export function isGpt54ReasoningEffort(value: unknown): value is Gpt54ReasoningEffort {
+  return (
+    typeof value === 'string' &&
+    (GPT_5_4_REASONING_EFFORTS as readonly string[]).includes(value)
+  );
+}
+
+export function normalizeReasoningConfig(reasoning: unknown): ReasoningConfig | undefined {
+  if (!reasoning || typeof reasoning !== 'object' || Array.isArray(reasoning)) {
+    return undefined;
+  }
+
+  const effort = (reasoning as { effort?: unknown }).effort;
+  if (!isGpt54ReasoningEffort(effort)) {
+    return undefined;
+  }
+
+  return { effort };
+}
+
+export function resolveSupportedModelId(modelId: string): SupportedModelId | undefined {
+  const trimmed = String(modelId || '').trim();
+  const normalized =
+    trimmed === LEGACY_GPT_5_4_PRO_MODEL_ID ? GPT_5_4_MODEL_ID : trimmed;
+  return isSupportedModelId(normalized) ? normalized : undefined;
+}
+
+export function normalizeSupportedModelSelection(
+  modelId: string,
+  reasoning?: unknown
+): {
+  modelId?: SupportedModelId;
+  reasoning?: ReasoningConfig;
+  invalidReasoning: boolean;
+} {
+  const trimmed = String(modelId || '').trim();
+
+  if (trimmed === LEGACY_GPT_5_4_PRO_MODEL_ID) {
+    return {
+      modelId: GPT_5_4_MODEL_ID,
+      reasoning: { effort: 'high' },
+      invalidReasoning: false,
+    };
+  }
+
+  const normalizedModelId = resolveSupportedModelId(trimmed);
+  if (!normalizedModelId) {
+    return { invalidReasoning: false };
+  }
+
+  if (normalizedModelId !== GPT_5_4_MODEL_ID) {
+    return {
+      modelId: normalizedModelId,
+      invalidReasoning: false,
+    };
+  }
+
+  if (reasoning == null) {
+    return {
+      modelId: normalizedModelId,
+      invalidReasoning: false,
+    };
+  }
+
+  const normalizedReasoning = normalizeReasoningConfig(reasoning);
+  if (!normalizedReasoning) {
+    return {
+      modelId: normalizedModelId,
+      invalidReasoning: true,
+    };
+  }
+
+  return {
+    modelId: normalizedModelId,
+    reasoning: normalizedReasoning,
+    invalidReasoning: false,
+  };
+}
+
 export function getSupportedModel(modelId: string): SupportedModel | undefined {
-  return isSupportedModelId(modelId) ? supportedModelMap.get(modelId) : undefined;
+  const normalizedModelId = resolveSupportedModelId(modelId);
+  return normalizedModelId ? supportedModelMap.get(normalizedModelId) : undefined;
 }
 
 export function isSupportedModelId(modelId: string): modelId is SupportedModelId {

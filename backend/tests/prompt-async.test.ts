@@ -56,6 +56,9 @@ test('POST /prompt with Prefer: respond-async persists user input immediately an
         userId,
         chatId,
         modelId: 'gpt-5.4',
+        reasoning: {
+          effort: 'medium',
+        },
         provider: 'openai',
         message: {
           id: messageId,
@@ -123,7 +126,84 @@ test('POST /prompt with Prefer: respond-async persists user input immediately an
           message?.id === promptPayload.assistantMessageId &&
           message?.role === 'assistant' &&
           typeof message?.content === 'string' &&
-          message.content.length > 0
+          message.content.includes('reasoning.effort: medium')
+      )
+    );
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test('POST /prompt accepts legacy gpt-5.4-pro requests and normalizes them to GPT-5.4 high reasoning', async () => {
+  const { server, baseUrl } = await startServer();
+
+  try {
+    const userId = randomUUID().replace(/-/g, '').slice(0, 32);
+    const chatId = `chat-${randomUUID()}`;
+    const messageId = `msg-${randomUUID()}`;
+
+    const promptResponse = await fetch(`${baseUrl}/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Prefer': 'respond-async',
+        'X-Request-Id': `req-${randomUUID()}`,
+      },
+      body: JSON.stringify({
+        userId,
+        chatId,
+        modelId: 'gpt-5.4-pro',
+        provider: 'openai',
+        message: {
+          id: messageId,
+          role: 'user',
+          content: 'Legacy model alias test',
+          createdAt: Date.now(),
+        },
+      }),
+    });
+
+    assert.equal(promptResponse.status, 202);
+    const accepted = await promptResponse.json();
+    assert.equal(typeof accepted.jobId, 'string');
+
+    let finalChatPayload: any = null;
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const chatResponse = await fetch(
+        `${baseUrl}/chat?userId=${encodeURIComponent(userId)}&chatId=${encodeURIComponent(chatId)}`,
+        {
+          headers: {
+            'X-Request-Id': `status-${randomUUID()}`,
+          },
+        }
+      );
+      assert.equal(chatResponse.status, 200);
+      finalChatPayload = await chatResponse.json();
+      if (
+        Array.isArray(finalChatPayload?.messages) &&
+        finalChatPayload.messages.some(
+          (message: any) =>
+            message?.role === 'assistant' &&
+            typeof message?.content === 'string' &&
+            message.content.includes('modelId: gpt-5.4') &&
+            message.content.includes('reasoning.effort: high')
+        )
+      ) {
+        break;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    assert.ok(finalChatPayload);
+    assert.ok(
+      finalChatPayload.messages.some(
+        (message: any) =>
+          message?.role === 'assistant' &&
+          typeof message?.content === 'string' &&
+          message.content.includes('modelId: gpt-5.4') &&
+          message.content.includes('reasoning.effort: high')
       )
     );
   } finally {

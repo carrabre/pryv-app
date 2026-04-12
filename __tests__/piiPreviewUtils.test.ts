@@ -103,6 +103,29 @@ describe('PII preview normalization', () => {
     ).toBe('Redacted fallback text');
   });
 
+  it('normalizes legacy GPT-5.4 Pro preview payloads to GPT-5.4 high reasoning', () => {
+    const normalized = normalizePiiPreviewResponse({
+      draftId: 'draft-3',
+      draftDigest: 'digest-3',
+      expiresAt: 99999,
+      preview: {
+        provider: 'openai',
+        modelId: 'gpt-5.4-pro',
+        reasoning: {
+          effort: 'high',
+        },
+        cleanPrompt: 'Review <EMAIL_ADDRESS_1>.',
+        contentForModel: [],
+      },
+      piiParameters: {
+        '<EMAIL_ADDRESS_1>': 'ada@example.com',
+      },
+    });
+
+    expect(normalized.preview.modelId).toBe('gpt-5.4');
+    expect(normalized.preview.reasoning).toEqual({ effort: 'high' });
+  });
+
   it('detects and normalizes CSV preview parts', () => {
     const csvPart = {
       type: 'input_csv',

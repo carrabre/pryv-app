@@ -1,4 +1,5 @@
 import { buildTeeEnclaveUrl } from '@/constants/api';
+import { normalizeModelAndReasoningSelection } from '@/lib/ai/reasoning';
 import { buildApiHeaders, ChatSDKError } from '@/utils/api';
 import type { PiiApproveRequest, PiiApproveResponse, PiiPreviewRequest, PiiPreviewResponse } from '@/lib/pii/types';
 
@@ -32,6 +33,10 @@ const coerceObjectRecord = (value: unknown) =>
 
 export const normalizePiiPreviewResponse = (raw: any): PiiPreviewResponse => {
   const preview = raw?.preview ?? raw?.Preview ?? {};
+  const normalizedSelection = normalizeModelAndReasoningSelection({
+    modelId: preview?.modelId ?? preview?.model_id ?? '',
+    reasoning: preview?.reasoning,
+  });
   const piiParameters = {
     ...coerceObjectRecord(raw?.piiParameters ?? raw?.pii_parameters),
     ...coerceObjectRecord(preview?.piiParameters ?? preview?.pii_parameters),
@@ -46,7 +51,8 @@ export const normalizePiiPreviewResponse = (raw: any): PiiPreviewResponse => {
         preview?.provider == null
           ? null
           : String(preview.provider),
-      modelId: String(preview?.modelId ?? preview?.model_id ?? ''),
+      modelId: normalizedSelection.modelId,
+      reasoning: normalizedSelection.reasoning,
       cleanPrompt: String(preview?.cleanPrompt ?? preview?.clean_prompt ?? ''),
       contentForModel: preview?.contentForModel ?? preview?.content_for_model ?? '',
       normalizedTools:

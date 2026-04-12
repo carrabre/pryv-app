@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { ModelSelector } from '@/components/chat/ModelSelector';
+import { Gpt54ThinkingSelector } from '@/components/chat/Gpt54ThinkingSelector';
 import { Textarea } from '@/components/ui/Textarea';
 import {
   ArrowUpIcon,
@@ -29,6 +30,11 @@ import {
   type PiiSettings,
 } from '@/constants/pii';
 import { type ModelId } from '@/constants/models';
+import {
+  getGpt54ReasoningEffort,
+  normalizeModelAndReasoningSelection,
+  type Gpt54ReasoningEffort,
+} from '@/lib/ai/reasoning';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import type {
   ContentPart,
@@ -76,6 +82,7 @@ export interface PiiInlinePreviewProps {
     nextSettings: PiiSettings;
     nextKnobs: PiiPreviewKnobs;
     nextModelId: ModelId;
+    nextReasoningEffort: Gpt54ReasoningEffort;
   }) => void;
   onSend: (draftText: string) => void;
 }
@@ -416,6 +423,19 @@ export function PiiInlinePreview({
   const rawDraftText = draftText ?? draftReq?.message.content ?? '';
   const transportDraftText = draftReq?.message.content ?? '';
   const previewCleanPrompt = getPiiPreviewCleanPrompt(preview);
+  const draftSelection = useMemo(
+    () =>
+      normalizeModelAndReasoningSelection({
+        modelId: draftReq?.modelId ?? selectedModel,
+        reasoning: draftReq?.reasoning ?? preview?.preview?.reasoning,
+      }),
+    [draftReq?.modelId, draftReq?.reasoning, preview?.preview?.reasoning, selectedModel]
+  );
+  const draftModelId = draftSelection.modelId;
+  const draftReasoningEffort = getGpt54ReasoningEffort(
+    draftSelection.modelId,
+    draftSelection.reasoning
+  );
   const previewSnapshotText =
     rawDraftText.trim().length === 0 &&
     transportDraftText.trim().length > 0 &&
@@ -495,8 +515,9 @@ export function PiiInlinePreview({
     draftFaceDetectionStrength
   );
   const [localFaceBlurStrength, setLocalFaceBlurStrength] = useState(draftFaceBlurStrength);
-  const [localModelId, setLocalModelId] = useState<ModelId>(
-    ((draftReq?.modelId as ModelId) || selectedModel) as ModelId
+  const [localModelId, setLocalModelId] = useState<ModelId>(draftModelId);
+  const [localReasoningEffort, setLocalReasoningEffort] = useState<Gpt54ReasoningEffort>(
+    draftReasoningEffort
   );
 
   useEffect(() => {
@@ -516,8 +537,11 @@ export function PiiInlinePreview({
     setLocalFaceMethod(draftFaceMethod);
     setLocalFaceDetectionStrength(draftFaceDetectionStrength);
     setLocalFaceBlurStrength(draftFaceBlurStrength);
-    setLocalModelId(((draftReq?.modelId as ModelId) || selectedModel) as ModelId);
+    setLocalModelId(draftModelId);
+    setLocalReasoningEffort(draftReasoningEffort);
   }, [
+    draftModelId,
+    draftReasoningEffort,
     draftEntities,
     draftFaceBlur,
     draftFaceBlurStrength,
@@ -533,15 +557,14 @@ export function PiiInlinePreview({
     preview,
     previewIdentity,
     previewSnapshotText,
-    selectedModel,
-    draftReq?.modelId,
   ]);
 
   const restoreVisiblePii = (value: string) => hydrateContentWithPii(value, piiParameters).text;
   const currentEditorValue = editorValue;
   const promptNeedsRepreview = Boolean(preview) && currentEditorValue !== previewSnapshotText;
   const configNeedsRepreview =
-    localModelId !== ((draftReq?.modelId as ModelId) || selectedModel) ||
+    localModelId !== draftModelId ||
+    localReasoningEffort !== draftReasoningEffort ||
     localSkipAll !== draftSkipAll ||
     localIncludeRedactedMedia !== draftIncludeRedactedMedia ||
     localRedactText !== draftRedactText ||
@@ -610,6 +633,7 @@ export function PiiInlinePreview({
       nextSettings: buildNextSettings(),
       nextKnobs: buildNextKnobs(),
       nextModelId: localModelId,
+      nextReasoningEffort: localReasoningEffort,
     });
   };
 
@@ -1108,7 +1132,7 @@ export function PiiInlinePreview({
           <XIcon size={15} color={text} />
           <Text style={[styles.backButtonText, { color: text }]}>Back</Text>
         </TouchableOpacity>
-        <View style={styles.modelSelectorWrap}>
+        <View style={styles.modelControlsWrap}>
           <ModelSelector
             selectedModel={selectedModelValue}
             disabled={isPreviewing || isSending}
@@ -1118,6 +1142,16 @@ export function PiiInlinePreview({
               setLocalModelId(modelId);
               queuePreviewRefresh();
             }}
+          />
+          <Gpt54ThinkingSelector
+            selectedModel={localModelId}
+            selectedEffort={localReasoningEffort}
+            onSelectEffort={(effort) => {
+              hapticLight();
+              setLocalReasoningEffort(effort);
+              queuePreviewRefresh();
+            }}
+            disabled={isPreviewing || isSending}
           />
         </View>
       </View>
@@ -1699,9 +1733,14 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
   },
-  modelSelectorWrap: {
+  modelControlsWrap: {
     flexGrow: 1,
     minWidth: 180,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
   },
   backButton: {
     minHeight: 34,

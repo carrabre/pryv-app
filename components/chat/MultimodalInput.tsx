@@ -33,6 +33,7 @@ import {
 import { PiiToggleButton } from '@/components/chat/PiiToggleButton';
 import { PryvBrandBall } from '@/components/chat/PryvBrandBall';
 import { PiiInlinePreview } from '@/components/chat/PiiInlinePreview';
+import type { Gpt54ReasoningEffort } from '@/lib/ai/reasoning';
 import { pickFiles, pickImages, pickVideos, takePhoto, type Attachment, type PickResult } from '@/utils/attachments';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import type { ChatStatus } from '@/hooks/useChat';
@@ -65,6 +66,7 @@ export interface MultimodalInputProps {
     nextSettings: PiiSettings;
     nextKnobs: PiiPreviewKnobs;
     nextModelId: ModelId;
+    nextReasoningEffort: Gpt54ReasoningEffort;
   }) => void;
   onPreviewSend: (draftText: string) => void;
   status: ChatStatus;

@@ -31,6 +31,11 @@ import {
   DEFAULT_WEB_SEARCH_MODEL,
   DEFAULT_VIDEO_MODEL,
 } from '@/constants/models';
+import {
+  buildReasoningConfig,
+  getGpt54ReasoningEffort,
+  type ReasoningConfig,
+} from '@/lib/ai/reasoning';
 import { buildAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import type { Attachment } from '@/utils/attachments';
 import type { PiiSettings } from '@/constants/pii';
@@ -259,6 +264,7 @@ export interface UseChatOptions {
 
 export interface AskAiOptions {
   modelId?: ModelId;
+  reasoning?: ReasoningConfig;
   attachments?: Attachment[];
   webSearch?: boolean;
   piiSettings?: PiiSettings;
@@ -405,6 +411,7 @@ export function useChat({
     (prompt: string, options: AskAiOptions = {}): BuildPromptResult => {
       const {
         modelId = DEFAULT_MODEL,
+        reasoning,
         attachments = [],
         webSearch = false,
         piiSettings,
@@ -469,6 +476,10 @@ export function useChat({
       }
 
       const model = getModel(effectiveModelId);
+      const resolvedReasoning = buildReasoningConfig(
+        effectiveModelId,
+        getGpt54ReasoningEffort(modelId, reasoning)
+      );
 
       const imageAttachments = attachments
         .filter((a) => a.type === 'image' && a.dataUrl)
@@ -513,6 +524,7 @@ export function useChat({
           createdAt: userMessage.createdAt,
         },
         modelId: effectiveModelId,
+        reasoning: resolvedReasoning,
         provider: model.provider,
         userId,
         chatId,

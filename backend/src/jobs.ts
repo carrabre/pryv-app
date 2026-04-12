@@ -41,6 +41,7 @@ export async function runJob(job: JobRecord, payload: any) {
     const promptText = String(payload?.message?.content ?? payload?.message ?? '').trim();
     const provider = String(payload?.provider ?? '').trim();
     const modelId = String(payload?.modelId ?? '').trim();
+    const reasoningEffort = String(payload?.reasoning?.effort ?? '').trim();
     const tools = Array.isArray(payload?.tools) ? payload.tools : [];
 
     // Simulate latency-heavy work (e.g., web search) without depending on external APIs.
@@ -53,6 +54,7 @@ export async function runJob(job: JobRecord, payload: any) {
       `Response (mock)\\n` +
       `- provider: ${provider || 'unknown'}\\n` +
       `- modelId: ${modelId || 'unknown'}\\n` +
+      `${reasoningEffort ? `- reasoning.effort: ${reasoningEffort}\\n` : ''}` +
       `\\n` +
       `You said: ${promptText || '[empty]'}\\n`;
 

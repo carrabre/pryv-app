@@ -22,6 +22,14 @@ jest.mock('@/components/chat/ModelSelector', () => ({
   },
 }));
 
+jest.mock('@/components/chat/Gpt54ThinkingSelector', () => ({
+  Gpt54ThinkingSelector: ({ selectedEffort }: { selectedEffort: string }) => {
+    const React = require('react');
+    const { Text } = require('react-native');
+    return React.createElement(Text, null, selectedEffort);
+  },
+}));
+
 jest.mock('@/components/icons', () => ({
   ArrowUpIcon: () => null,
   CheckIcon: () => null,

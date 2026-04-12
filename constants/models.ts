@@ -17,9 +17,12 @@ export type Model = SupportedFrontendModel & {
   description?: string;
 };
 
+export const MODEL_ID_ALIASES = {
+  'gpt-5.4-pro': 'gpt-5.4',
+} as const;
+
 const MODEL_DESCRIPTIONS: Record<ModelId, string> = {
-  'gpt-5.4': 'Default OpenAI model',
-  'gpt-5.4-pro': 'OpenAI higher-reasoning model',
+  'gpt-5.4': 'OpenAI flagship model with configurable thinking',
   'grok-4-1-fast-reasoning': 'xAI fast reasoning model',
   'claude-sonnet-4-6': 'Anthropic Sonnet model',
   'claude-opus-4-6': 'Anthropic Opus model',
@@ -40,8 +43,14 @@ export const chatModels: Model[] = SUPPORTED_MODELS.map((model) => Models[model.
 
 export const DEFAULT_MODEL: ModelId = DEFAULT_SUPPORTED_MODEL_ID;
 
-export function getModel(id: ModelId): Model {
-  return Models[id] || Models[DEFAULT_MODEL];
+export function resolveModelId(id: string): ModelId {
+  const normalizedId =
+    MODEL_ID_ALIASES[id as keyof typeof MODEL_ID_ALIASES] ?? id;
+  return (normalizedId in Models ? normalizedId : DEFAULT_MODEL) as ModelId;
+}
+
+export function getModel(id: string): Model {
+  return Models[resolveModelId(id)] || Models[DEFAULT_MODEL];
 }
 
 export const DEFAULT_VISION_MODEL: ModelId = DEFAULT_MODEL;
@@ -52,7 +61,7 @@ export const DEFAULT_VIDEO_MODEL: ModelId = DEFAULT_MODEL;
 /**
  * Check if a model supports vision (image input)
  */
-export function isVisionModel(id: ModelId): boolean {
+export function isVisionModel(id: string): boolean {
   const model = getModel(id);
   return model.supportsVision;
 }
@@ -60,7 +69,7 @@ export function isVisionModel(id: ModelId): boolean {
 /**
  * Check if a model supports PDF reading
  */
-export function supportsPdf(id: ModelId): boolean {
+export function supportsPdf(id: string): boolean {
   const model = getModel(id);
   return model.supportsPdf;
 }
@@ -68,7 +77,7 @@ export function supportsPdf(id: ModelId): boolean {
 /**
  * Check if a model supports web search
  */
-export function supportsWebSearch(id: ModelId): boolean {
+export function supportsWebSearch(id: string): boolean {
   const model = getModel(id);
   return model.supportsWebSearch;
 }
@@ -76,7 +85,7 @@ export function supportsWebSearch(id: ModelId): boolean {
 /**
  * Check if a model supports video summaries (provider must be vision-capable).
  */
-export function supportsVideo(id: ModelId): boolean {
+export function supportsVideo(id: string): boolean {
   const provider = getModel(id).provider;
   return provider === 'openai' || provider === 'anthropic' || provider === 'xai';
 }
@@ -84,9 +93,9 @@ export function supportsVideo(id: ModelId): boolean {
 /**
  * Ensure the model has vision support, fallback to default vision model if not
  */
-export function ensureVisionModel(id: ModelId): ModelId {
+export function ensureVisionModel(id: string): ModelId {
   if (isVisionModel(id)) {
-    return id;
+    return resolveModelId(id);
   }
   return DEFAULT_VISION_MODEL;
 }
