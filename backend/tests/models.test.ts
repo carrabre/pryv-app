@@ -18,6 +18,8 @@ test('Claude Opus 4.7 is supported and removed Claude Opus 4.6 is rejected', () 
   assert.equal(getSupportedModel('claude-opus-4-7')?.id, 'claude-opus-4-7');
   assert.equal(getSupportedModel('claude-opus-4-6'), undefined);
   assert.equal(normalizeSupportedModelSelection('claude-opus-4-6').modelId, undefined);
+  assert.equal(getSupportedModel('claude-sonnet-4-6')?.supportsWebSearch, false);
+  assert.equal(getSupportedModel('claude-opus-4-7')?.supportsWebSearch, false);
 });
 
 test('legacy gpt-5.4-pro requests normalize to gpt-5.4 with high reasoning', () => {

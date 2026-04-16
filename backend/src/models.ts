@@ -48,7 +48,7 @@ export const SUPPORTED_MODELS = [
     provider: 'anthropic',
     supportsVision: true,
     supportsPdf: true,
-    supportsWebSearch: true,
+    supportsWebSearch: false,
   },
   {
     id: 'claude-opus-4-7',
@@ -56,7 +56,7 @@ export const SUPPORTED_MODELS = [
     provider: 'anthropic',
     supportsVision: true,
     supportsPdf: true,
-    supportsWebSearch: true,
+    supportsWebSearch: false,
   },
   {
     id: 'gemini-3.1-pro-preview',
