@@ -25,7 +25,7 @@ const MODEL_DESCRIPTIONS: Record<ModelId, string> = {
   'gpt-5.4': 'OpenAI flagship model with configurable thinking',
   'grok-4-1-fast-reasoning': 'xAI fast reasoning model',
   'claude-sonnet-4-6': 'Anthropic Sonnet model',
-  'claude-opus-4-6': 'Anthropic Opus model',
+  'claude-opus-4-7': 'Anthropic Opus model',
   'gemini-3.1-pro-preview': 'Google Gemini preview model',
 };
 

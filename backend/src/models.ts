@@ -14,7 +14,7 @@ export interface SupportedModel {
   readonly supportsWebSearch: boolean;
 }
 
-export const SUPPORTED_MODELS_LAST_UPDATED = '2026-03-06';
+export const SUPPORTED_MODELS_LAST_UPDATED = '2026-04-16';
 export const GPT_5_4_MODEL_ID = 'gpt-5.4' as const;
 export const LEGACY_GPT_5_4_PRO_MODEL_ID = 'gpt-5.4-pro' as const;
 export const GPT_5_4_REASONING_EFFORTS = [
@@ -51,8 +51,8 @@ export const SUPPORTED_MODELS = [
     supportsWebSearch: true,
   },
   {
-    id: 'claude-opus-4-6',
-    name: 'Claude Opus 4.6',
+    id: 'claude-opus-4-7',
+    name: 'Claude Opus 4.7',
     provider: 'anthropic',
     supportsVision: true,
     supportsPdf: true,

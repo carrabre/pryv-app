@@ -140,7 +140,7 @@ Available models:
 - GPT 5.4 Pro (OpenAI)
 - Grok 4.1 Fast Reasoning (xAI)
 - Claude Sonnet 4.6 (Anthropic)
-- Claude Opus 4.6 (Anthropic)
+- Claude Opus 4.7 (Anthropic)
 - Gemini 3.1 Pro Preview (Google)
 
 ### ✅ Polish & UX
