@@ -17,6 +17,8 @@ export interface ChatSummary {
   title: string;
   createdAt: number;
   updatedAt: number;
+  parentChatId?: string | null;
+  branchedFromMessageId?: string | null;
   isPinned?: boolean;
   pinnedAt?: number | null;
   isPlaceholder?: boolean;
@@ -35,6 +37,8 @@ export interface ChatPayload {
   title?: string;
   createdAt?: number;
   updatedAt?: number;
+  parentChatId?: string | null;
+  branchedFromMessageId?: string | null;
 }
 
 export interface UseChatHistoryReturn {
@@ -405,6 +409,14 @@ export function useChatHistory(
               title: typeof chat.title === 'string' ? chat.title : '',
               createdAt,
               updatedAt,
+              parentChatId:
+                typeof (chat.parentChatId ?? chat.parent_chat_id) === 'string'
+                  ? String(chat.parentChatId ?? chat.parent_chat_id)
+                  : null,
+              branchedFromMessageId:
+                typeof (chat.branchedFromMessageId ?? chat.branched_from_message_id) === 'string'
+                  ? String(chat.branchedFromMessageId ?? chat.branched_from_message_id)
+                  : null,
               isPinned,
               pinnedAt: isPinned && normalizedPinnedAt > 0 ? normalizedPinnedAt : null,
             };

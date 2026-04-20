@@ -37,7 +37,7 @@ import { AuthSheet } from '@/components/AuthSheet';
 import { ChevronDownIcon, LockIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
-import { MAX_PDF_PAGES } from '@/constants/api';
+import { buildTeeEnclaveUrl, MAX_PDF_PAGES } from '@/constants/api';
 import type { PiiEntity, PiiSettings } from '@/constants/pii';
 import {
   buildReasoningConfig,
@@ -49,7 +49,13 @@ import type { Attachment } from '@/utils/attachments';
 import { getAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import { hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
 import { getPiiPreviewParameters, getPiiPreviewText } from '@/utils/piiPreview';
-import { buildAuthMessage, generateUuid, ChatSDKError } from '@/utils/api';
+import {
+  buildApiHeaders,
+  buildAuthMessage,
+  buildWalletAuthHeaders,
+  generateUuid,
+  ChatSDKError,
+} from '@/utils/api';
 import { piiPreview, piiApprove } from '@/lib/pii/client';
 import type {
   PiiPreviewKnobs,
@@ -72,6 +78,13 @@ import {
 } from '@/utils/promptFailure';
 import { hasPaidEntitlement } from '@/subscriptions/entitlement';
 import type { PendingPromptRequest } from '@/utils/pendingPromptRequests';
+import {
+  clearQueuedPromptForChat,
+  getQueuedPromptAttachmentIssues,
+  loadQueuedPromptForChat,
+  saveQueuedPromptForChat,
+  type QueuedPromptDraft,
+} from '@/utils/queuedPrompts';
 
 const WALLET_RECONNECTING_MESSAGE =
   'Wallet reconnecting... you can keep typing; send unlocks automatically.';
@@ -155,7 +168,13 @@ export default function ChatScreen() {
   const [editingMessagePreview, setEditingMessagePreview] = useState<string | null>(null);
   const [inlinePreviewState, setInlinePreviewState] = useState<InlinePiiPreviewState | null>(null);
   const [asyncPending, setAsyncPending] = useState(false);
+  const [queuedPrompt, setQueuedPrompt] = useState<QueuedPromptDraft | null>(null);
+  const [chatLineage, setChatLineage] = useState<{
+    parentChatId: string | null;
+    branchedFromMessageId: string | null;
+  } | null>(null);
   const isWalletReadyForChat = canSignAuthenticatedRequests;
+  const queuedAutoDispatchKeyRef = useRef<string | null>(null);
 
   const buildPiiAuthPayload = useCallback(
     async (action: 'pii_preview' | 'pii_approve') => {
@@ -733,6 +752,84 @@ export default function ChatScreen() {
     [trackPendingRequest, userHash]
   );
 
+  const queueCurrentDraft = useCallback(async () => {
+    if (!userHash) {
+      return;
+    }
+
+    const nextQueuedPrompt: QueuedPromptDraft = {
+      chatId,
+      userId: userHash,
+      createdAt: Date.now(),
+      text: input,
+      attachments: draftAttachments,
+      webSearch: webSearchEnabled,
+      modelId: selectedModel,
+      reasoningEffort: selectedReasoningEffort,
+      skipPiiRedaction: piiSettings.skipAll,
+      piiEntities: piiSettings.skipAll ? undefined : piiSettings.entities,
+      waitForRequestId:
+        getPendingRequestForChat(chatId)?.requestId || latestPendingRequest?.requestId || null,
+    };
+
+    await saveQueuedPromptForChat(nextQueuedPrompt);
+    setQueuedPrompt(nextQueuedPrompt);
+    setInput('');
+    setDraftAttachments([]);
+    setWebSearchEnabled(false);
+    setPromptStatus({
+      type: 'success',
+      message: queuedPrompt ? 'Queued follow-up updated.' : 'Queued follow-up saved.',
+    });
+  }, [
+    chatId,
+    draftAttachments,
+    getPendingRequestForChat,
+    input,
+    latestPendingRequest,
+    piiSettings.entities,
+    piiSettings.skipAll,
+    queuedPrompt,
+    selectedModel,
+    selectedReasoningEffort,
+    userHash,
+    webSearchEnabled,
+  ]);
+
+  const restoreQueuedPrompt = useCallback(async () => {
+    if (!queuedPrompt) {
+      return;
+    }
+
+    setInput(queuedPrompt.text);
+    setDraftAttachments(queuedPrompt.attachments);
+    setWebSearchEnabled(queuedPrompt.webSearch);
+    setSelectedModel(queuedPrompt.modelId);
+    setSelectedReasoningEffort(queuedPrompt.reasoningEffort);
+    setPiiSettings({
+      ...piiSettings,
+      skipAll: queuedPrompt.skipPiiRedaction,
+      entities: queuedPrompt.skipPiiRedaction
+        ? piiSettings.entities
+        : queuedPrompt.piiEntities || piiSettings.entities,
+    });
+    await clearQueuedPromptForChat(userHash || undefined, chatId);
+    setQueuedPrompt(null);
+
+    const attachmentIssues = getQueuedPromptAttachmentIssues(queuedPrompt);
+    if (attachmentIssues.length > 0) {
+      setPromptStatus({
+        type: 'error',
+        message: `Re-attach ${attachmentIssues.join(', ')} before sending this queued follow-up.`,
+      });
+    }
+  }, [chatId, piiSettings, queuedPrompt, setPiiSettings, userHash]);
+
+  const discardQueuedPrompt = useCallback(async () => {
+    await clearQueuedPromptForChat(userHash || undefined, chatId);
+    setQueuedPrompt(null);
+  }, [chatId, userHash]);
+
   useEffect(() => {
     if (
       isWalletReadyForChat &&
@@ -741,6 +838,23 @@ export default function ChatScreen() {
       setPromptStatus(null);
     }
   }, [isWalletReadyForChat, promptStatus]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const hydrateQueuedPrompt = async () => {
+      const nextQueuedPrompt = await loadQueuedPromptForChat(userHash || undefined, chatId);
+      if (!cancelled) {
+        setQueuedPrompt(nextQueuedPrompt);
+      }
+    };
+
+    void hydrateQueuedPrompt();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [chatId, userHash]);
 
   const requestInlinePreview = useCallback(
     async ({
@@ -891,156 +1005,204 @@ export default function ChatScreen() {
     webSearchEnabled,
   ]);
 
-  const handleSubmit = async () => {
-    const attachments = draftAttachments;
-    const webSearch = webSearchEnabled;
+  const submitPromptDraft = useCallback(
+    async (draft?: {
+      prompt?: string;
+      attachments?: Attachment[];
+      webSearch?: boolean;
+      modelId?: ModelId;
+      reasoningEffort?: Gpt54ReasoningEffort;
+      piiSettings?: PiiSettings;
+      clearComposer?: boolean;
+    }) => {
+      const attachments = draft?.attachments ?? draftAttachments;
+      const webSearch = draft?.webSearch ?? webSearchEnabled;
+      const prompt = draft?.prompt ?? input;
 
-    if (input.trim().length === 0 && attachments.length === 0) {
-      return;
-    }
+      if (prompt.trim().length === 0 && attachments.length === 0) {
+        return false;
+      }
 
-    if (isSubscriptionGatePending) {
-      setPromptStatus({
-        type: 'info',
-        message: SUBSCRIPTION_CHECKING_MESSAGE,
-      });
-      return;
-    }
+      if (isSubscriptionGatePending) {
+        setPromptStatus({
+          type: 'info',
+          message: SUBSCRIPTION_CHECKING_MESSAGE,
+        });
+        return false;
+      }
 
-    if (isSubscriptionBlocked) {
-      openSubscriptionPaywall();
-      return;
-    }
+      if (isSubscriptionBlocked) {
+        openSubscriptionPaywall();
+        return false;
+      }
 
-    if (!isWalletReadyForChat) {
-      setPromptStatus({
-        type: 'info',
-        message: WALLET_RECONNECTING_MESSAGE,
-      });
-      return;
-    }
+      if (!isWalletReadyForChat) {
+        setPromptStatus({
+          type: 'info',
+          message: WALLET_RECONNECTING_MESSAGE,
+        });
+        return false;
+      }
 
-    const submittedChatId = chatId;
-    const effectivePiiSettings = getEffectivePiiSettings(attachments);
-    const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
-    const prompt = input;
+      const submittedChatId = chatId;
+      const effectivePiiSettings =
+        draft?.piiSettings ?? getEffectivePiiSettings(attachments);
+      const modelId = draft?.modelId ?? selectedModel;
+      const reasoningEffort = draft?.reasoningEffort ?? selectedReasoningEffort;
+      const shouldClearComposer = draft?.clearComposer !== false;
 
-    if (hasVideoAttachments && !piiSettings.skipAll) {
-    }
-    setAsyncPending(false);
+      setAsyncPending(false);
 
-    if (webSearch) {
-    }
+      const wasEditingMessageId = editingMessageId;
+      const optimisticTitle = buildChatTitle(prompt);
+      lastPromptTitleRef.current = optimisticTitle;
+      if (submittedChatId) {
+        registerPendingTitle(submittedChatId, optimisticTitle);
+        const now = Date.now();
+        upsertLocalChat({
+          id: submittedChatId,
+          title: optimisticTitle,
+          createdAt: now,
+          updatedAt: now,
+          isPlaceholder: true,
+        });
+      }
 
-    if (attachments.length > 0) {
-    }
-
-    const wasEditingMessageId = editingMessageId;
-    const optimisticTitle = buildChatTitle(prompt);
-    lastPromptTitleRef.current = optimisticTitle;
-    if (submittedChatId) {
-      registerPendingTitle(submittedChatId, optimisticTitle);
-      const now = Date.now();
-      upsertLocalChat({
-        id: submittedChatId,
-        title: optimisticTitle,
-        createdAt: now,
-        updatedAt: now,
-        isPlaceholder: true,
-      });
-    }
-
-    if (editingMessageId) {
-      setEditingMessageId(null);
-      setEditingMessagePreview(null);
-    }
-    setInput('');
-    setDraftAttachments([]);
-
-    let submittedRequestId: string | null = null;
-
-    try {
-      const { promptPayload, userMessage } = buildPromptRequest(prompt, {
-        modelId: selectedModel,
-        reasoning: buildReasoningConfig(selectedModel, selectedReasoningEffort),
-        attachments,
-        webSearch,
-        piiSettings: effectivePiiSettings,
-      });
-      const requestId = generateUuid();
-      submittedRequestId = requestId;
-      const preferAsync = false;
-      setPromptStatus(null);
-      await clearPendingRequestForChat(submittedChatId);
-      await rememberPendingRequest({
-        requestId,
-        chatId: submittedChatId,
-        userMessageId: userMessage.id,
-        startedAt: userMessage.createdAt,
-        requestMode: 'stream',
-        title: optimisticTitle,
-      });
-      inFlightChatIdRef.current = submittedChatId;
-      inFlightUserMessageIdRef.current = userMessage.id;
-      inFlightStartedAtRef.current = userMessage.createdAt;
-
-      const result = await sendPromptRequest({
-        promptPayload: promptPayload as PromptRequest,
-        userMessage,
-        requestId,
-        preferAsync,
-      });
-      if (wasEditingMessageId) {
+      if (editingMessageId) {
         setEditingMessageId(null);
         setEditingMessagePreview(null);
       }
-      if (result?.mode === 'pending_recovery') {
-        await markPendingRequestRecovering(requestId, {
-          jobId: result.jobId,
-        });
-      } else if (result?.mode === 'async') {
-        await failPendingPrompt(requestId, {
-          error: new Error('Foreground prompt unexpectedly switched to async mode.'),
-          jobId: result.jobId,
-        });
-      } else if (result?.mode === 'stream') {
-        setAsyncPending(false);
-        await clearPendingRequest(requestId);
-      } else {
-        setAsyncPending(false);
-        await clearPendingRequest(requestId);
-      }
-    } catch (error) {
-      const caughtError = error as { name?: string };
-      const recoverableTransportError = isRecoverableNdjsonTransportError(error);
-      const shouldRecoverPendingAbort =
-        caughtError?.name === 'AbortError' &&
-        Boolean(submittedRequestId) &&
-        (appStateRef.current !== 'active' || backgroundAbortedRef.current);
-      if (recoverableTransportError) {
-      } else if (shouldRecoverPendingAbort) {
-      } else {
+      if (shouldClearComposer) {
+        setInput('');
+        setDraftAttachments([]);
       }
 
-      if ((recoverableTransportError || shouldRecoverPendingAbort) && submittedRequestId) {
-        await markPendingRequestRecovering(submittedRequestId);
-        return;
-      }
+      let submittedRequestId: string | null = null;
 
-      if (caughtError?.name === 'AbortError') {
-        setAsyncPending(false);
-        if (submittedRequestId) {
-          await clearPendingRequest(submittedRequestId);
-        } else {
-          await clearPendingRequestForChat(submittedChatId);
+      try {
+        const { promptPayload, userMessage } = buildPromptRequest(prompt, {
+          modelId,
+          reasoning: buildReasoningConfig(modelId, reasoningEffort),
+          attachments,
+          webSearch,
+          piiSettings: effectivePiiSettings,
+        });
+        const requestId = generateUuid();
+        submittedRequestId = requestId;
+        const preferAsync = false;
+        setPromptStatus(null);
+        setSelectedModel(modelId);
+        setSelectedReasoningEffort(reasoningEffort);
+        await clearPendingRequestForChat(submittedChatId);
+        await rememberPendingRequest({
+          requestId,
+          chatId: submittedChatId,
+          userMessageId: userMessage.id,
+          startedAt: userMessage.createdAt,
+          requestMode: 'stream',
+          title: optimisticTitle,
+        });
+        inFlightChatIdRef.current = submittedChatId;
+        inFlightUserMessageIdRef.current = userMessage.id;
+        inFlightStartedAtRef.current = userMessage.createdAt;
+
+        const result = await sendPromptRequest({
+          promptPayload: promptPayload as PromptRequest,
+          userMessage,
+          requestId,
+          preferAsync,
+        });
+        if (wasEditingMessageId) {
+          setEditingMessageId(null);
+          setEditingMessagePreview(null);
         }
-      } else if (submittedRequestId) {
-        await failPendingPrompt(submittedRequestId, { error });
-      } else {
-        presentPromptFailure(normalizePromptFailure({ error }));
+        if (result?.mode === 'pending_recovery') {
+          await markPendingRequestRecovering(requestId, {
+            jobId: result.jobId,
+          });
+        } else if (result?.mode === 'async') {
+          await failPendingPrompt(requestId, {
+            error: new Error('Foreground prompt unexpectedly switched to async mode.'),
+            jobId: result.jobId,
+          });
+        } else {
+          setAsyncPending(false);
+          await clearPendingRequest(requestId);
+        }
+        return true;
+      } catch (error) {
+        const caughtError = error as { name?: string };
+        const recoverableTransportError = isRecoverableNdjsonTransportError(error);
+        const shouldRecoverPendingAbort =
+          caughtError?.name === 'AbortError' &&
+          Boolean(submittedRequestId) &&
+          (appStateRef.current !== 'active' || backgroundAbortedRef.current);
+
+        if ((recoverableTransportError || shouldRecoverPendingAbort) && submittedRequestId) {
+          await markPendingRequestRecovering(submittedRequestId);
+          return true;
+        }
+
+        if (caughtError?.name === 'AbortError') {
+          setAsyncPending(false);
+          if (submittedRequestId) {
+            await clearPendingRequest(submittedRequestId);
+          } else {
+            await clearPendingRequestForChat(submittedChatId);
+          }
+        } else if (submittedRequestId) {
+          await failPendingPrompt(submittedRequestId, { error });
+        } else {
+          presentPromptFailure(normalizePromptFailure({ error }));
+        }
+        return false;
       }
+    },
+    [
+      buildPromptRequest,
+      buildChatTitle,
+      chatId,
+      clearPendingRequest,
+      clearPendingRequestForChat,
+      draftAttachments,
+      editingMessageId,
+      failPendingPrompt,
+      getEffectivePiiSettings,
+      input,
+      isSubscriptionBlocked,
+      isSubscriptionGatePending,
+      isWalletReadyForChat,
+      markPendingRequestRecovering,
+      openSubscriptionPaywall,
+      presentPromptFailure,
+      registerPendingTitle,
+      rememberPendingRequest,
+      selectedModel,
+      selectedReasoningEffort,
+      sendPromptRequest,
+      upsertLocalChat,
+      webSearchEnabled,
+    ]
+  );
+
+  const handleSubmit = useCallback(async () => {
+    if (status === 'streaming' || status === 'submitted') {
+      await queueCurrentDraft();
+      return;
     }
-  };
+
+    await submitPromptDraft();
+  }, [queueCurrentDraft, status, submitPromptDraft]);
+
+  const handleSteer = useCallback(async () => {
+    if (input.trim().length === 0 && draftAttachments.length === 0) {
+      return;
+    }
+
+    await discardQueuedPrompt();
+    await stop();
+    await submitPromptDraft();
+  }, [discardQueuedPrompt, draftAttachments.length, input, stop, submitPromptDraft]);
 
   const handleInlineRepreview = useCallback(
     async ({
@@ -1511,7 +1673,15 @@ export default function ChatScreen() {
   const applyFetchedChatData = useCallback(
     (
       targetChatId: string,
-      chatData: { messages?: any[]; piiParameters?: Record<string, string>; title?: string } | null
+      chatData: {
+        messages?: any[];
+        piiParameters?: Record<string, string>;
+        title?: string;
+        parentChatId?: string | null;
+        parent_chat_id?: string | null;
+        branchedFromMessageId?: string | null;
+        branched_from_message_id?: string | null;
+      } | null
     ) => {
       if (!chatData) {
         return false;
@@ -1524,6 +1694,16 @@ export default function ChatScreen() {
       if (chatData?.title) {
         updateLocalChatTitle(targetChatId, chatData.title);
       }
+      setChatLineage({
+        parentChatId:
+          typeof (chatData.parentChatId ?? chatData.parent_chat_id) === 'string'
+            ? String(chatData.parentChatId ?? chatData.parent_chat_id)
+            : null,
+        branchedFromMessageId:
+          typeof (chatData.branchedFromMessageId ?? chatData.branched_from_message_id) === 'string'
+            ? String(chatData.branchedFromMessageId ?? chatData.branched_from_message_id)
+            : null,
+      });
 
       loadChat(targetChatId, formattedMessages);
       if (formattedMessages.length > 0) {
@@ -1583,17 +1763,85 @@ export default function ChatScreen() {
     void selectChatById(selectedChatId, { respectStreamingGuard: true });
   }, [resetInlinePreviewState, selectChatById]);
 
+  const handleBranchMessage = useCallback(
+    async (message: ChatHookMessage) => {
+      if (!userHash || !account?.address || !account.signMessage) {
+        setPromptStatus({
+          type: 'error',
+          message: 'Wallet connection required to branch this chat.',
+        });
+        return;
+      }
+      if (message.role !== 'user') {
+        return;
+      }
+
+      const url = buildTeeEnclaveUrl('/chat/branch');
+      if (!url) {
+        setPromptStatus({
+          type: 'error',
+          message: 'TEE enclave URL not configured.',
+        });
+        return;
+      }
+
+      try {
+        const authMessage = buildAuthMessage('chat_write');
+        const signature = await account.signMessage({ message: authMessage });
+        const newChatId = generateUuid();
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            ...buildApiHeaders(account.address, newChatId),
+            ...(buildWalletAuthHeaders(
+              account.address,
+              authMessage,
+              signature
+            ) as Record<string, string>),
+          },
+          body: JSON.stringify({
+            userId: userHash,
+            sourceChatId: chatId,
+            branchFromMessageId: message.id,
+            newChatId,
+            walletAddress: account.address,
+            authMessage,
+            message: authMessage,
+            signature,
+          }),
+        });
+
+        if (!response.ok) {
+          throw new Error(`Failed to branch chat (${response.status})`);
+        }
+
+        setPromptStatus({
+          type: 'success',
+          message: 'Opened branched chat.',
+        });
+        router.push({ pathname: '/chat', params: { chatId: newChatId } });
+      } catch (error) {
+        setPromptStatus({
+          type: 'error',
+          message: error instanceof Error ? error.message : 'Failed to branch chat.',
+        });
+      }
+    },
+    [account, chatId, router, userHash]
+  );
+
   const handleNewChat = () => {
     resetInlinePreviewState();
     setPromptStatus(null);
+    setChatLineage(null);
     autoScrollPausedRef.current = false;
     shouldAutoScrollRef.current = true;
     setShowScrollToBottom(false);
     startNewChat();
   };
 
-  const handleStopStreaming = () => {
-    stop();
+  const handleStopStreaming = async () => {
+    await stop();
     setAsyncPending(false);
     void clearPendingRequestForChat(chatId);
   };
@@ -1957,6 +2205,73 @@ export default function ChatScreen() {
     userHash,
   ]);
 
+  useEffect(() => {
+    if (!queuedPrompt || !pendingRequestsReady || !userHash) {
+      if (!queuedPrompt) {
+        queuedAutoDispatchKeyRef.current = null;
+      }
+      return;
+    }
+    if (queuedPrompt.chatId !== chatId) {
+      return;
+    }
+    if (status !== 'ready') {
+      return;
+    }
+
+    const pendingForChat = getPendingRequestForChat(chatId, { includeFailed: true });
+    if (pendingForChat) {
+      return;
+    }
+
+    const dispatchKey = `${queuedPrompt.chatId}:${queuedPrompt.waitForRequestId || 'none'}`;
+    if (queuedAutoDispatchKeyRef.current === dispatchKey) {
+      return;
+    }
+    queuedAutoDispatchKeyRef.current = dispatchKey;
+
+    const attachmentIssues = getQueuedPromptAttachmentIssues(queuedPrompt);
+    if (attachmentIssues.length > 0) {
+      setPromptStatus({
+        type: 'error',
+        message: `Queued follow-up is waiting on ${attachmentIssues.join(', ')}. Open it to re-attach those files.`,
+      });
+      return;
+    }
+
+    void (async () => {
+      const submitted = await submitPromptDraft({
+        prompt: queuedPrompt.text,
+        attachments: queuedPrompt.attachments,
+        webSearch: queuedPrompt.webSearch,
+        modelId: queuedPrompt.modelId,
+        reasoningEffort: queuedPrompt.reasoningEffort,
+        piiSettings: {
+          ...DEFAULT_PII_SETTINGS,
+          skipAll: queuedPrompt.skipPiiRedaction,
+          entities: queuedPrompt.skipPiiRedaction
+            ? DEFAULT_PII_SETTINGS.entities
+            : queuedPrompt.piiEntities || DEFAULT_PII_SETTINGS.entities,
+        },
+        clearComposer: false,
+      });
+      if (!submitted) {
+        queuedAutoDispatchKeyRef.current = null;
+        return;
+      }
+      await clearQueuedPromptForChat(userHash, chatId);
+      setQueuedPrompt(null);
+    })();
+  }, [
+    chatId,
+    getPendingRequestForChat,
+    pendingRequestsReady,
+    queuedPrompt,
+    status,
+    submitPromptDraft,
+    userHash,
+  ]);
+
   const pauseAutoScrollIfNeeded = useCallback(() => {
     // Only aggressively pause during streaming; otherwise keep existing behavior.
     if (status !== 'streaming' && status !== 'submitted') {
@@ -2179,7 +2494,24 @@ export default function ChatScreen() {
     status !== 'streaming' &&
     status !== 'submitted' &&
     draftAttachments.length === 0 &&
-    !inlinePreviewState;
+    !inlinePreviewState &&
+    !queuedPrompt;
+
+  const queuedPromptSummary = useMemo(() => {
+    if (!queuedPrompt) {
+      return null;
+    }
+    const trimmed = queuedPrompt.text.trim();
+    if (trimmed) {
+      return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed;
+    }
+    if (queuedPrompt.attachments.length > 0) {
+      return `${queuedPrompt.attachments.length} attachment${
+        queuedPrompt.attachments.length === 1 ? '' : 's'
+      } queued`;
+    }
+    return 'Queued follow-up';
+  }, [queuedPrompt]);
 
   return (
     <GestureDetector gesture={edgeSwipeGesture}>
@@ -2230,6 +2562,23 @@ export default function ChatScreen() {
             </TouchableOpacity>
           </View>
 
+        {chatLineage?.parentChatId ? (
+          <View style={[styles.branchBanner, { backgroundColor: card, borderColor: border }]}>
+            <Text style={[styles.branchBannerText, { color: subtleText }]}>
+              Branched from an earlier prompt in another chat.
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                hapticLight();
+                router.push({ pathname: '/chat', params: { chatId: chatLineage.parentChatId! } });
+              }}
+              style={[styles.branchBannerButton, { backgroundColor: brandBlue }]}
+            >
+              <Text style={styles.branchBannerButtonText}>Open Source</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
         {/* Messages */}
         <View style={styles.messagesWrapper}>
           <ScrollView
@@ -2253,7 +2602,11 @@ export default function ChatScreen() {
             {messages.map((message) => (
               <View key={message.id}>
                 <Message message={message} />
-                <MessageActions message={message} onEdit={handleStartEditMessage} />
+                <MessageActions
+                  message={message}
+                  onEdit={handleStartEditMessage}
+                  onBranch={handleBranchMessage}
+                />
               </View>
             ))}
 
@@ -2356,6 +2709,38 @@ export default function ChatScreen() {
                 </TouchableOpacity>
               </View>
             )}
+            {queuedPrompt ? (
+              <View style={[styles.queuedBanner, { backgroundColor: card, borderColor: border }]}>
+                <View style={styles.queuedBannerTextWrap}>
+                  <Text style={[styles.queuedBannerLabel, { color: brandBlue }]}>
+                    Queued Follow-Up
+                  </Text>
+                  <Text numberOfLines={1} style={[styles.queuedBannerPreview, { color: subtleText }]}>
+                    {queuedPromptSummary}
+                  </Text>
+                </View>
+                <View style={styles.queuedBannerActions}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      hapticLight();
+                      void restoreQueuedPrompt();
+                    }}
+                    style={[styles.queuedBannerButton, { borderColor: border }]}
+                  >
+                    <Text style={[styles.queuedBannerButtonText, { color: text }]}>Edit</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      hapticLight();
+                      void discardQueuedPrompt();
+                    }}
+                    style={[styles.queuedBannerButton, { borderColor: border }]}
+                  >
+                    <Text style={[styles.queuedBannerButtonText, { color: destructive }]}>Clear</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : null}
             <MultimodalInput
               value={input}
               attachments={draftAttachments}
@@ -2376,6 +2761,8 @@ export default function ChatScreen() {
               onRemoveAttachment={handleRemoveDraftAttachment}
               onSubmit={handleSubmit}
               onStop={handleStopStreaming}
+              onSteer={handleSteer}
+              hasQueuedPrompt={Boolean(queuedPrompt)}
               onRequestPreview={() => {
                 void handleRequestPreview();
               }}
@@ -2407,14 +2794,14 @@ export default function ChatScreen() {
                   <ModelSelector
                     selectedModel={selectedModel}
                     onSelectModel={handleSelectModel}
-                    disabled={status === 'streaming' || status === 'submitted'}
+                    disabled={false}
                     disabledModels={webSearchEnabled ? modelsWithoutWebSearch : undefined}
                   />
                   <Gpt54ThinkingSelector
                     selectedModel={selectedModel}
                     selectedEffort={selectedReasoningEffort}
                     onSelectEffort={handleSelectReasoningEffort}
-                    disabled={status === 'streaming' || status === 'submitted'}
+                    disabled={false}
                   />
                 </View>
               }

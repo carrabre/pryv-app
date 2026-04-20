@@ -225,7 +225,7 @@ interface PromptJobSnapshot {
   requestId: string;
   userId: string;
   chatId: string;
-  status: 'queued' | 'running' | 'completed' | 'failed' | string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'canceled' | string;
   assistantMessageId?: string;
   output?: string;
   createdAt: number;
@@ -338,7 +338,7 @@ export interface UseChatReturn {
   resumePendingRequest: (
     options: ResumePendingRequestOptions
   ) => Promise<ResumePendingRequestResult>;
-  stop: () => void;
+  stop: () => void | Promise<void>;
   reload: () => void;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   loadChat: (newChatId: string, messages: ChatMessage[]) => void;
@@ -365,6 +365,12 @@ export function useChat({
   const [entitlementState, setEntitlementState] = useState<PromptEntitlementState | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const stopActiveRequestRef = useRef<(() => void) | null>(null);
+  const activePromptRef = useRef<{
+    requestId: string;
+    chatId: string;
+    userId: string;
+    jobId?: string;
+  } | null>(null);
   const lastPromptRef = useRef<string>('');
   const activeChatIdRef = useRef(chatId);
   const requestTokenRef = useRef(0);
@@ -395,6 +401,7 @@ export function useChat({
     controllerRef.current?.abort();
     controllerRef.current = null;
     stopActiveRequestRef.current = null;
+    activePromptRef.current = null;
 
     const nextChatId = generateId();
     activeChatIdRef.current = nextChatId;
@@ -593,6 +600,55 @@ export function useChat({
     [signMessage, walletAddress]
   );
 
+  const cancelPromptRequest = useCallback(
+    async (snapshot?: { requestId: string; chatId: string; userId: string; jobId?: string } | null) => {
+      const activePrompt = snapshot ?? activePromptRef.current;
+      if (!activePrompt) {
+        return;
+      }
+
+      const resolvedWalletAddress = walletAddress?.trim();
+      if (!resolvedWalletAddress || !signMessage) {
+        return;
+      }
+
+      const url = buildTeeEnclaveUrl('/prompt/cancel');
+      if (!url) {
+        return;
+      }
+
+      try {
+        const authMessage = buildAuthMessage('prompt');
+        const signature = await signMessage(authMessage);
+        const headers = {
+          ...buildApiHeaders(resolvedWalletAddress, activePrompt.requestId),
+          ...(buildWalletAuthHeaders(
+            resolvedWalletAddress,
+            authMessage,
+            signature
+          ) as Record<string, string>),
+        };
+
+        await fetch(url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            userId: activePrompt.userId,
+            chatId: activePrompt.chatId,
+            requestId: activePrompt.requestId,
+            ...(activePrompt.jobId ? { jobId: activePrompt.jobId } : {}),
+            walletAddress: resolvedWalletAddress,
+            authMessage,
+            message: authMessage,
+            signature,
+          }),
+        });
+      } catch {
+      }
+    },
+    [signMessage, walletAddress]
+  );
+
   const fetchPromptJobSnapshot = useCallback(
     async (
       path: string,
@@ -628,7 +684,10 @@ export function useChat({
     consumeNdjsonStream: (
       ndjsonStream: AsyncGenerator<{ [key: string]: any }>
     ) => Promise<void>;
-    onSnapshotCompleted: (snapshot: PromptJobSnapshot) => ChatMessage | null | void;
+    onSnapshotCompleted: (
+      snapshot: PromptJobSnapshot,
+      options?: { forcedStop?: boolean }
+    ) => ChatMessage | null | void;
   };
 
   const resumePendingRequestInternal = useCallback(
@@ -652,7 +711,6 @@ export function useChat({
 
       runtime.setStatusIfActive('submitted');
 
-      const lookupStartAt = Date.now();
       const lookupDelayMs = [150, 250, 500, 750, 1000, 1500, 2000, 2500];
       let snapshot: PromptJobSnapshot | null = null;
 
@@ -755,13 +813,25 @@ export function useChat({
         };
       }
 
+      if (snapshot.status === 'canceled') {
+        const canceledMessage =
+          runtime.onSnapshotCompleted(snapshot, { forcedStop: true }) || undefined;
+        return {
+          kind: 'completed',
+          requestId: resolvedRequestId,
+          chatId: requestChatId,
+          jobId: resumedJobId,
+          message: canceledMessage || undefined,
+        };
+      }
+
       let readRequest: Awaited<ReturnType<typeof buildPromptReadRequest>>;
       try {
         readRequest = await buildPromptReadRequest(
           `/prompt/jobs/${encodeURIComponent(snapshot.jobId)}/stream`,
           { userId: resolvedUserId }
         );
-      } catch (error) {
+      } catch {
         return {
           kind: 'needs_reconcile',
           requestId: resolvedRequestId,
@@ -831,6 +901,14 @@ export function useChat({
 
       const controller = new AbortController();
       controllerRef.current = controller;
+      if (userId) {
+        activePromptRef.current = {
+          requestId: resolvedRequestId,
+          chatId: requestChatId,
+          userId,
+          ...(options.jobId ? { jobId: options.jobId } : {}),
+        };
+      }
       const isChatActive = () => activeChatIdRef.current === requestChatId;
       const isRequestActive = () => requestTokenRef.current === requestToken;
       const setStatusIfActive = (nextStatus: ChatStatus) => {
@@ -867,6 +945,9 @@ export function useChat({
         streamContent = '';
         setDataStreamIfActive(null);
         setStatusIfActive('ready');
+        if (activePromptRef.current?.requestId === resolvedRequestId) {
+          activePromptRef.current = null;
+        }
         if (!controller.signal.aborted) {
           controller.abort();
         }
@@ -915,6 +996,9 @@ export function useChat({
 
         requestStoppedByUser = true;
         stopActiveRequestRef.current = null;
+        if (activePromptRef.current?.requestId === resolvedRequestId) {
+          activePromptRef.current = null;
+        }
 
         if (streamContent) {
           const finalMessage = finalizeAssistantMessage(
@@ -934,12 +1018,6 @@ export function useChat({
       };
 
       stopActiveRequestRef.current = stopCurrentRequest;
-      let consumeNdjsonStream:
-        | ((
-            ndjsonStream: AsyncGenerator<{ [key: string]: any }>,
-            options?: { expectAsyncAcceptance?: boolean }
-          ) => Promise<SendPromptResult | void>)
-        | null = null;
 
       try {
         const result = await resumePendingRequestInternal(options, {
@@ -958,6 +1036,14 @@ export function useChat({
 
               if (obj?.jobId && typeof obj.jobId === 'string') {
                 resumedJobId = obj.jobId;
+                if (activePromptRef.current?.requestId === resolvedRequestId) {
+                  activePromptRef.current = {
+                    requestId: resolvedRequestId,
+                    chatId: requestChatId,
+                    userId: userId || '',
+                    jobId: resumedJobId,
+                  };
+                }
                 onJobMeta?.({
                   requestId: resolvedRequestId,
                   chatId: requestChatId,
@@ -980,6 +1066,16 @@ export function useChat({
 
               if (obj?.complete) {
                 finalizeAssistantMessage(obj.assistantMessage);
+                return;
+              }
+
+              if (obj?.canceled) {
+                const finalMessage = finalizeAssistantMessage(obj.assistantMessage, {
+                  forcedStop: true,
+                });
+                if (!finalMessage) {
+                  markRequestDone();
+                }
                 return;
               }
 
@@ -1009,12 +1105,12 @@ export function useChat({
             setStatusIfActive('ready');
             setDataStreamIfActive(null);
           },
-          onSnapshotCompleted: (snapshot) =>
+          onSnapshotCompleted: (snapshot, options) =>
             finalizeAssistantMessage({
               id: snapshot.assistantMessageId,
               content: snapshot.output ?? '',
               createdAt: snapshot.updatedAt || Date.now(),
-            }),
+            }, options),
         });
 
         if (result.kind === 'failed') {
@@ -1026,12 +1122,15 @@ export function useChat({
         if (stopActiveRequestRef.current === stopCurrentRequest) {
           stopActiveRequestRef.current = null;
         }
+        if (activePromptRef.current?.requestId === resolvedRequestId) {
+          activePromptRef.current = null;
+        }
         if (controllerRef.current === controller) {
           controllerRef.current = null;
         }
       }
     },
-    [onFinish, onJobMeta, resumePendingRequestInternal]
+    [onFinish, onJobMeta, resumePendingRequestInternal, userId]
   );
 
   const sendPromptRequest = useCallback(
@@ -1057,6 +1156,11 @@ export function useChat({
       const isRequestActive = () => requestTokenRef.current === requestToken;
       const requestStartedAt = Date.now();
       let jobId: string | undefined;
+      activePromptRef.current = {
+        requestId: resolvedRequestId,
+        chatId: requestChatId,
+        userId: resolvedUserId,
+      };
       let loggedFirstToken = false;
       const setStatusIfActive = (nextStatus: ChatStatus) => {
         setStatus((current) => (isChatActive() && isRequestActive() ? nextStatus : current));
@@ -1075,7 +1179,6 @@ export function useChat({
       let didHapticCompletion = false;
       let didHapticError = false;
       let requestStoppedByUser = false;
-      let userStopHadPartialContent = false;
       const hapticStreamTickThrottled = () => {
         const now = Date.now();
         if (now - lastStreamHapticAt < STREAM_HAPTIC_MIN_INTERVAL_MS) return;
@@ -1160,6 +1263,9 @@ export function useChat({
         streamContent = '';
         setDataStreamIfActive(null);
         setStatusIfActive('ready');
+        if (activePromptRef.current?.requestId === resolvedRequestId) {
+          activePromptRef.current = null;
+        }
         abortStream();
       };
 
@@ -1212,7 +1318,7 @@ export function useChat({
       ) => {
         const finalMessage = buildFinalAssistantMessage(assistant, options);
         if (!finalMessage) {
-          return;
+          return null;
         }
 
         updateMessagesIfActive((prev) => dedupeMessagesById([...prev, finalMessage]));
@@ -1220,6 +1326,7 @@ export function useChat({
         if (onFinish) {
           onFinish(finalMessage, { chatId: requestChatId });
         }
+        return finalMessage;
       };
 
       const handleStreamComplete = (
@@ -1239,7 +1346,9 @@ export function useChat({
 
         requestStoppedByUser = true;
         stopActiveRequestRef.current = null;
-        userStopHadPartialContent = Boolean(streamContent);
+        if (activePromptRef.current?.requestId === resolvedRequestId) {
+          activePromptRef.current = null;
+        }
 
         if (streamContent) {
           const finalMessage = buildFinalAssistantMessage(
@@ -1439,6 +1548,14 @@ export function useChat({
 
             if (obj?.jobId && typeof obj.jobId === 'string') {
               jobId = obj.jobId;
+              if (activePromptRef.current?.requestId === resolvedRequestId) {
+                activePromptRef.current = {
+                  requestId: resolvedRequestId,
+                  chatId: requestChatId,
+                  userId: resolvedUserId,
+                  jobId,
+                };
+              }
               onJobMeta?.({
                 requestId: resolvedRequestId,
                 chatId: requestChatId,
@@ -1509,6 +1626,21 @@ export function useChat({
             if (obj.complete) {
               handleStreamComplete(obj.assistantMessage);
               return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
+            }
+
+            if (obj.canceled) {
+              const finalMessage = finalizeAssistantMessage(obj.assistantMessage, {
+                forcedStop: true,
+              });
+              if (!finalMessage) {
+                markRequestDone();
+              }
+              return {
+                mode: 'stream' as const,
+                requestId: resolvedRequestId,
+                chatId: requestChatId,
+                jobId,
+              };
             }
 
             if (obj?.accepted === true && options?.expectAsyncAcceptance) {
@@ -1675,6 +1807,9 @@ export function useChat({
         if (stopActiveRequestRef.current === stopCurrentRequest) {
           stopActiveRequestRef.current = null;
         }
+        if (activePromptRef.current?.requestId === resolvedRequestId) {
+          activePromptRef.current = null;
+        }
         controllerRef.current = null;
       }
     },
@@ -1719,7 +1854,8 @@ export function useChat({
     [buildPromptRequest, sendPromptRequest]
   );
 
-  const stop = useCallback(() => {
+  const stop = useCallback(async () => {
+    await cancelPromptRequest();
     if (stopActiveRequestRef.current) {
       stopActiveRequestRef.current();
       return;
@@ -1729,9 +1865,10 @@ export function useChat({
     requestTokenRef.current += 1;
     controllerRef.current?.abort();
     controllerRef.current = null;
+    activePromptRef.current = null;
     setStatus('ready');
     setDataStream(null);
-  }, []);
+  }, [cancelPromptRequest]);
 
   const reload = useCallback(() => {
     if (lastPromptRef.current) {

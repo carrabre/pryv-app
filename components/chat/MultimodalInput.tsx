@@ -58,7 +58,9 @@ export interface MultimodalInputProps {
   onAddAttachments: (attachments: Attachment[]) => void;
   onRemoveAttachment: (index: number) => void;
   onSubmit: () => void;
-  onStop: () => void;
+  onSteer?: () => void;
+  hasQueuedPrompt?: boolean;
+  onStop: () => void | Promise<void>;
   onRequestPreview: () => void;
   onHidePreview: (draftText: string) => void;
   onPreviewRepreview: (args: {
@@ -140,6 +142,8 @@ export function MultimodalInput({
   onAddAttachments,
   onRemoveAttachment,
   onSubmit,
+  onSteer,
+  hasQueuedPrompt = false,
   onStop,
   onRequestPreview,
   onHidePreview,
@@ -357,7 +361,7 @@ export function MultimodalInput({
   };
 
   const handleSubmit = () => {
-    if (!canSend || isStreaming) return;
+    if (!canSend) return;
 
 
     if (webSearchEnabled) {
@@ -369,6 +373,11 @@ export function MultimodalInput({
     }
 
     onSubmit();
+  };
+
+  const handleSteer = () => {
+    if (!canSend || !onSteer) return;
+    onSteer();
   };
 
   return (
@@ -490,7 +499,11 @@ export function MultimodalInput({
                 <Textarea
                   value={value}
                   onChangeText={onChangeText}
-                  placeholder="What do you want to know?"
+                  placeholder={
+                    isStreaming
+                      ? 'Queue a follow-up or steer this reply...'
+                      : 'What do you want to know?'
+                  }
                   placeholderTextColor={composerPlaceholderColor}
                   minHeight={72}
                   maxHeight={240}
@@ -498,14 +511,14 @@ export function MultimodalInput({
                     styles.textarea,
                     { backgroundColor: 'transparent' },
                   ]}
-                  editable={!disabled && !isStreaming}
+                  editable={!disabled}
                 />
 
                 <View style={styles.actionsRow}>
                   <View style={styles.leftActions}>
                     <TouchableOpacity
                       onPress={handlePickAttachments}
-                      disabled={disabled || isStreaming}
+                      disabled={disabled}
                       style={[
                         styles.actionButton,
                         {
@@ -591,23 +604,23 @@ export function MultimodalInput({
                       onPress={onPressPiiSettings}
                       isEnabled={piiEnabled}
                       enabledCount={piiCount}
-                      disabled={disabled || isStreaming || piiDisabled || hasVideoAttachments}
+                      disabled={disabled || piiDisabled || hasVideoAttachments}
                       isLoading={piiLoading}
                     />
 
                     <TouchableOpacity
                       onPress={() => {
-                        if (disabled || isStreaming || webSearchDisabled) return;
+                        if (disabled || webSearchDisabled) return;
                         hapticLight();
                         onToggleWebSearch();
                       }}
-                      disabled={disabled || isStreaming || webSearchDisabled}
+                      disabled={disabled || webSearchDisabled}
                       style={[
                         styles.actionButton,
                         {
                           backgroundColor: webSearchEnabled ? brandBlue : glassStrong,
                           borderColor: glassBorder,
-                          opacity: disabled || isStreaming || webSearchDisabled ? 0.5 : 1,
+                          opacity: disabled || webSearchDisabled ? 0.5 : 1,
                         },
                       ]}
                     >
@@ -619,12 +632,41 @@ export function MultimodalInput({
                   </View>
 
                   <View style={styles.rightActions}>
-                    {isStreaming ? (
+                    {isStreaming && !hasDraft ? (
                       <ComposerCornerButton
-                        onPress={onStop}
+                        onPress={() => {
+                          void onStop();
+                        }}
                         active
                         icon={<StopIcon size={14} color="#FFFFFF" />}
                       />
+                    ) : isStreaming ? (
+                      <View style={styles.streamingActionGroup}>
+                        {onSteer ? (
+                          <TouchableOpacity
+                            onPress={handleSteer}
+                            style={[styles.steerButton, { borderColor: glassBorder, backgroundColor: glassStrong }]}
+                          >
+                            <Text style={[styles.steerButtonText, { color: text }]}>Steer</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                        <TouchableOpacity
+                          onPress={handleSubmit}
+                          disabled={!canSend}
+                          style={[
+                            styles.queueButton,
+                            {
+                              borderColor: glassBorder,
+                              backgroundColor: canSend ? brandBlue : glassStrong,
+                              opacity: canSend ? 1 : 0.5,
+                            },
+                          ]}
+                        >
+                          <Text style={styles.queueButtonText}>
+                            {hasQueuedPrompt ? 'Replace Queue' : 'Queue'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                     ) : (
                       <ComposerCornerButton
                         onPress={handleSubmit}
@@ -813,6 +855,11 @@ const styles = StyleSheet.create({
     gap: 8,
     marginLeft: 12,
   },
+  streamingActionGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   actionButton: {
     width: 40,
     height: 40,
@@ -866,6 +913,33 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
     color: '#000000',
+  },
+  steerButton: {
+    minHeight: 40,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  steerButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  queueButton: {
+    minHeight: 40,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  queueButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+    color: '#FFFFFF',
   },
   composerCornerButton: {
     width: 40,

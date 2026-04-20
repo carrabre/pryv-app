@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { CopyIcon, ThumbUpIcon, ThumbDownIcon, EditIcon, LockIcon } from '@/components/icons';
@@ -14,9 +14,10 @@ import { hapticLight } from '@/utils/haptics';
 export interface MessageActionsProps {
   message: ChatMessage;
   onEdit?: (message: ChatMessage) => void;
+  onBranch?: (message: ChatMessage) => void;
 }
 
-export function MessageActions({ message, onEdit }: MessageActionsProps) {
+export function MessageActions({ message, onEdit, onBranch }: MessageActionsProps) {
   const [copied, setCopied] = useState(false);
   const [vote, setVote] = useState<'up' | 'down' | null>(null);
 
@@ -51,7 +52,7 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
     }
   };
 
-  // For user messages, show edit + copy
+  // For user messages, show edit + branch + copy
   if (isUser) {
     return (
       <View style={[styles.container, styles.userActionsContainer]}>
@@ -65,6 +66,21 @@ export function MessageActions({ message, onEdit }: MessageActionsProps) {
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <EditIcon size={16} color={activeActionIconColor} />
+          </TouchableOpacity>
+        )}
+        {onBranch && (
+          <TouchableOpacity
+            onPress={() => {
+              hapticLight();
+              onBranch(message);
+            }}
+            testID="message-branch-button"
+            accessibilityRole="button"
+            accessibilityLabel="Branch"
+            style={[styles.branchButton, { backgroundColor: surfaceSecondary }]}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={[styles.branchButtonText, { color: activeActionIconColor }]}>Branch</Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity
@@ -156,5 +172,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 0,
+  },
+  branchButton: {
+    minWidth: 58,
+    height: 28,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  branchButtonText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
 });
