@@ -217,12 +217,14 @@ export default function ChatScreen() {
   const {
     fetchChat,
     refreshHistory,
+    encryptedChatV2Enabled,
     upsertLocalChat,
     updateLocalChatTitle,
     cacheChatPiiParameters,
     cacheMessagePiiSegments,
     getCachedChatPiiParameters,
     getCachedMessagePiiSegments,
+    saveEncryptedChatSnapshot,
   } = useChatHistoryContext();
 
   const {
@@ -772,7 +774,9 @@ export default function ChatScreen() {
         getPendingRequestForChat(chatId)?.requestId || latestPendingRequest?.requestId || null,
     };
 
-    await saveQueuedPromptForChat(nextQueuedPrompt);
+    if (!encryptedChatV2Enabled) {
+      await saveQueuedPromptForChat(nextQueuedPrompt);
+    }
     setQueuedPrompt(nextQueuedPrompt);
     setInput('');
     setDraftAttachments([]);
@@ -792,6 +796,7 @@ export default function ChatScreen() {
     queuedPrompt,
     selectedModel,
     selectedReasoningEffort,
+    encryptedChatV2Enabled,
     userHash,
     webSearchEnabled,
   ]);
@@ -813,7 +818,9 @@ export default function ChatScreen() {
         ? piiSettings.entities
         : queuedPrompt.piiEntities || piiSettings.entities,
     });
-    await clearQueuedPromptForChat(userHash || undefined, chatId);
+    if (!encryptedChatV2Enabled) {
+      await clearQueuedPromptForChat(userHash || undefined, chatId);
+    }
     setQueuedPrompt(null);
 
     const attachmentIssues = getQueuedPromptAttachmentIssues(queuedPrompt);
@@ -823,12 +830,14 @@ export default function ChatScreen() {
         message: `Re-attach ${attachmentIssues.join(', ')} before sending this queued follow-up.`,
       });
     }
-  }, [chatId, piiSettings, queuedPrompt, setPiiSettings, userHash]);
+  }, [chatId, encryptedChatV2Enabled, piiSettings, queuedPrompt, setPiiSettings, userHash]);
 
   const discardQueuedPrompt = useCallback(async () => {
-    await clearQueuedPromptForChat(userHash || undefined, chatId);
+    if (!encryptedChatV2Enabled) {
+      await clearQueuedPromptForChat(userHash || undefined, chatId);
+    }
     setQueuedPrompt(null);
-  }, [chatId, userHash]);
+  }, [chatId, encryptedChatV2Enabled, userHash]);
 
   useEffect(() => {
     if (
@@ -843,6 +852,12 @@ export default function ChatScreen() {
     let cancelled = false;
 
     const hydrateQueuedPrompt = async () => {
+      if (encryptedChatV2Enabled) {
+        if (!cancelled) {
+          setQueuedPrompt(null);
+        }
+        return;
+      }
       const nextQueuedPrompt = await loadQueuedPromptForChat(userHash || undefined, chatId);
       if (!cancelled) {
         setQueuedPrompt(nextQueuedPrompt);
@@ -854,7 +869,7 @@ export default function ChatScreen() {
     return () => {
       cancelled = true;
     };
-  }, [chatId, userHash]);
+  }, [chatId, encryptedChatV2Enabled, userHash]);
 
   const requestInlinePreview = useCallback(
     async ({
@@ -1309,20 +1324,35 @@ export default function ChatScreen() {
     );
 
     try {
-      const authPayload = await buildPiiAuthPayload('pii_approve');
-      const approval = await piiApprove(
-        {
-          draftId: preview.draftId,
-          clientDigest: preview.draftDigest,
-          ...authPayload,
-        },
-        { requestId }
-      );
+      const shouldBypassApproval = preview.stateless === true || preview.encryptedChatV2 === true;
+      const approval = shouldBypassApproval
+        ? null
+        : await (async () => {
+            const authPayload = await buildPiiAuthPayload('pii_approve');
+            return piiApprove(
+              {
+                draftId: preview.draftId,
+                clientDigest: preview.draftDigest,
+                ...authPayload,
+              },
+              { requestId }
+            );
+          })();
 
       const promptReq: PromptRequest = {
         ...(nextDraftReq as PromptRequest),
-        piiDraftId: approval.draftId,
-        piiApprovalToken: approval.approvalToken,
+        ...(approval
+          ? {
+              piiDraftId: approval.draftId,
+              piiApprovalToken: approval.approvalToken,
+            }
+          : {}),
+        ...(encryptedChatV2Enabled
+          ? {
+              encryptedChatV2: true,
+              chatPiiParameters: piiParameters,
+            }
+          : {}),
         csvs: undefined,
       };
 
@@ -1467,6 +1497,7 @@ export default function ChatScreen() {
     draftAttachments,
     editingMessageId,
     ensureAttachmentPrompt,
+    encryptedChatV2Enabled,
     failPendingPrompt,
     formatPiiError,
     inlinePreviewState,
@@ -1776,43 +1807,55 @@ export default function ChatScreen() {
         return;
       }
 
-      const url = buildTeeEnclaveUrl('/chat/branch');
-      if (!url) {
-        setPromptStatus({
-          type: 'error',
-          message: 'TEE enclave URL not configured.',
-        });
-        return;
-      }
-
       try {
-        const authMessage = buildAuthMessage('chat_write');
-        const signature = await account.signMessage({ message: authMessage });
         const newChatId = generateUuid();
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: {
-            ...buildApiHeaders(account.address, newChatId),
-            ...(buildWalletAuthHeaders(
-              account.address,
-              authMessage,
-              signature
-            ) as Record<string, string>),
-          },
-          body: JSON.stringify({
-            userId: userHash,
-            sourceChatId: chatId,
-            branchFromMessageId: message.id,
-            newChatId,
-            walletAddress: account.address,
-            authMessage,
-            message: authMessage,
-            signature,
-          }),
-        });
+        const branchSourceIndex = messages.findIndex(
+          (candidate) => candidate.id === message.id && candidate.role === 'user'
+        );
+        const branchMessages =
+          branchSourceIndex >= 0 ? messages.slice(0, branchSourceIndex + 1) : [message];
 
-        if (!response.ok) {
-          throw new Error(`Failed to branch chat (${response.status})`);
+        if (encryptedChatV2Enabled) {
+          await saveEncryptedChatSnapshot({
+            userId: userHash,
+            chatId: newChatId,
+            messages: branchMessages,
+            title: buildChatTitle(message.content),
+            parentChatId: chatId,
+            branchedFromMessageId: message.id,
+          });
+        } else {
+          const url = buildTeeEnclaveUrl('/chat/branch');
+          if (!url) {
+            throw new Error('TEE enclave URL not configured.');
+          }
+          const authMessage = buildAuthMessage('chat_write');
+          const signature = await account.signMessage({ message: authMessage });
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+              ...buildApiHeaders(account.address, newChatId),
+              ...(buildWalletAuthHeaders(
+                account.address,
+                authMessage,
+                signature
+              ) as Record<string, string>),
+            },
+            body: JSON.stringify({
+              userId: userHash,
+              sourceChatId: chatId,
+              branchFromMessageId: message.id,
+              newChatId,
+              walletAddress: account.address,
+              authMessage,
+              message: authMessage,
+              signature,
+            }),
+          });
+
+          if (!response.ok) {
+            throw new Error(`Failed to branch chat (${response.status})`);
+          }
         }
 
         setPromptStatus({
@@ -1827,7 +1870,7 @@ export default function ChatScreen() {
         });
       }
     },
-    [account, chatId, router, userHash]
+    [account, buildChatTitle, chatId, encryptedChatV2Enabled, messages, router, saveEncryptedChatSnapshot, userHash]
   );
 
   const handleNewChat = () => {
@@ -2259,11 +2302,14 @@ export default function ChatScreen() {
         queuedAutoDispatchKeyRef.current = null;
         return;
       }
-      await clearQueuedPromptForChat(userHash, chatId);
+      if (!encryptedChatV2Enabled) {
+        await clearQueuedPromptForChat(userHash, chatId);
+      }
       setQueuedPrompt(null);
     })();
   }, [
     chatId,
+    encryptedChatV2Enabled,
     getPendingRequestForChat,
     pendingRequestsReady,
     queuedPrompt,

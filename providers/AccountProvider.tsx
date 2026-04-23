@@ -56,12 +56,25 @@ import {
   USER_HASH_STORAGE_KEY_PREFIX,
   getAuthStorageKeysToClear,
 } from '@/utils/authStorage';
+import { clearUserWrapKeyCache } from '@/lib/chat/encryptedV2';
+import { isEncryptedChatWalletSupported as isSupportedEncryptedChatWallet } from '@/lib/thirdweb/encryptedChatWallet';
 
 const normalizeWalletAddress = (address?: string) => address?.trim().toLowerCase() || '';
 
 const getUserHashStorageKey = (address?: string) => {
   const normalizedAddress = normalizeWalletAddress(address);
   return normalizedAddress ? `${USER_HASH_STORAGE_KEY_PREFIX}${normalizedAddress}` : '';
+};
+
+const removeStoredUserHashes = async (addresses: Array<string | null | undefined>) => {
+  const keys = addresses
+    .map((address) => getUserHashStorageKey(address || undefined))
+    .filter((value): value is string => Boolean(value));
+  if (keys.length === 0) return;
+  try {
+    await AsyncStorage.multiRemove(keys);
+  } catch (err) {
+  }
 };
 
 const cacheUserHash = async (address: string, hash: string) => {
@@ -109,6 +122,8 @@ export interface User {
   maxUsdSpent?: number;
   email?: string;
   createdAt: number;
+  encryptedChatV2Enabled?: boolean;
+  encryptedChatV2EnabledAt?: number | null;
 }
 
 export interface AccountContextValue {
@@ -121,6 +136,7 @@ export interface AccountContextValue {
   isAuthenticated: boolean;
   isWalletAutoConnecting: boolean;
   canSignAuthenticatedRequests: boolean;
+  isEncryptedChatWalletSupported: boolean;
   isLoading: boolean;
   walletAddressDisplayString: string;
   error: string | null;
@@ -234,6 +250,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   const resetAuthState = useCallback((options?: { clearWalletHashCache?: boolean }) => {
     invalidateAuthOperations();
+    clearUserWrapKeyCache();
     setUserHash(null);
     setUser(null);
     setIsLoading(false);
@@ -292,23 +309,33 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     resetAuthState();
   }, [clearAuthStorage, disconnect, invalidateAuthOperations, resetAuthState, wallet]);
 
-  // Keep auth state stable across transient account disconnects/reconnects.
-  // We only clear auth state on explicit logout().
+  // Keep auth state stable across transient disconnects, but clear derived identity state
+  // immediately when thirdweb switches to a different wallet address.
   useEffect(() => {
     const currentAddress = normalizeWalletAddress(account?.address);
+    const previousAddress = lastAccountAddressRef.current;
 
     if (!currentAddress) {
       if (lastAccountAddressRef.current) {
+        clearUserWrapKeyCache();
       }
       // Do not clear userHash/session here; user requested reset only on sign-out.
       lastAccountAddressRef.current = null;
       return;
     }
 
+    if (previousAddress && previousAddress !== currentAddress) {
+      authConfigMissingRef.current = false;
+      clearUserWrapKeyCache();
+      resetAuthState();
+      void AsyncStorage.multiRemove([ACTIVE_USER_HASH_STORAGE_KEY, 'walletAddress']).catch(() => {});
+      void removeStoredUserHashes([previousAddress, currentAddress]);
+    }
+
     if (!lastAccountAddressRef.current) {
     }
     lastAccountAddressRef.current = currentAddress;
-  }, [account?.address]);
+  }, [account?.address, resetAuthState]);
 
   const hasWalletSigningCapability = hasWalletSigner(account);
   const hasAutoConnectAttemptFinished =
@@ -706,6 +733,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     ? `${account.address.slice(0, 6)}...${account.address.slice(-4)}`
     : '';
   const hasValidUserHash = typeof userHash === 'string' && isValidUserHash(userHash);
+  const isEncryptedChatWalletSupported = isSupportedEncryptedChatWallet(wallet);
   const isAuthenticated = Boolean(hasValidUserHash);
   const canSignAuthenticatedRequests = Boolean(
     hasHydratedSession &&
@@ -728,6 +756,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     isAuthenticated,
     isWalletAutoConnecting,
     canSignAuthenticatedRequests,
+    isEncryptedChatWalletSupported,
     isLoading: isLoading || !hasHydratedSession || isWalletAutoConnecting,
     error: error,
     walletAddressDisplayString,

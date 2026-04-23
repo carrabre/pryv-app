@@ -42,6 +42,8 @@ import type { PiiSettings } from '@/constants/pii';
 import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
 import type { PromptRequest, PromptRequestBase } from '@/lib/pii/types';
 import { dedupeMessagesById } from '@/utils/chatHydration';
+import { mergeChatPiiParameters } from '@/lib/chat/encryptedV2';
+import { useAccount } from '@/providers/AccountProvider';
 import {
   hydrateContentWithPii,
   summarizePiiPlaceholders,
@@ -252,6 +254,7 @@ export interface UseChatOptions {
   walletAddress?: string;
   signMessage?: (message: string) => Promise<string>;
   isNewChat?: boolean;
+  encryptedChatV2Enabled?: boolean;
   onFinish?: (message: ChatMessage, info: { chatId: string }) => void;
   onRequestMeta?: (meta: { requestId: string; chatId: string }) => void;
   onJobMeta?: (meta: {
@@ -353,10 +356,12 @@ export function useChat({
   walletAddress,
   signMessage,
   isNewChat = false,
+  encryptedChatV2Enabled: encryptedChatV2EnabledOverride,
   onFinish,
   onRequestMeta,
   onJobMeta,
 }: UseChatOptions = {}): UseChatReturn {
+  const { user, isEncryptedChatWalletSupported } = useAccount();
   const [chatId, setChatId] = useState<string>(id || generateId());
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState<ChatStatus>('ready');
@@ -376,6 +381,16 @@ export function useChat({
   const requestTokenRef = useRef(0);
   const identityKey = `${userId || ''}:${walletAddress?.toLowerCase() || ''}`;
   const identityKeyRef = useRef(identityKey);
+  const encryptedChatV2Enabled =
+    encryptedChatV2EnabledOverride ?? (Boolean(user?.encryptedChatV2Enabled) || isNewChat);
+  const ensureEncryptedChatWalletSupported = useCallback(() => {
+    if (!encryptedChatV2Enabled) {
+      return;
+    }
+    if (!isEncryptedChatWalletSupported) {
+      throw new Error('Encrypted chat currently requires your Pryv thirdweb in-app wallet.');
+    }
+  }, [encryptedChatV2Enabled, isEncryptedChatWalletSupported]);
 
   const clearLimitInfo = useCallback(() => {
     setLimitInfo(null);
@@ -416,6 +431,7 @@ export function useChat({
 
   const buildPromptRequest = useCallback(
     (prompt: string, options: AskAiOptions = {}): BuildPromptResult => {
+      ensureEncryptedChatWalletSupported();
       const {
         modelId = DEFAULT_MODEL,
         reasoning,
@@ -535,7 +551,9 @@ export function useChat({
         provider: model.provider,
         userId,
         chatId,
-        noSave: false,
+        noSave: encryptedChatV2Enabled,
+        encryptedChatV2: encryptedChatV2Enabled,
+        ...(encryptedChatV2Enabled ? { chatPiiParameters: mergeChatPiiParameters(messages) } : {}),
         skipPiiRedaction,
         piiEntities,
         tools,
@@ -550,7 +568,7 @@ export function useChat({
         sanitizedPiiSettings,
       };
     },
-    [chatId, messages, userId]
+    [chatId, encryptedChatV2Enabled, ensureEncryptedChatWalletSupported, messages, userId]
   );
 
   const buildPromptReadRequest = useCallback(

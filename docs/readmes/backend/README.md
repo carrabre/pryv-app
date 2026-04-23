@@ -79,3 +79,4 @@ yarn dev
 - `README.md`
 - `docs/TEE_BACKEND_README.md`
 - `docs/CHAT_AUTH_RETRIEVAL_EXTERNAL_README.md`
+- [Pryv MCP guide](https://platform.pryv.ai/docs/mcp)

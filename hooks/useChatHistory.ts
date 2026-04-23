@@ -1,6 +1,6 @@
 /**
- * Chat History Hook
- * Manages fetching chat history and individual chats from server
+ * Encrypted Chat History Hook
+ * Uses encrypted chat v2 storage as the canonical client path and migrates legacy chats when needed.
  */
 
 import { useState, useCallback, useRef, useEffect } from 'react';
@@ -11,6 +11,23 @@ import {
   buildWalletAuthHeaders,
 } from '@/utils/api';
 import type { PiiSegment } from '@/utils/piiSegments';
+import { useAccount } from '@/providers/AccountProvider';
+import {
+  computeNextRevision,
+  createHistoryTitleFromMessages,
+  decryptChatDocument,
+  decryptChatHistoryDocument,
+  encryptChatDocument,
+  encryptChatHistoryDocument,
+  getUserWrapKey,
+  mergeChatPiiParameters,
+  type EncryptedChatDocumentV2,
+  type EncryptedChatHistoryDocumentV2,
+  type PlainChatDocumentV2,
+  type PlainChatHistoryDocumentV2,
+} from '@/lib/chat/encryptedV2';
+
+const MAX_PINNED_CHATS = 5;
 
 export interface ChatSummary {
   id: string;
@@ -29,6 +46,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant' | string;
   content: string;
   createdAt: number;
+  summary?: string;
+  metadata?: Record<string, any>;
 }
 
 export interface ChatPayload {
@@ -41,10 +60,20 @@ export interface ChatPayload {
   branchedFromMessageId?: string | null;
 }
 
+export interface SaveEncryptedChatSnapshotInput {
+  userId: string;
+  chatId: string;
+  messages: ChatMessage[];
+  title?: string;
+  parentChatId?: string | null;
+  branchedFromMessageId?: string | null;
+}
+
 export interface UseChatHistoryReturn {
   chatHistory: ChatSummary[];
   isLoading: boolean;
   error: string | null;
+  encryptedChatV2Enabled: boolean;
   fetchChatHistory: (userId: string, options?: { force?: boolean }) => Promise<void>;
   fetchChat: (userId: string, chatId: string) => Promise<ChatPayload | null>;
   setChatPinned: (userId: string, chatId: string, pinned: boolean) => Promise<PinResult>;
@@ -57,6 +86,7 @@ export interface UseChatHistoryReturn {
   cacheMessagePiiSegments: (chatId: string, messageId: string, segments?: PiiSegment[]) => void;
   getCachedChatPiiParameters: (chatId: string) => Record<string, string> | undefined;
   getCachedMessagePiiSegments: (chatId: string, messageId: string) => PiiSegment[] | undefined;
+  saveEncryptedChatSnapshot: (input: SaveEncryptedChatSnapshotInput) => Promise<void>;
 }
 
 const RETRY_DELAYS_MS = [0, 600, 1800];
@@ -76,8 +106,6 @@ const toMilliseconds = (value: number): number => {
   if (!Number.isFinite(value)) {
     return 0;
   }
-
-  // Backends sometimes return seconds instead of milliseconds
   return value >= 1e12 ? value : value * 1000;
 };
 
@@ -97,21 +125,17 @@ const normalizeTimestamp = (value: unknown): number => {
   if (typeof value === 'number') {
     return toMilliseconds(value);
   }
-
   if (typeof value === 'string') {
     const trimmed = value.trim();
     if (!trimmed) {
       return 0;
     }
-
     if (/^\d+$/.test(trimmed)) {
       return toMilliseconds(Number(trimmed));
     }
-
     const parsed = Date.parse(trimmed);
     return Number.isNaN(parsed) ? 0 : parsed;
   }
-
   return 0;
 };
 
@@ -181,7 +205,6 @@ const resolveApiErrorMessage = (responseText: string, fallback: string): string 
   if (!responseText) {
     return fallback;
   }
-
   try {
     const payload = JSON.parse(responseText) as
       | { error?: string; details?: string; message?: string }
@@ -193,6 +216,57 @@ const resolveApiErrorMessage = (responseText: string, fallback: string): string 
   }
 };
 
+const normalizeLegacyChatDocument = (raw: any, chatId: string): PlainChatDocumentV2 => {
+  const createdAt = normalizeTimestamp(raw?.createdAt ?? raw?.created_at) || Date.now();
+  const updatedAt =
+    normalizeTimestamp(raw?.updatedAt ?? raw?.updated_at ?? createdAt) || createdAt;
+
+  const messages = Array.isArray(raw?.messages)
+    ? raw.messages
+        .map((message: any) => {
+          if (!message || typeof message !== 'object') return null;
+          const id = String(message.id ?? '');
+          const role = String(message.role ?? '');
+          if (!id || !role) return null;
+          return {
+            id,
+            role,
+            createdAt:
+              normalizeTimestamp(message.createdAt ?? message.created_at) || createdAt,
+            content: String(message.content ?? ''),
+            ...(typeof message.summary === 'string' && message.summary.trim().length > 0
+              ? { summary: message.summary }
+              : {}),
+          };
+        })
+        .filter(
+          (
+            message: PlainChatDocumentV2['messages'][number] | null
+          ): message is PlainChatDocumentV2['messages'][number] => message != null
+        )
+    : [];
+
+  return {
+    chatId,
+    revision: 1,
+    createdAt,
+    updatedAt,
+    parentChatId:
+      typeof (raw?.parentChatId ?? raw?.parent_chat_id) === 'string'
+        ? String(raw.parentChatId ?? raw.parent_chat_id)
+        : null,
+    branchedFromMessageId:
+      typeof (raw?.branchedFromMessageId ?? raw?.branched_from_message_id) === 'string'
+        ? String(raw.branchedFromMessageId ?? raw.branched_from_message_id)
+        : null,
+    messages,
+    piiParameters:
+      raw?.piiParameters && typeof raw.piiParameters === 'object' && !Array.isArray(raw.piiParameters)
+        ? (raw.piiParameters as Record<string, string>)
+        : {},
+  };
+};
+
 export function useChatHistory(
   userId?: string,
   options?: {
@@ -201,18 +275,30 @@ export function useChatHistory(
   }
 ): UseChatHistoryReturn {
   const { walletAddress, signMessage } = options || {};
+  const { user, refreshUser, isEncryptedChatWalletSupported } = useAccount();
   const [chatHistory, setChatHistory] = useState<ChatSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [forceEncryptedMode, setForceEncryptedMode] = useState(false);
   const [piiParametersByChatId, setPiiParametersByChatId] = useState<Record<string, Record<string, string>>>({});
   const [piiSegmentsByChatId, setPiiSegmentsByChatId] = useState<
     Record<string, Record<string, PiiSegment[]>>
   >({});
   const historyRequestRef = useRef<Promise<void> | null>(null);
+  const migrationPromiseRef = useRef<Promise<boolean> | null>(null);
   const lastFetchedUserRef = useRef<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
   const activeUserRef = useRef<string | null>(userId || null);
   const lastResetUserRef = useRef<string | null>(userId || null);
+  const encryptedChatV2Enabled = forceEncryptedMode || Boolean(user?.encryptedChatV2Enabled);
+  const ensureEncryptedChatWalletSupported = useCallback(() => {
+    if (!encryptedChatV2Enabled) {
+      return;
+    }
+    if (!isEncryptedChatWalletSupported) {
+      throw new Error('Encrypted chat currently requires your Pryv thirdweb in-app wallet.');
+    }
+  }, [encryptedChatV2Enabled, isEncryptedChatWalletSupported]);
   activeUserRef.current = userId || null;
 
   useEffect(() => {
@@ -220,17 +306,18 @@ export function useChatHistory(
     if (lastResetUserRef.current === nextUser) {
       return;
     }
-
     lastResetUserRef.current = nextUser;
     historyRequestRef.current = null;
+    migrationPromiseRef.current = null;
     lastFetchedUserRef.current = null;
     lastFetchedAtRef.current = 0;
     setChatHistory([]);
     setPiiParametersByChatId({});
     setPiiSegmentsByChatId({});
+    setForceEncryptedMode(Boolean(user?.encryptedChatV2Enabled));
     setError(null);
     setIsLoading(false);
-  }, [userId]);
+  }, [user?.encryptedChatV2Enabled, userId]);
 
   const cacheChatPiiParameters = useCallback((chatId: string, params?: Record<string, string>) => {
     if (!chatId || !params || Object.keys(params).length === 0) {
@@ -281,6 +368,520 @@ export function useChatHistory(
     [piiSegmentsByChatId]
   );
 
+  const buildSignedHeaders = useCallback(
+    async (action: string) => {
+      const resolvedWalletAddress = walletAddress?.trim();
+      if (!resolvedWalletAddress || !signMessage) {
+        throw new Error('Wallet signing is not available');
+      }
+      const authMessage = buildAuthMessage(action);
+      const signature = await signMessage(authMessage);
+      return {
+        walletAddress: resolvedWalletAddress,
+        authMessage,
+        signature,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(buildWalletAuthHeaders(
+            resolvedWalletAddress,
+            authMessage,
+            signature
+          ) as Record<string, string>),
+        },
+      };
+    },
+    [signMessage, walletAddress]
+  );
+
+  const buildSignedQueryUrl = useCallback(
+    async (path: string, query: Record<string, string>, action: string) => {
+      const url = buildTeeEnclaveUrl(path);
+      if (!url) {
+        throw new Error('TEE enclave URL not configured');
+      }
+      const signed = await buildSignedHeaders(action);
+      const requestUrl = new URL(url);
+      Object.entries(query).forEach(([key, value]) => {
+        requestUrl.searchParams.set(key, value);
+      });
+      attachWalletQueryAuth(
+        requestUrl,
+        signed.walletAddress,
+        signed.authMessage,
+        signed.signature
+      );
+      return {
+        url: requestUrl.toString(),
+        headers: signed.headers,
+      };
+    },
+    [buildSignedHeaders]
+  );
+
+  const getWrapKey = useCallback(async (resolvedUserId: string) => {
+    ensureEncryptedChatWalletSupported();
+    const resolvedWalletAddress = walletAddress?.trim();
+    if (!resolvedWalletAddress || !signMessage) {
+      throw new Error('Wallet signing is not available');
+    }
+    return getUserWrapKey({
+      walletAddress: resolvedWalletAddress,
+      userHash: resolvedUserId,
+      signMessage,
+    });
+  }, [ensureEncryptedChatWalletSupported, signMessage, walletAddress]);
+
+  const fetchEncryptedHistoryDocument = useCallback(
+    async (resolvedUserId: string): Promise<EncryptedChatHistoryDocumentV2 | null> => {
+      const { url, headers } = await buildSignedQueryUrl(
+        '/v2/chat-history',
+        { userId: resolvedUserId },
+        'chat_history_read'
+      );
+      const res = await fetch(url, {
+        method: 'GET',
+        headers,
+      });
+      if (res.status === 404) {
+        return null;
+      }
+      const responseText = await res.text();
+      if (!res.ok) {
+        throw new Error(resolveApiErrorMessage(responseText, `Failed to load encrypted chat history (${res.status})`));
+      }
+      const payload = JSON.parse(responseText) as { document?: EncryptedChatHistoryDocumentV2 };
+      return payload.document ?? null;
+    },
+    [buildSignedQueryUrl]
+  );
+
+  const fetchEncryptedChatDocument = useCallback(
+    async (resolvedUserId: string, chatId: string): Promise<EncryptedChatDocumentV2 | null> => {
+      const { url, headers } = await buildSignedQueryUrl(
+        '/v2/chat',
+        { userId: resolvedUserId, chatId },
+        'chat_read'
+      );
+      const res = await fetch(url, {
+        method: 'GET',
+        headers,
+      });
+      if (res.status === 404) {
+        return null;
+      }
+      const responseText = await res.text();
+      if (!res.ok) {
+        throw new Error(resolveApiErrorMessage(responseText, `Failed to load encrypted chat (${res.status})`));
+      }
+      const payload = JSON.parse(responseText) as { document?: EncryptedChatDocumentV2 };
+      return payload.document ?? null;
+    },
+    [buildSignedQueryUrl]
+  );
+
+  const putEncryptedChatDocument = useCallback(
+    async (resolvedUserId: string, chatId: string, document: EncryptedChatDocumentV2) => {
+      const url = buildTeeEnclaveUrl('/v2/chat');
+      if (!url) {
+        throw new Error('TEE enclave URL not configured');
+      }
+      const signed = await buildSignedHeaders('chat_write');
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: signed.headers,
+        body: JSON.stringify({
+          userId: resolvedUserId,
+          chatId,
+          document,
+          walletAddress: signed.walletAddress,
+          authMessage: signed.authMessage,
+          signature: signed.signature,
+        }),
+      });
+      const responseText = await res.text();
+      if (!res.ok) {
+        throw new Error(resolveApiErrorMessage(responseText, `Failed to save encrypted chat (${res.status})`));
+      }
+    },
+    [buildSignedHeaders]
+  );
+
+  const putEncryptedHistoryDocument = useCallback(
+    async (resolvedUserId: string, document: EncryptedChatHistoryDocumentV2) => {
+      const url = buildTeeEnclaveUrl('/v2/chat-history');
+      if (!url) {
+        throw new Error('TEE enclave URL not configured');
+      }
+      const signed = await buildSignedHeaders('chat_history_write');
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: signed.headers,
+        body: JSON.stringify({
+          userId: resolvedUserId,
+          document,
+          walletAddress: signed.walletAddress,
+          authMessage: signed.authMessage,
+          signature: signed.signature,
+        }),
+      });
+      const responseText = await res.text();
+      if (!res.ok) {
+        throw new Error(resolveApiErrorMessage(responseText, `Failed to save encrypted chat history (${res.status})`));
+      }
+    },
+    [buildSignedHeaders]
+  );
+
+  const activateEncryptedMode = useCallback(
+    async (resolvedUserId: string) => {
+      const url = buildTeeEnclaveUrl('/v2/chat-mode/activate');
+      if (!url) {
+        throw new Error('TEE enclave URL not configured');
+      }
+      const signed = await buildSignedHeaders('chat_history_write');
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: signed.headers,
+        body: JSON.stringify({
+          userId: resolvedUserId,
+          walletAddress: signed.walletAddress,
+          authMessage: signed.authMessage,
+          signature: signed.signature,
+        }),
+      });
+      const responseText = await res.text();
+      if (!res.ok) {
+        throw new Error(resolveApiErrorMessage(responseText, `Failed to activate encrypted chat mode (${res.status})`));
+      }
+      setForceEncryptedMode(true);
+      await refreshUser();
+    },
+    [buildSignedHeaders, refreshUser]
+  );
+
+  const deleteLegacyOnlyHistory = useCallback(
+    async (resolvedUserId: string) => {
+      const url = buildTeeEnclaveUrl('/chats');
+      if (!url) {
+        return;
+      }
+      const signed = await buildSignedHeaders('chat_history_delete');
+      await fetch(url, {
+        method: 'DELETE',
+        headers: signed.headers,
+        body: JSON.stringify({
+          userId: resolvedUserId,
+          storage: 'legacy',
+          walletAddress: signed.walletAddress,
+          authMessage: signed.authMessage,
+          signature: signed.signature,
+        }),
+      }).catch(() => null);
+    },
+    [buildSignedHeaders]
+  );
+
+  const fetchLegacyChatHistoryOnly = useCallback(
+    async (resolvedUserId: string): Promise<ChatSummary[]> => {
+      const { url, headers } = await buildSignedQueryUrl(
+        '/chat-history',
+        { userId: resolvedUserId },
+        'chat_history_read'
+      );
+      const res = await fetch(url, {
+        method: 'GET',
+        headers,
+      });
+      const responseText = await res.text();
+      if (!res.ok) {
+        const transient = res.status === 429 || res.status >= 500;
+        const errorMessage = `Failed to load legacy chat history (${res.status})`;
+        if (transient) {
+          throw new Error(errorMessage);
+        }
+        return [];
+      }
+      const data = JSON.parse(responseText) as any[];
+      return (Array.isArray(data) ? data : []).map((chat: any) => {
+        const createdSource = pickTimestampValue(chat, ['createdAt', 'created_at', 'created']);
+        const updatedSource = pickTimestampValue(chat, [
+          'updatedAt',
+          'updated_at',
+          'updated',
+          'lastMessageAt',
+          'last_message_at',
+        ]);
+        const pinnedSource = pickTimestampValue(chat, ['pinnedAt', 'pinned_at']);
+        const createdAt = normalizeTimestamp(createdSource);
+        const updatedAt = normalizeTimestamp(updatedSource ?? createdSource);
+        const isPinned = Boolean(chat?.isPinned ?? chat?.is_pinned);
+        const normalizedPinnedAt = normalizeTimestamp(pinnedSource);
+        return {
+          id: String(chat.id),
+          title: typeof chat.title === 'string' ? chat.title : '',
+          createdAt,
+          updatedAt,
+          parentChatId:
+            typeof (chat.parentChatId ?? chat.parent_chat_id) === 'string'
+              ? String(chat.parentChatId ?? chat.parent_chat_id)
+              : null,
+          branchedFromMessageId:
+            typeof (chat.branchedFromMessageId ?? chat.branched_from_message_id) === 'string'
+              ? String(chat.branchedFromMessageId ?? chat.branched_from_message_id)
+              : null,
+          isPinned,
+          pinnedAt: isPinned && normalizedPinnedAt > 0 ? normalizedPinnedAt : null,
+        } satisfies ChatSummary;
+      });
+    },
+    [buildSignedQueryUrl]
+  );
+
+  const fetchLegacyChatOnly = useCallback(
+    async (resolvedUserId: string, chatId: string): Promise<ChatPayload | null> => {
+      const { url, headers } = await buildSignedQueryUrl(
+        '/chat',
+        { userId: resolvedUserId, chatId },
+        'chat_read'
+      );
+      const res = await fetch(url, {
+        method: 'GET',
+        headers,
+      });
+      const responseText = await res.text();
+      if (!res.ok) {
+        return null;
+      }
+      const raw = JSON.parse(responseText) as any;
+      return {
+        messages: Array.isArray(raw?.messages) ? raw.messages : [],
+        piiParameters:
+          raw?.piiParameters && typeof raw.piiParameters === 'object' && !Array.isArray(raw.piiParameters)
+            ? raw.piiParameters
+            : {},
+        title: typeof raw?.title === 'string' ? raw.title : undefined,
+        createdAt: normalizeTimestamp(raw?.createdAt ?? raw?.created_at),
+        updatedAt: normalizeTimestamp(raw?.updatedAt ?? raw?.updated_at),
+        parentChatId:
+          typeof (raw?.parentChatId ?? raw?.parent_chat_id) === 'string'
+            ? String(raw.parentChatId ?? raw.parent_chat_id)
+            : null,
+        branchedFromMessageId:
+          typeof (raw?.branchedFromMessageId ?? raw?.branched_from_message_id) === 'string'
+            ? String(raw.branchedFromMessageId ?? raw.branched_from_message_id)
+            : null,
+      };
+    },
+    [buildSignedQueryUrl]
+  );
+
+  const migrateLegacyChatsIfNeeded = useCallback(
+    async (resolvedUserId: string): Promise<boolean> => {
+      if (migrationPromiseRef.current) {
+        return migrationPromiseRef.current;
+      }
+
+      const promise = (async () => {
+        const existingEncrypted = await fetchEncryptedHistoryDocument(resolvedUserId);
+        if (existingEncrypted) {
+          setForceEncryptedMode(true);
+          return true;
+        }
+
+        const legacyHistory = await fetchLegacyChatHistoryOnly(resolvedUserId);
+        if (!legacyHistory.length) {
+          return false;
+        }
+
+        const wrapKey = await getWrapKey(resolvedUserId);
+        const encryptedHistoryItems: PlainChatHistoryDocumentV2['items'] = [];
+
+        for (const legacySummary of legacyHistory) {
+          const legacyChat = await fetchLegacyChatOnly(resolvedUserId, legacySummary.id);
+          if (!legacyChat) {
+            continue;
+          }
+          const normalizedLegacyChat = normalizeLegacyChatDocument(legacyChat, legacySummary.id);
+          const encryptedChat = encryptChatDocument({
+            ...normalizedLegacyChat,
+            userWrapKey: wrapKey,
+          });
+          await putEncryptedChatDocument(resolvedUserId, legacySummary.id, encryptedChat);
+          encryptedHistoryItems.push({
+            id: legacySummary.id,
+            title: legacySummary.title || DEFAULT_CHAT_HISTORY_TITLE,
+            createdAt: normalizedLegacyChat.createdAt,
+            updatedAt: normalizedLegacyChat.updatedAt,
+            parentChatId: normalizedLegacyChat.parentChatId ?? null,
+            branchedFromMessageId: normalizedLegacyChat.branchedFromMessageId ?? null,
+            isPinned: Boolean(legacySummary.isPinned),
+            pinnedAt: legacySummary.isPinned ? legacySummary.pinnedAt ?? null : null,
+          });
+        }
+
+        const now = Date.now();
+        await putEncryptedHistoryDocument(
+          resolvedUserId,
+          encryptChatHistoryDocument({
+            revision: 1,
+            createdAt: encryptedHistoryItems[0]?.createdAt ?? now,
+            updatedAt: Math.max(...encryptedHistoryItems.map((item) => item.updatedAt), now),
+            items: encryptedHistoryItems,
+            userWrapKey: wrapKey,
+          })
+        );
+
+        const verifiedHistory = await fetchEncryptedHistoryDocument(resolvedUserId);
+        if (!verifiedHistory) {
+          throw new Error('Encrypted chat history verification failed');
+        }
+        decryptChatHistoryDocument(verifiedHistory, wrapKey);
+
+        for (const item of encryptedHistoryItems) {
+          const verifiedChat = await fetchEncryptedChatDocument(resolvedUserId, item.id);
+          if (!verifiedChat) {
+            throw new Error(`Encrypted chat verification failed for ${item.id}`);
+          }
+          decryptChatDocument(verifiedChat, wrapKey);
+        }
+
+        setForceEncryptedMode(true);
+        await activateEncryptedMode(resolvedUserId);
+        await deleteLegacyOnlyHistory(resolvedUserId);
+        return true;
+      })();
+
+      migrationPromiseRef.current = promise.finally(() => {
+        migrationPromiseRef.current = null;
+      });
+      return migrationPromiseRef.current;
+    },
+    [
+      activateEncryptedMode,
+      deleteLegacyOnlyHistory,
+      fetchEncryptedChatDocument,
+      fetchEncryptedHistoryDocument,
+      fetchLegacyChatHistoryOnly,
+      fetchLegacyChatOnly,
+      getWrapKey,
+      putEncryptedChatDocument,
+      putEncryptedHistoryDocument,
+    ]
+  );
+
+  const saveEncryptedChatSnapshot = useCallback(
+    async ({
+      userId: resolvedUserId,
+      chatId,
+      messages,
+      title,
+      parentChatId,
+      branchedFromMessageId,
+    }: SaveEncryptedChatSnapshotInput) => {
+      const wrapKey = await getWrapKey(resolvedUserId);
+      const existingEncryptedChat = await fetchEncryptedChatDocument(resolvedUserId, chatId);
+      const existingDecryptedChat = existingEncryptedChat
+        ? decryptChatDocument(existingEncryptedChat, wrapKey)
+        : null;
+      const filteredMessages = messages
+        .filter((message) => message.role === 'user' || message.role === 'assistant')
+        .map((message) => ({
+          id: message.id,
+          role: message.role,
+          createdAt: message.createdAt,
+          content: message.content,
+          ...(typeof message.summary === 'string' && message.summary.trim().length > 0
+            ? { summary: message.summary }
+            : {}),
+          metadata: message.metadata,
+        }));
+
+      const now = Date.now();
+      const encryptedChat = encryptChatDocument({
+        chatId,
+        revision: computeNextRevision(existingDecryptedChat?.revision),
+        createdAt: existingDecryptedChat?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
+        updatedAt: filteredMessages[filteredMessages.length - 1]?.createdAt ?? now,
+        parentChatId: parentChatId ?? existingDecryptedChat?.parentChatId ?? null,
+        branchedFromMessageId:
+          branchedFromMessageId ?? existingDecryptedChat?.branchedFromMessageId ?? null,
+        messages: filteredMessages,
+        piiParameters: mergeChatPiiParameters(filteredMessages),
+        userWrapKey: wrapKey,
+      });
+      await putEncryptedChatDocument(resolvedUserId, chatId, encryptedChat);
+
+      const existingHistoryDocument = await fetchEncryptedHistoryDocument(resolvedUserId);
+      const existingHistory = existingHistoryDocument
+        ? decryptChatHistoryDocument(existingHistoryDocument, wrapKey)
+        : {
+            revision: 0,
+            createdAt: filteredMessages[0]?.createdAt ?? now,
+            updatedAt: now,
+            items: [],
+          };
+      const existingHistoryItem = existingHistory.items.find((item) => item.id === chatId);
+      const nextHistory: PlainChatHistoryDocumentV2 = {
+        revision: computeNextRevision(existingHistory.revision),
+        createdAt: existingHistory.createdAt || now,
+        updatedAt: now,
+        items: sortChatHistory([
+          ...existingHistory.items.filter((item) => item.id !== chatId),
+          {
+            id: chatId,
+            title: title || createHistoryTitleFromMessages(filteredMessages),
+            createdAt: existingHistoryItem?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
+            updatedAt: now,
+            parentChatId: parentChatId ?? existingHistoryItem?.parentChatId ?? null,
+            branchedFromMessageId:
+              branchedFromMessageId ?? existingHistoryItem?.branchedFromMessageId ?? null,
+            isPinned: existingHistoryItem?.isPinned ?? false,
+            pinnedAt: existingHistoryItem?.isPinned ? existingHistoryItem?.pinnedAt ?? null : null,
+          },
+        ]) as PlainChatHistoryDocumentV2['items'],
+      };
+      await putEncryptedHistoryDocument(
+        resolvedUserId,
+        encryptChatHistoryDocument({
+          ...nextHistory,
+          userWrapKey: wrapKey,
+        })
+      );
+
+      setForceEncryptedMode(true);
+      if (!user?.encryptedChatV2Enabled) {
+        await activateEncryptedMode(resolvedUserId);
+      }
+
+      setChatHistory((prev) =>
+        sortChatHistory(
+          prev
+            .filter((item) => item.id !== chatId)
+            .concat({
+              id: chatId,
+              title: title || createHistoryTitleFromMessages(filteredMessages),
+              createdAt: existingHistoryItem?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
+              updatedAt: now,
+              parentChatId: parentChatId ?? existingHistoryItem?.parentChatId ?? null,
+              branchedFromMessageId:
+                branchedFromMessageId ?? existingHistoryItem?.branchedFromMessageId ?? null,
+              isPinned: existingHistoryItem?.isPinned ?? false,
+              pinnedAt: existingHistoryItem?.isPinned ? existingHistoryItem?.pinnedAt ?? null : null,
+            })
+        )
+      );
+    },
+    [
+      activateEncryptedMode,
+      fetchEncryptedChatDocument,
+      fetchEncryptedHistoryDocument,
+      getWrapKey,
+      putEncryptedChatDocument,
+      putEncryptedHistoryDocument,
+      user?.encryptedChatV2Enabled,
+    ]
+  );
+
   const fetchChatHistory = useCallback(async (uid: string, options?: { force?: boolean }) => {
     if (!uid) return;
     if (activeUserRef.current !== uid) {
@@ -302,49 +903,8 @@ export function useChatHistory(
       return historyRequestRef.current;
     }
 
-    const url = buildTeeEnclaveUrl('/chat-history');
-    if (!url) {
-      setError('TEE enclave URL not configured');
-      return;
-    }
-
-    const resolvedWalletAddress = walletAddress?.trim();
-    const canUseWalletAuth = Boolean(resolvedWalletAddress && signMessage);
-
-    let authMessage: string | undefined;
-    let signature: string | undefined;
-    if (canUseWalletAuth) {
-      try {
-        authMessage = buildAuthMessage('chat_history_read');
-        signature = await signMessage!(authMessage);
-      } catch (err: any) {
-      }
-    } else {
-    }
-
-    const requestUrl = new URL(url);
-    requestUrl.searchParams.set('userId', uid);
-    if (resolvedWalletAddress && authMessage && signature) {
-      attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
-    }
-    const requestHeaders: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(resolvedWalletAddress && authMessage && signature
-        ? (buildWalletAuthHeaders(
-            resolvedWalletAddress,
-            authMessage,
-            signature
-          ) as Record<string, string>)
-        : {}),
-    };
-
-
     const requestPromise = (async () => {
       const isActiveUser = () => activeUserRef.current === uid;
-      if (!isActiveUser()) {
-        return;
-      }
-
       setIsLoading(true);
       setError(null);
 
@@ -356,75 +916,42 @@ export function useChatHistory(
         }
 
         try {
-
-          const res = await fetch(requestUrl.toString(), {
-            method: 'GET',
-            headers: requestHeaders,
-          });
-
-          const responseText = await res.text();
-
-          if (!res.ok) {
-            const transient = res.status === 429 || res.status >= 500;
-            const errorMessage = `Failed to load chat history (${res.status})`;
-
-            if (transient) {
-              lastError = new Error(errorMessage);
-              continue;
-            }
-            throw new Error(errorMessage);
-          }
-
-          let data: any;
-          try {
-            data = JSON.parse(responseText);
-          } catch {
-            throw new Error('Chat history response was not valid JSON');
-          }
+          const migrated = await migrateLegacyChatsIfNeeded(uid);
+          const wrapKey = await getWrapKey(uid);
+          const encryptedDocument = await fetchEncryptedHistoryDocument(uid);
+          const decryptedHistory = encryptedDocument
+            ? decryptChatHistoryDocument(encryptedDocument, wrapKey)
+            : { revision: 0, createdAt: now, updatedAt: now, items: [] };
 
           if (!isActiveUser()) {
             return;
           }
 
-          const historyArray = Array.isArray(data) ? data : [];
+          const normalizedHistory = sortChatHistory(
+            decryptedHistory.items.map((item) => ({
+              id: item.id,
+              title: item.title || DEFAULT_CHAT_HISTORY_TITLE,
+              createdAt: item.createdAt,
+              updatedAt: item.updatedAt,
+              parentChatId: item.parentChatId ?? null,
+              branchedFromMessageId: item.branchedFromMessageId ?? null,
+              isPinned: item.isPinned,
+              pinnedAt: item.isPinned ? item.pinnedAt ?? null : null,
+            }))
+          );
 
-          const normalizedHistory: ChatSummary[] = historyArray.map((chat: any) => {
-            const createdSource = pickTimestampValue(chat, ['createdAt', 'created_at', 'created']);
-            const updatedSource = pickTimestampValue(chat, [
-              'updatedAt',
-              'updated_at',
-              'updated',
-              'lastMessageAt',
-              'last_message_at',
-            ]);
-            const pinnedSource = pickTimestampValue(chat, ['pinnedAt', 'pinned_at']);
-
-            const createdAt = normalizeTimestamp(createdSource);
-            const updatedAt = normalizeTimestamp(updatedSource ?? createdSource);
-            const isPinned = Boolean(chat?.isPinned ?? chat?.is_pinned);
-            const normalizedPinnedAt = normalizeTimestamp(pinnedSource);
-
-            return {
-              id: String(chat.id),
-              title: typeof chat.title === 'string' ? chat.title : '',
-              createdAt,
-              updatedAt,
-              parentChatId:
-                typeof (chat.parentChatId ?? chat.parent_chat_id) === 'string'
-                  ? String(chat.parentChatId ?? chat.parent_chat_id)
-                  : null,
-              branchedFromMessageId:
-                typeof (chat.branchedFromMessageId ?? chat.branched_from_message_id) === 'string'
-                  ? String(chat.branchedFromMessageId ?? chat.branched_from_message_id)
-                  : null,
-              isPinned,
-              pinnedAt: isPinned && normalizedPinnedAt > 0 ? normalizedPinnedAt : null,
-            };
-          });
-
+          if (!migrated && normalizedHistory.length === 0) {
+            const legacyHistory = await fetchLegacyChatHistoryOnly(uid);
+            if (!legacyHistory.length) {
+              setForceEncryptedMode(true);
+            }
+            setChatHistory((prev) => mergeServerHistoryWithOptimistic(legacyHistory, prev));
+          } else {
+            setForceEncryptedMode(true);
+            setChatHistory((prev) => mergeServerHistoryWithOptimistic(normalizedHistory, prev));
+          }
           lastFetchedUserRef.current = uid;
           lastFetchedAtRef.current = Date.now();
-          setChatHistory((prev) => mergeServerHistoryWithOptimistic(normalizedHistory, prev));
           setError(null);
           return;
         } catch (err: any) {
@@ -451,7 +978,7 @@ export function useChatHistory(
 
     historyRequestRef.current = requestPromise;
     return requestPromise;
-  }, [signMessage, walletAddress]);
+  }, [fetchEncryptedHistoryDocument, fetchLegacyChatHistoryOnly, getWrapKey, migrateLegacyChatsIfNeeded]);
 
   const fetchChat = useCallback(
     async (uid: string, chatId: string): Promise<ChatPayload | null> => {
@@ -459,67 +986,22 @@ export function useChatHistory(
         return null;
       }
       try {
-        const isActiveUser = () => activeUserRef.current === uid;
-        const url = buildTeeEnclaveUrl('/chat');
-        if (!url) {
-          throw new Error('TEE enclave URL not configured');
+        const wrapKey = await getWrapKey(uid);
+        let encryptedDocument = await fetchEncryptedChatDocument(uid, chatId);
+        if (!encryptedDocument) {
+          await migrateLegacyChatsIfNeeded(uid);
+          encryptedDocument = await fetchEncryptedChatDocument(uid, chatId);
         }
+        const decryptedDocument = encryptedDocument
+          ? decryptChatDocument(encryptedDocument, wrapKey)
+          : null;
+        const data =
+          decryptedDocument ||
+          (() => {
+            throw new Error('Encrypted chat not found');
+          })();
 
-        const resolvedWalletAddress = walletAddress?.trim();
-        const canUseWalletAuth = Boolean(resolvedWalletAddress && signMessage);
-
-        let authMessage: string | undefined;
-        let signature: string | undefined;
-        if (canUseWalletAuth) {
-          try {
-            authMessage = buildAuthMessage('chat_read');
-            signature = await signMessage!(authMessage);
-          } catch {
-          }
-        } else {
-        }
-
-        const requestUrl = new URL(url);
-        requestUrl.searchParams.set('userId', uid);
-        requestUrl.searchParams.set('chatId', chatId);
-        if (resolvedWalletAddress && authMessage && signature) {
-          attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
-        }
-
-
-        const res = await fetch(requestUrl.toString(), {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(resolvedWalletAddress && authMessage && signature
-              ? (buildWalletAuthHeaders(
-                  resolvedWalletAddress,
-                  authMessage,
-                  signature
-                ) as Record<string, string>)
-              : {}),
-          },
-        });
-
-        const responseText = await res.text();
-
-        if (!res.ok) {
-          const transient = res.status === 429 || res.status >= 500;
-          if (transient) {
-            throw new Error(`Retryable chat fetch error (${res.status})`);
-          }
-          throw new Error(`Failed to load chat (${res.status})`);
-        }
-
-        let data: any;
-        try {
-          data = JSON.parse(responseText);
-        } catch {
-          throw new Error('Chat response was not valid JSON');
-        }
-        if (!isActiveUser()) {
-          return null;
-        }
+        setForceEncryptedMode(true);
         if (chatId && data?.piiParameters) {
           setPiiParametersByChatId((prev) => ({
             ...prev,
@@ -529,7 +1011,21 @@ export function useChatHistory(
             },
           }));
         }
-        return data as ChatPayload;
+
+        return {
+          messages: data.messages.map((message) => ({
+            id: message.id,
+            role: message.role,
+            content: message.content,
+            createdAt: message.createdAt,
+            ...(message.summary ? { summary: message.summary } : {}),
+          })),
+          piiParameters: data.piiParameters,
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+          parentChatId: data.parentChatId ?? null,
+          branchedFromMessageId: data.branchedFromMessageId ?? null,
+        };
       } catch (err: any) {
         if (activeUserRef.current === uid) {
           setError(err.message || 'Failed to load chat');
@@ -537,93 +1033,61 @@ export function useChatHistory(
         return null;
       }
     },
-    [signMessage, walletAddress]
+    [fetchEncryptedChatDocument, getWrapKey, migrateLegacyChatsIfNeeded]
   );
 
   const setChatPinned = useCallback(
     async (uid: string, chatId: string, pinned: boolean): Promise<PinResult> => {
-      if (!uid) {
-        throw new Error('Missing user ID');
+      const wrapKey = await getWrapKey(uid);
+      const encryptedHistory = await fetchEncryptedHistoryDocument(uid);
+      if (!encryptedHistory) {
+        throw new Error('Encrypted chat history not found');
       }
-      if (!chatId) {
-        throw new Error('Missing chat ID');
-      }
-
-      const path = pinned ? '/chat-history/pin' : '/chat-history/unpin';
-      const url = buildTeeEnclaveUrl(path);
-      if (!url) {
-        throw new Error('TEE enclave URL not configured');
-      }
-
-      const resolvedWalletAddress = walletAddress?.trim();
-      const canUseWalletAuth = Boolean(resolvedWalletAddress && signMessage);
-      let authMessage: string | undefined;
-      let signature: string | undefined;
-
-      if (canUseWalletAuth) {
-        try {
-          authMessage = buildAuthMessage('chat_history_write');
-          signature = await signMessage!(authMessage);
-        } catch {
-        }
-      } else {
-      }
-
-      const requestBody: Record<string, string> = {
-        userId: uid,
-        chatId,
-      };
-      if (resolvedWalletAddress && authMessage && signature) {
-        requestBody.walletAddress = resolvedWalletAddress;
-        requestBody.authMessage = authMessage;
-        requestBody.signature = signature;
-      }
-
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(resolvedWalletAddress && authMessage && signature
-            ? (buildWalletAuthHeaders(
-                resolvedWalletAddress,
-                authMessage,
-                signature
-              ) as Record<string, string>)
-            : {}),
-        },
-        body: JSON.stringify(requestBody),
-      });
-
-      const responseText = await res.text();
-      let data: any = {};
-      if (responseText) {
-        try {
-          data = JSON.parse(responseText);
-        } catch {
-          data = {};
-        }
-      }
-
-      if (!res.ok) {
+      const decryptedHistory = decryptChatHistoryDocument(encryptedHistory, wrapKey);
+      const nextPinnedCount = decryptedHistory.items.filter((item) =>
+        item.id === chatId ? pinned : item.isPinned
+      ).length;
+      if (pinned && nextPinnedCount > MAX_PINNED_CHATS) {
         const error: Error & { code?: string; maxPinnedChats?: number } = new Error(
-          data?.error || `Failed to ${pinned ? 'pin' : 'unpin'} chat`
+          `You can pin up to ${MAX_PINNED_CHATS} chats`
         );
-        if (typeof data?.code === 'string') {
-          error.code = data.code;
-        }
-        if (typeof data?.maxPinnedChats === 'number') {
-          error.maxPinnedChats = data.maxPinnedChats;
-        }
+        error.code = 'MAX_PINNED_CHATS_REACHED';
+        error.maxPinnedChats = MAX_PINNED_CHATS;
         throw error;
       }
 
-      const normalizedPinnedAt = normalizeTimestamp(data?.pinnedAt);
+      const now = Date.now();
+      const nextHistory: PlainChatHistoryDocumentV2 = {
+        revision: computeNextRevision(decryptedHistory.revision),
+        createdAt: decryptedHistory.createdAt || now,
+        updatedAt: now,
+        items: decryptedHistory.items.map((item) =>
+          item.id === chatId
+            ? {
+                ...item,
+                isPinned: pinned,
+                pinnedAt: pinned ? now : null,
+                updatedAt: now,
+              }
+            : item
+        ),
+      };
+
+      await putEncryptedHistoryDocument(
+        uid,
+        encryptChatHistoryDocument({
+          ...nextHistory,
+          userWrapKey: wrapKey,
+        })
+      );
+
+      const normalizedPinnedAt = pinned ? now : null;
       const result: PinResult = {
-        chatId: String(data?.chatId ?? chatId),
-        isPinned: Boolean(data?.isPinned),
-        pinnedAt: normalizedPinnedAt > 0 ? normalizedPinnedAt : null,
-        pinnedCount: typeof data?.pinnedCount === 'number' ? data.pinnedCount : 0,
-        maxPinnedChats: typeof data?.maxPinnedChats === 'number' ? data.maxPinnedChats : 5,
+        chatId,
+        isPinned: pinned,
+        pinnedAt: normalizedPinnedAt,
+        pinnedCount: nextPinnedCount,
+        maxPinnedChats: MAX_PINNED_CHATS,
       };
 
       setChatHistory((prev) =>
@@ -641,58 +1105,27 @@ export function useChatHistory(
         )
       );
 
-      lastFetchedAtRef.current = 0;
-      if (activeUserRef.current === uid) {
-        void fetchChatHistory(uid, { force: true }).catch((err) => {
-        });
-      }
-
       return result;
     },
-    [fetchChatHistory, signMessage, walletAddress]
+    [fetchEncryptedHistoryDocument, getWrapKey, putEncryptedHistoryDocument]
   );
 
   const deleteChat = useCallback(
     async (uid: string, chatId: string): Promise<void> => {
-      if (!uid) {
-        throw new Error('Missing user ID');
-      }
-      if (!chatId) {
-        throw new Error('Missing chat ID');
-      }
-
       const url = buildTeeEnclaveUrl('/chat');
       if (!url) {
         throw new Error('TEE enclave URL not configured');
       }
-
-      const resolvedWalletAddress = walletAddress?.trim();
-      if (!resolvedWalletAddress) {
-        throw new Error('Wallet address not available');
-      }
-      if (!signMessage) {
-        throw new Error('Wallet signing not available');
-      }
-
-      const authMessage = buildAuthMessage('chat_delete');
-      const signature = await signMessage(authMessage);
-
+      const signed = await buildSignedHeaders('chat_delete');
       const res = await fetch(url, {
         method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(buildWalletAuthHeaders(
-            resolvedWalletAddress,
-            authMessage,
-            signature
-          ) as Record<string, string>),
-        },
+        headers: signed.headers,
         body: JSON.stringify({
           userId: uid,
           chatId,
-          walletAddress: resolvedWalletAddress,
-          authMessage,
-          signature,
+          walletAddress: signed.walletAddress,
+          authMessage: signed.authMessage,
+          signature: signed.signature,
         }),
       });
 
@@ -723,46 +1156,24 @@ export function useChatHistory(
       lastFetchedAtRef.current = 0;
       setError(null);
     },
-    [signMessage, walletAddress]
+    [buildSignedHeaders]
   );
 
   const deleteAllChats = useCallback(
     async (uid: string): Promise<void> => {
-      if (!uid) {
-        throw new Error('Missing user ID');
-      }
-
       const url = buildTeeEnclaveUrl('/chats');
       if (!url) {
         throw new Error('TEE enclave URL not configured');
       }
-
-      const resolvedWalletAddress = walletAddress?.trim();
-      if (!resolvedWalletAddress) {
-        throw new Error('Wallet address not available');
-      }
-      if (!signMessage) {
-        throw new Error('Wallet signing not available');
-      }
-
-      const authMessage = buildAuthMessage('chat_history_delete');
-      const signature = await signMessage(authMessage);
-
+      const signed = await buildSignedHeaders('chat_history_delete');
       const res = await fetch(url, {
         method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(buildWalletAuthHeaders(
-            resolvedWalletAddress,
-            authMessage,
-            signature
-          ) as Record<string, string>),
-        },
+        headers: signed.headers,
         body: JSON.stringify({
           userId: uid,
-          walletAddress: resolvedWalletAddress,
-          authMessage,
-          signature,
+          walletAddress: signed.walletAddress,
+          authMessage: signed.authMessage,
+          signature: signed.signature,
         }),
       });
 
@@ -779,7 +1190,7 @@ export function useChatHistory(
       lastFetchedAtRef.current = 0;
       setError(null);
     },
-    [signMessage, walletAddress]
+    [buildSignedHeaders]
   );
 
   const refreshHistory = useCallback(async () => {
@@ -810,38 +1221,27 @@ export function useChatHistory(
                 : null
               : chat.pinnedAt,
           isPlaceholder: chat.isPlaceholder ?? (existingIndex >= 0 ? prev[existingIndex].isPlaceholder : false),
+          parentChatId:
+            chat.parentChatId === undefined
+              ? existingIndex >= 0
+                ? prev[existingIndex].parentChatId ?? null
+                : null
+              : chat.parentChatId,
+          branchedFromMessageId:
+            chat.branchedFromMessageId === undefined
+              ? existingIndex >= 0
+                ? prev[existingIndex].branchedFromMessageId ?? null
+                : null
+              : chat.branchedFromMessageId,
         };
 
         if (existingIndex >= 0) {
-          const existing = prev[existingIndex];
-          const merged: ChatSummary = {
-            ...existing,
+          next[existingIndex] = {
+            ...prev[existingIndex],
             ...safeChat,
-            title: safeChat.title ?? existing.title,
-            createdAt: safeChat.createdAt ?? existing.createdAt,
-            updatedAt: safeChat.updatedAt ?? existing.updatedAt,
-            isPinned:
-              typeof safeChat.isPinned === 'boolean' ? safeChat.isPinned : existing.isPinned,
-            pinnedAt:
-              safeChat.pinnedAt === undefined ? existing.pinnedAt ?? null : safeChat.pinnedAt ?? null,
-            isPlaceholder:
-              typeof safeChat.isPlaceholder === 'boolean' ? safeChat.isPlaceholder : existing.isPlaceholder,
           };
-
-          if (
-            merged.title === existing.title &&
-            merged.createdAt === existing.createdAt &&
-            merged.updatedAt === existing.updatedAt &&
-            merged.isPinned === existing.isPinned &&
-            merged.pinnedAt === existing.pinnedAt &&
-            merged.isPlaceholder === existing.isPlaceholder
-          ) {
-            return prev;
-          }
-
-          next[existingIndex] = merged;
         } else {
-          next.push(safeChat);
+          next.unshift(safeChat);
         }
 
         return sortChatHistory(next);
@@ -850,37 +1250,29 @@ export function useChatHistory(
     []
   );
 
-  const updateLocalChatTitle = useCallback(
-    (chatId: string, title: string) => {
-      if (!title) {
-        return;
-      }
-
-      setChatHistory((prev) => {
-        const index = prev.findIndex((chat) => chat.id === chatId);
-        if (index === -1) {
-          return prev;
-        }
-
-        if (prev[index].title === title) {
-          return prev;
-        }
-
-        const next = [...prev];
-        next[index] = {
-          ...prev[index],
-          title,
-        };
-        return sortChatHistory(next);
-      });
-    },
-    []
-  );
+  const updateLocalChatTitle = useCallback((chatId: string, title: string) => {
+    if (!chatId) return;
+    const normalizedTitle = title.trim();
+    if (!normalizedTitle) return;
+    setChatHistory((prev) =>
+      sortChatHistory(
+        prev.map((chat) =>
+          chat.id === chatId
+            ? {
+                ...chat,
+                title: normalizedTitle,
+              }
+            : chat
+        )
+      )
+    );
+  }, []);
 
   return {
     chatHistory,
     isLoading,
     error,
+    encryptedChatV2Enabled,
     fetchChatHistory,
     fetchChat,
     setChatPinned,
@@ -893,5 +1285,6 @@ export function useChatHistory(
     cacheMessagePiiSegments,
     getCachedChatPiiParameters,
     getCachedMessagePiiSegments,
+    saveEncryptedChatSnapshot,
   };
 }

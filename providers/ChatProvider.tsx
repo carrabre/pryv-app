@@ -12,6 +12,14 @@ import {
   type PendingPromptRequest,
 } from '@/utils/pendingPromptRequests';
 
+const dedupeMessagesById = (messages: ChatMessage[]) => {
+  const map = new Map<string, ChatMessage>();
+  messages.forEach((message) => {
+    map.set(message.id, message);
+  });
+  return Array.from(map.values()).sort((a, b) => a.createdAt - b.createdAt);
+};
+
 export interface ChatContextValue extends UseChatReturn {
   /**
    * Convenience for showing a “streaming” indicator in chat lists.
@@ -58,6 +66,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     upsertLocalChat,
     cacheChatPiiParameters,
     cacheMessagePiiSegments,
+    saveEncryptedChatSnapshot,
+    encryptedChatV2Enabled,
   } = useChatHistoryContext();
 
   const pendingTitlesRef = useRef<Record<string, string>>({});
@@ -68,12 +78,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [pendingRequestsReady, setPendingRequestsReady] = useState(false);
   const identityKey = `${userHash || ''}:${account?.address?.toLowerCase() || ''}`;
   const identityKeyRef = useRef(identityKey);
+  const chatRef = useRef<UseChatReturn | null>(null);
 
   const writePendingRequests = useCallback(async (next: PendingPromptRequest[]) => {
     pendingRequestsRef.current = next;
     setPendingRequests(next);
-    await savePendingPromptRequests(next);
-  }, []);
+    if (!encryptedChatV2Enabled) {
+      await savePendingPromptRequests(next);
+    }
+  }, [encryptedChatV2Enabled]);
 
   useEffect(() => {
     pendingRequestsRef.current = pendingRequests;
@@ -104,6 +117,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      if (encryptedChatV2Enabled) {
+        pendingRequestsRef.current = [];
+        setPendingRequests([]);
+        setPendingRequestsReady(true);
+        return;
+      }
+
       setPendingRequestsReady(false);
       const stored = await loadPendingPromptRequests();
       if (cancelled) {
@@ -121,7 +141,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [identityKey, userHash]);
+  }, [encryptedChatV2Enabled, identityKey, userHash]);
 
   const trackPendingRequest = useCallback(
     async (request: Omit<PendingPromptRequest, 'updatedAt'>) => {
@@ -255,11 +275,30 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         cacheChatPiiParameters(finishedChatId, assistantMessage.metadata.piiParameters);
       }
 
+      if (encryptedChatV2Enabled && userHash) {
+        const currentMessages = chatRef.current?.messages || [];
+        const nextMessages = dedupeMessagesById([...currentMessages, assistantMessage]);
+        void saveEncryptedChatSnapshot({
+          userId: userHash,
+          chatId: finishedChatId,
+          messages: nextMessages,
+          title,
+        }).catch(() => {});
+      }
+
       void clearPendingRequestForChat(finishedChatId);
       setInFlightRequestId(null);
       setInFlightJobId(null);
     },
-    [cacheChatPiiParameters, cacheMessagePiiSegments, clearPendingRequestForChat, upsertLocalChat]
+    [
+      cacheChatPiiParameters,
+      cacheMessagePiiSegments,
+      clearPendingRequestForChat,
+      encryptedChatV2Enabled,
+      saveEncryptedChatSnapshot,
+      upsertLocalChat,
+      userHash,
+    ]
   );
 
   const signPromptMessage = useCallback(
@@ -276,6 +315,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     userId: userHash || undefined,
     walletAddress: account?.address,
     signMessage: account?.signMessage ? signPromptMessage : undefined,
+    encryptedChatV2Enabled,
     onFinish: handleAssistantFinish,
     onRequestMeta: ({ requestId, chatId }) => {
       setInFlightRequestId(requestId);
@@ -306,6 +346,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       });
     },
   });
+  useEffect(() => {
+    chatRef.current = chat;
+  }, [chat]);
 
   const streamingChatId =
     chat.status === 'streaming' || chat.status === 'submitted' ? chat.chatId : null;

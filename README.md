@@ -191,6 +191,7 @@ See `docs/readmes/backend/README.md` and `docs/TEE_BACKEND_README.md`.
 | `docs/readmes/backend/README.md` | Reference backend capabilities and gaps |
 | `docs/readmes/public-models/README.md` | Hosting speech-to-text model assets |
 | `docs/README_FROM_SCRATCH.md` | Practical build-from-scratch architecture guide |
+| [Pryv MCP guide](https://platform.pryv.ai/docs/mcp) | Public Pryv MCP guide for Codex and other remote MCP clients |
 | `docs/mobile-security-review-2026-03-05.md` | Repo-specific security review and remediation plan |
 
 ## Current caveats

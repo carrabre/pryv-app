@@ -87,6 +87,8 @@ export interface PromptRequestBase {
   chatId: string;
   noSave?: boolean;
   noPiiRedaction?: boolean;
+  encryptedChatV2?: boolean;
+  chatPiiParameters?: Record<string, string>;
   skipPiiRedaction?: SkipPiiRedaction;
   piiEntities?: PiiEntity[];
   piiConfig?: PiiConfig;
@@ -124,6 +126,8 @@ export interface PiiPreviewResponse {
   draftId: string;
   expiresAt: number;
   draftDigest: string;
+  stateless?: boolean;
+  encryptedChatV2?: boolean;
   preview: {
     provider: string | null;
     modelId: string;

@@ -46,6 +46,8 @@ export const normalizePiiPreviewResponse = (raw: any): PiiPreviewResponse => {
     draftId: String(raw?.draftId ?? raw?.draft_id ?? ''),
     expiresAt: Number(raw?.expiresAt ?? raw?.expires_at ?? 0),
     draftDigest: String(raw?.draftDigest ?? raw?.draft_digest ?? ''),
+    stateless: raw?.stateless === true,
+    encryptedChatV2: raw?.encryptedChatV2 === true || raw?.encrypted_chat_v2 === true,
     preview: {
       provider:
         preview?.provider == null
