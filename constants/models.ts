@@ -18,11 +18,15 @@ export type Model = SupportedFrontendModel & {
 };
 
 export const MODEL_ID_ALIASES = {
+  'gpt-5.1': 'gpt-5.5',
+  'gpt-5.2': 'gpt-5.5',
+  'gpt-5.3': 'gpt-5.5',
   'gpt-5.4-pro': 'gpt-5.4',
 } as const;
 
 const MODEL_DESCRIPTIONS: Record<ModelId, string> = {
-  'gpt-5.4': 'OpenAI flagship model with configurable thinking',
+  'gpt-5.5': 'OpenAI flagship model with configurable thinking',
+  'gpt-5.4': 'Previous OpenAI flagship model with configurable thinking',
   'grok-4-1-fast-reasoning': 'xAI fast reasoning model',
   'claude-sonnet-4-6': 'Anthropic Sonnet model',
   'claude-opus-4-7': 'Anthropic Opus model',

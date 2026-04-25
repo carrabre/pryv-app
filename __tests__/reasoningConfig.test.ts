@@ -4,7 +4,7 @@ import {
   normalizeModelAndReasoningSelection,
 } from '@/lib/ai/reasoning';
 
-describe('GPT-5.4 reasoning helpers', () => {
+describe('GPT reasoning helpers', () => {
   it('normalizes the legacy GPT-5.4 Pro alias to GPT-5.4 high reasoning', () => {
     expect(
       normalizeModelAndReasoningSelection({
@@ -16,7 +16,7 @@ describe('GPT-5.4 reasoning helpers', () => {
     });
   });
 
-  it('drops reasoning for non-GPT models and defaults GPT-5.4 to none', () => {
+  it('drops reasoning for non-GPT models and defaults GPT models to none', () => {
     expect(
       normalizeModelAndReasoningSelection({
         modelId: 'claude-sonnet-4-6',
@@ -26,8 +26,9 @@ describe('GPT-5.4 reasoning helpers', () => {
       modelId: 'claude-sonnet-4-6',
     });
 
-    expect(getGpt54ReasoningEffort('gpt-5.4')).toBe('none');
+    expect(getGpt54ReasoningEffort('gpt-5.5')).toBe('none');
     expect(buildReasoningConfig('claude-sonnet-4-6', 'high')).toBeUndefined();
+    expect(buildReasoningConfig('gpt-5.5', 'medium')).toEqual({ effort: 'medium' });
     expect(buildReasoningConfig('gpt-5.4', 'medium')).toEqual({ effort: 'medium' });
   });
 });

@@ -94,7 +94,7 @@ const baseProps = {
   onPressPiiSettings: jest.fn(),
   piiEnabled: true,
   piiCount: 1,
-  selectedModel: 'gpt-5.4' as const,
+  selectedModel: 'gpt-5.5' as const,
   webSearchEnabled: false,
   onToggleWebSearch: jest.fn(),
 };

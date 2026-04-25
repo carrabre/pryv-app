@@ -16,7 +16,7 @@ describe('PII preview normalization', () => {
       },
       preview: {
         provider: 'openai',
-        model_id: 'gpt-5.4',
+        model_id: 'gpt-5.5',
         clean_prompt: 'Call <PHONE_NUMBER_1> please.',
         content_for_model: [
           {
@@ -34,9 +34,12 @@ describe('PII preview normalization', () => {
       draftId: 'draft-1',
       draftDigest: 'digest-1',
       expiresAt: 12345,
+      stateless: false,
+      encryptedChatV2: false,
       preview: {
         provider: 'openai',
-        modelId: 'gpt-5.4',
+        modelId: 'gpt-5.5',
+        reasoning: undefined,
         cleanPrompt: 'Call <PHONE_NUMBER_1> please.',
         contentForModel: [
           {
@@ -60,7 +63,7 @@ describe('PII preview normalization', () => {
           createdAt: 1,
           content: 'Original draft text',
         },
-        modelId: 'gpt-5.4',
+        modelId: 'gpt-5.5',
         provider: 'openai',
         userId: 'user-1',
         chatId: 'chat-1',

@@ -67,7 +67,7 @@ The mobile app may send:
 {
   "userId": "<userHash>",
   "chatId": "<chatId>",
-  "modelId": "gpt-5.4",
+  "modelId": "gpt-5.5",
   "provider": "openai",
   "message": {
     "id": "<user-message-id>",

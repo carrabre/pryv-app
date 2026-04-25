@@ -128,7 +128,7 @@ print(json.dumps({
   "chatId":f"diag-curl-chat-{now_ms}",
   "message":{"id":f"m-{now_ms}","content":"ping","role":"user","createdAt":now_ms},
   "provider":"openai",
-  "modelId":"gpt-5.4"
+  "modelId":"gpt-5.5"
 }))
 PY
 )"

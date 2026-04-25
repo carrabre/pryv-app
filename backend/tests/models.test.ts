@@ -2,14 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  DEFAULT_SUPPORTED_MODEL_ID,
   getSupportedModel,
-  GPT_5_4_REASONING_EFFORTS,
+  GPT_REASONING_EFFORTS,
   normalizeSupportedModelSelection,
   SUPPORTED_MODEL_IDS,
 } from '../src/models.ts';
 
 test('supported model catalog no longer advertises gpt-5.4-pro', () => {
   assert.equal(SUPPORTED_MODEL_IDS.some((modelId) => modelId === 'gpt-5.4-pro'), false);
+});
+
+test('GPT-5.5 is the default model while GPT-5.4 remains supported', () => {
+  assert.equal(DEFAULT_SUPPORTED_MODEL_ID, 'gpt-5.5');
+  assert.equal(SUPPORTED_MODEL_IDS.some((modelId) => modelId === 'gpt-5.5'), true);
+  assert.equal(SUPPORTED_MODEL_IDS.some((modelId) => modelId === 'gpt-5.4'), true);
+  assert.equal(getSupportedModel('gpt-5.5')?.supportsWebSearch, true);
 });
 
 test('Claude Opus 4.7 is supported and removed Claude Opus 4.6 is rejected', () => {
@@ -31,15 +39,19 @@ test('legacy gpt-5.4-pro requests normalize to gpt-5.4 with high reasoning', () 
   assert.equal(getSupportedModel('gpt-5.4-pro')?.id, 'gpt-5.4');
 });
 
-test('invalid GPT-5.4 reasoning is rejected while non-GPT models ignore reasoning', () => {
-  const invalid = normalizeSupportedModelSelection('gpt-5.4', { effort: 'minimal' });
-  assert.equal(invalid.modelId, 'gpt-5.4');
+test('invalid GPT reasoning is rejected while non-GPT models ignore reasoning', () => {
+  const invalid = normalizeSupportedModelSelection('gpt-5.5', { effort: 'minimal' });
+  assert.equal(invalid.modelId, 'gpt-5.5');
   assert.equal(invalid.invalidReasoning, true);
+
+  const supported = normalizeSupportedModelSelection('gpt-5.4', { effort: 'xhigh' });
+  assert.equal(supported.modelId, 'gpt-5.4');
+  assert.deepEqual(supported.reasoning, { effort: 'xhigh' });
 
   const otherModel = normalizeSupportedModelSelection('claude-sonnet-4-6', { effort: 'high' });
   assert.equal(otherModel.modelId, 'claude-sonnet-4-6');
   assert.equal(otherModel.invalidReasoning, false);
   assert.equal(otherModel.reasoning, undefined);
 
-  assert.deepEqual(GPT_5_4_REASONING_EFFORTS, ['none', 'low', 'medium', 'high', 'xhigh']);
+  assert.deepEqual(GPT_REASONING_EFFORTS, ['none', 'low', 'medium', 'high', 'xhigh']);
 });

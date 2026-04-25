@@ -4,8 +4,8 @@ import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'reac
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { ChevronDownIcon, CheckIcon } from '@/components/icons';
 import {
-  GPT_5_4_MODEL_ID,
-  GPT_5_4_REASONING_EFFORTS,
+  GPT_REASONING_EFFORTS,
+  isGptReasoningModelId,
   type Gpt54ReasoningEffort,
 } from '@/lib/ai/reasoning';
 import { resolveModelId } from '@/constants/models';
@@ -52,11 +52,11 @@ export function Gpt54ThinkingSelector({
     'iconStrong'
   );
 
-  const isVisibleForModel = resolveModelId(selectedModel) === GPT_5_4_MODEL_ID;
+  const isVisibleForModel = isGptReasoningModelId(resolveModelId(selectedModel));
 
   const items = useMemo(
     () =>
-      GPT_5_4_REASONING_EFFORTS.map((effort) => ({
+      GPT_REASONING_EFFORTS.map((effort) => ({
         value: effort,
         label: EFFORT_LABELS[effort],
         description: EFFORT_DESCRIPTIONS[effort],

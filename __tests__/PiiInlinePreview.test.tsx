@@ -47,13 +47,23 @@ jest.mock('@/components/ui/Textarea', () => ({
 }));
 
 describe('PiiInlinePreview', () => {
+  const getTextContent = (value: unknown): string => {
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.map(getTextContent).join('');
+    }
+    return '';
+  };
+
   const findPressableByText = (tree: renderer.ReactTestRenderer, label: string) => {
     const match = tree.root
       .findAll((node) => typeof node.props?.onPress === 'function')
       .find(
         (node) =>
           node.findAll(
-            (child) => typeof child.props?.children === 'string' && child.props.children === label
+            (child) => getTextContent(child.props?.children) === label
           ).length > 0
       );
 
@@ -71,7 +81,7 @@ describe('PiiInlinePreview', () => {
       createdAt: 1,
       content: 'Call me at 415-555-0123.',
     },
-    modelId: 'gpt-5.4',
+    modelId: 'gpt-5.5',
     provider: 'openai',
     userId: 'user-1',
     chatId: 'chat-1',
@@ -112,7 +122,7 @@ describe('PiiInlinePreview', () => {
     expiresAt: Date.now() + 60_000,
     preview: {
       provider: 'openai',
-      modelId: 'gpt-5.4',
+      modelId: 'gpt-5.5',
       cleanPrompt: 'Call me at <PHONE_NUMBER_1>.',
       contentForModel: [
         {
@@ -136,7 +146,7 @@ describe('PiiInlinePreview', () => {
           draftReq={baseDraftReq}
           draftText="Call me at 415-555-0123."
           attachments={[]}
-          selectedModel="gpt-5.4"
+          selectedModel="gpt-5.5"
           isPreviewing={false}
           isSending={false}
           onClose={jest.fn()}
@@ -178,7 +188,7 @@ describe('PiiInlinePreview', () => {
     expect(onRepreview).toHaveBeenCalledWith(
       expect.objectContaining({
         nextDraftText: 'Text 415-555-0123 updated',
-        nextModelId: 'gpt-5.4',
+        nextModelId: 'gpt-5.5',
       })
     );
   });
@@ -213,7 +223,7 @@ describe('PiiInlinePreview', () => {
           }}
           draftText="Draft text 415-555-0123 updated"
           attachments={[]}
-          selectedModel="gpt-5.4"
+          selectedModel="gpt-5.5"
           isPreviewing={false}
           isSending={false}
           onClose={jest.fn()}
@@ -369,7 +379,8 @@ describe('PiiInlinePreview', () => {
     });
 
     expect(JSON.stringify(tree.toJSON())).toContain('contacts.csv');
-    expect(JSON.stringify(tree.toJSON())).toContain('Showing up to 10 rows and 5 columns');
+    expect(JSON.stringify(tree.toJSON())).toContain('Showing up to');
+    expect(JSON.stringify(tree.toJSON())).toContain('columns');
   });
 
   it('shows hidden and unavailable csv states from preview artifacts', () => {

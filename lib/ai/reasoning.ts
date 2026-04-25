@@ -1,5 +1,6 @@
 import { DEFAULT_MODEL, resolveModelId, type ModelId } from '@/constants/models';
 
+export const GPT_5_5_MODEL_ID = 'gpt-5.5' as const;
 export const GPT_5_4_MODEL_ID = 'gpt-5.4' as const;
 export const LEGACY_GPT_5_4_PRO_MODEL_ID = 'gpt-5.4-pro' as const;
 export const DEFAULT_GPT_5_4_REASONING_EFFORT = 'none' as const;
@@ -10,8 +11,13 @@ export const GPT_5_4_REASONING_EFFORTS = [
   'high',
   'xhigh',
 ] as const;
+export const GPT_REASONING_EFFORTS = GPT_5_4_REASONING_EFFORTS;
 
-export type Gpt54ReasoningEffort = (typeof GPT_5_4_REASONING_EFFORTS)[number];
+export type Gpt54ReasoningEffort = (typeof GPT_REASONING_EFFORTS)[number];
+export const GPT_REASONING_MODEL_IDS = [
+  GPT_5_5_MODEL_ID,
+  GPT_5_4_MODEL_ID,
+] as const satisfies readonly ModelId[];
 
 export interface ReasoningConfig {
   effort: Gpt54ReasoningEffort;
@@ -20,7 +26,7 @@ export interface ReasoningConfig {
 export function isGpt54ReasoningEffort(value: unknown): value is Gpt54ReasoningEffort {
   return (
     typeof value === 'string' &&
-    (GPT_5_4_REASONING_EFFORTS as readonly string[]).includes(value)
+    (GPT_REASONING_EFFORTS as readonly string[]).includes(value)
   );
 }
 
@@ -35,6 +41,12 @@ export function normalizeReasoningConfig(reasoning: unknown): ReasoningConfig | 
   }
 
   return { effort };
+}
+
+export function isGptReasoningModelId(
+  modelId: string
+): modelId is (typeof GPT_REASONING_MODEL_IDS)[number] {
+  return (GPT_REASONING_MODEL_IDS as readonly string[]).includes(modelId);
 }
 
 export function normalizeModelAndReasoningSelection(args: {
@@ -59,7 +71,7 @@ export function normalizeModelAndReasoningSelection(args: {
   const modelId = resolveModelId(rawModelId);
   return {
     modelId,
-    ...(modelId === GPT_5_4_MODEL_ID
+    ...(isGptReasoningModelId(modelId)
       ? { reasoning: normalizeReasoningConfig(args.reasoning) }
       : {}),
   };
@@ -85,5 +97,5 @@ export function buildReasoningConfig(
     typeof modelId === 'string' && modelId.trim().length > 0 ? modelId : DEFAULT_MODEL
   );
 
-  return resolvedModelId === GPT_5_4_MODEL_ID ? { effort } : undefined;
+  return isGptReasoningModelId(resolvedModelId) ? { effort } : undefined;
 }

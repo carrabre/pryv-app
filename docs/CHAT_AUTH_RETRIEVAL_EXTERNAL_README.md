@@ -233,7 +233,7 @@ Core fields the app sends:
 {
   "userId": "<userHash>",
   "chatId": "<chatId>",
-  "modelId": "gpt-5.4",
+  "modelId": "gpt-5.5",
   "message": {
     "id": "msg_user_1",
     "role": "user",

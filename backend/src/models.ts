@@ -14,7 +14,8 @@ export interface SupportedModel {
   readonly supportsWebSearch: boolean;
 }
 
-export const SUPPORTED_MODELS_LAST_UPDATED = '2026-04-22';
+export const SUPPORTED_MODELS_LAST_UPDATED = '2026-04-25';
+export const GPT_5_5_MODEL_ID = 'gpt-5.5' as const;
 export const GPT_5_4_MODEL_ID = 'gpt-5.4' as const;
 export const LEGACY_GPT_5_4_PRO_MODEL_ID = 'gpt-5.4-pro' as const;
 export const GPT_5_4_REASONING_EFFORTS = [
@@ -24,8 +25,17 @@ export const GPT_5_4_REASONING_EFFORTS = [
   'high',
   'xhigh',
 ] as const satisfies readonly Gpt54ReasoningEffort[];
+export const GPT_REASONING_EFFORTS = GPT_5_4_REASONING_EFFORTS;
 
 export const SUPPORTED_MODELS = [
+  {
+    id: GPT_5_5_MODEL_ID,
+    name: 'GPT 5.5',
+    provider: 'openai',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+  },
   {
     id: GPT_5_4_MODEL_ID,
     name: 'GPT 5.4',
@@ -70,9 +80,13 @@ export const SUPPORTED_MODELS = [
 
 export type SupportedModelId = (typeof SUPPORTED_MODELS)[number]['id'];
 
-export const DEFAULT_SUPPORTED_MODEL_ID: SupportedModelId = GPT_5_4_MODEL_ID;
+export const DEFAULT_SUPPORTED_MODEL_ID: SupportedModelId = GPT_5_5_MODEL_ID;
 
 export const SUPPORTED_MODEL_IDS: SupportedModelId[] = SUPPORTED_MODELS.map((model) => model.id);
+export const GPT_REASONING_MODEL_IDS = [
+  GPT_5_5_MODEL_ID,
+  GPT_5_4_MODEL_ID,
+] as const satisfies readonly SupportedModelId[];
 
 const supportedModelMap = new Map<SupportedModelId, SupportedModel>(
   SUPPORTED_MODELS.map((model) => [model.id, model] as const)
@@ -96,6 +110,12 @@ export function normalizeReasoningConfig(reasoning: unknown): ReasoningConfig | 
   }
 
   return { effort };
+}
+
+export function isGptReasoningModelId(
+  modelId: string
+): modelId is (typeof GPT_REASONING_MODEL_IDS)[number] {
+  return (GPT_REASONING_MODEL_IDS as readonly string[]).includes(modelId);
 }
 
 export function resolveSupportedModelId(modelId: string): SupportedModelId | undefined {
@@ -128,7 +148,7 @@ export function normalizeSupportedModelSelection(
     return { invalidReasoning: false };
   }
 
-  if (normalizedModelId !== GPT_5_4_MODEL_ID) {
+  if (!isGptReasoningModelId(normalizedModelId)) {
     return {
       modelId: normalizedModelId,
       invalidReasoning: false,

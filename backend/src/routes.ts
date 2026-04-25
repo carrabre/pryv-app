@@ -14,7 +14,7 @@ import {
 import { getJobEmitter, runJob } from './jobs.js';
 import { setNdjsonHeaders, writeNdjson } from './ndjson.js';
 import {
-  GPT_5_4_REASONING_EFFORTS,
+  GPT_REASONING_EFFORTS,
   getSupportedModel,
   normalizeSupportedModelSelection,
   SUPPORTED_MODEL_IDS,
@@ -160,7 +160,7 @@ export function buildRouter() {
         code: 'invalid_reasoning',
         cause: 'Invalid reasoning.effort',
         modelId: normalizedSelection.modelId,
-        supportedEfforts: GPT_5_4_REASONING_EFFORTS,
+        supportedEfforts: GPT_REASONING_EFFORTS,
       });
       return;
     }

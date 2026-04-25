@@ -283,7 +283,7 @@ describe('ChatScreen wallet readiness', () => {
       promptPayload: {
         userId: 'a'.repeat(64),
         chatId: 'chat-1',
-        modelId: 'gpt-5.4',
+        modelId: 'gpt-5.5',
         message: {
           id: 'msg-1',
           role: 'user',
@@ -386,7 +386,7 @@ describe('ChatScreen wallet readiness', () => {
       promptPayload: {
         userId: 'a'.repeat(64),
         chatId: 'chat-1',
-        modelId: 'gpt-5.4',
+        modelId: 'gpt-5.5',
         message: {
           id: 'msg-1',
           role: 'user',
@@ -1107,7 +1107,7 @@ describe('ChatScreen wallet readiness', () => {
       promptPayload: {
         userId: 'a'.repeat(64),
         chatId: 'chat-1',
-        modelId: 'gpt-5.4',
+        modelId: 'gpt-5.5',
         message: {
           id: 'msg-1',
           role: 'user',
@@ -1190,7 +1190,7 @@ describe('ChatScreen wallet readiness', () => {
       promptPayload: {
         userId: 'a'.repeat(64),
         chatId: 'chat-1',
-        modelId: 'gpt-5.4',
+        modelId: 'gpt-5.5',
         provider: 'openai',
         message: {
           id: 'msg-1',
@@ -1216,7 +1216,7 @@ describe('ChatScreen wallet readiness', () => {
       expiresAt: Date.now() + 60_000,
       preview: {
         provider: 'openai',
-        modelId: 'gpt-5.4',
+        modelId: 'gpt-5.5',
         cleanPrompt: 'hello <EMAIL_ADDRESS_1>',
         contentForModel: [
           {

@@ -34,6 +34,13 @@ jest.mock('@/utils/api', () => ({
   generateUuid: jest.fn(() => `generated-uuid-${++mockGeneratedUuidCounter}`),
 }));
 
+jest.mock('@/providers/AccountProvider', () => ({
+  useAccount: () => ({
+    user: null,
+    isEncryptedChatWalletSupported: true,
+  }),
+}));
+
 async function renderUseChat(): Promise<UseChatReturn> {
   let latest: UseChatReturn | null = null;
 
@@ -64,16 +71,16 @@ describe('useChat reasoning payloads', () => {
     mockGeneratedUuidCounter = 0;
   });
 
-  it('includes the selected GPT-5.4 reasoning effort in the prompt payload', async () => {
+  it('includes the selected GPT reasoning effort in the prompt payload', async () => {
     const chat = await renderUseChat();
 
     const prompt = chat.buildPromptRequest('Reason about this', {
-      modelId: 'gpt-5.4',
+      modelId: 'gpt-5.5',
       reasoning: { effort: 'medium' },
     });
 
     expect(prompt.promptPayload).toMatchObject({
-      modelId: 'gpt-5.4',
+      modelId: 'gpt-5.5',
       provider: 'openai',
       reasoning: { effort: 'medium' },
     });

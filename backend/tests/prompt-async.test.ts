@@ -55,7 +55,7 @@ test('POST /prompt with Prefer: respond-async persists user input immediately an
       body: JSON.stringify({
         userId,
         chatId,
-        modelId: 'gpt-5.4',
+        modelId: 'gpt-5.5',
         reasoning: {
           effort: 'medium',
         },
@@ -230,7 +230,7 @@ test('pending prompts can be recovered by request id and job id after async acce
       body: JSON.stringify({
         userId,
         chatId,
-        modelId: 'gpt-5.4',
+        modelId: 'gpt-5.5',
         provider: 'openai',
         message: {
           id: messageId,
@@ -268,7 +268,7 @@ test('pending prompts can be recovered by request id and job id after async acce
     const deadline = Date.now() + 4000;
     while (Date.now() < deadline) {
       const byJobResponse = await fetch(
-        `${baseUrl}/prompt/jobs/${encodeURIComponent(accepted.jobId)}`,
+        `${baseUrl}/prompt/jobs/${encodeURIComponent(accepted.jobId)}?userId=${encodeURIComponent(userId)}`,
         {
           headers: {
             'X-Request-Id': `status-${randomUUID()}`,
