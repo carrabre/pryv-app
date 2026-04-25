@@ -40,7 +40,12 @@ export async function getOrCreateChat(userId: string, chatId: string, title = 'N
 
 export async function appendMessage(userId: string, chatId: string, message: ChatMessage) {
   const chat = await getOrCreateChat(userId, chatId);
-  chat.messages.push(message);
+  const existingIndex = chat.messages.findIndex((entry) => entry.id === message.id);
+  if (existingIndex >= 0) {
+    chat.messages[existingIndex] = { ...chat.messages[existingIndex], ...message };
+  } else {
+    chat.messages.push(message);
+  }
   chat.updatedAt = message.createdAt;
   return chat;
 }
@@ -82,6 +87,8 @@ export async function createJob(params: {
   requestId: string;
   userId: string;
   chatId: string;
+  encryptedChatV2?: boolean;
+  piiParameters?: Record<string, string>;
 }): Promise<JobRecord> {
   const state = await getState();
   const now = Date.now();
@@ -97,6 +104,8 @@ export async function createJob(params: {
     updatedAt: now,
     assistantMessageId,
     output: '',
+    encryptedChatV2: params.encryptedChatV2,
+    piiParameters: params.piiParameters,
   };
   state.jobs[id] = job;
   return job;
@@ -141,4 +150,3 @@ export async function updateJob(jobId: string, patch: Partial<JobRecord>): Promi
   state.jobs[jobId] = next;
   return next;
 }
-

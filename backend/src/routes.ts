@@ -51,8 +51,11 @@ export function buildRouter() {
     chatId: string;
     status: string;
     assistantMessageId: string;
-    output: string;
-    createdAt: number;
+	    output: string;
+	    encryptedChatV2?: boolean;
+	    encryptedResult?: any;
+	    piiParameters?: Record<string, string>;
+	    createdAt: number;
     updatedAt: number;
     error?: string;
   }) => ({
@@ -62,9 +65,12 @@ export function buildRouter() {
     chatId: job.chatId,
     status: job.status,
     assistantMessageId: job.assistantMessageId,
-    output: job.output,
-    outputLength: job.output.length,
-    createdAt: job.createdAt,
+	    output: job.output,
+	    outputLength: job.output.length,
+	    encryptedChatV2: Boolean(job.encryptedChatV2),
+	    encryptedResult: job.encryptedResult,
+	    piiParameters: job.piiParameters ?? {},
+	    createdAt: job.createdAt,
     updatedAt: job.updatedAt,
     error: job.error,
   });
@@ -130,7 +136,8 @@ export function buildRouter() {
     const chatId = payload.chatId;
     const userMessageId = payload.message?.id || undefined;
     const createdAt = payload.message?.createdAt || Date.now();
-    const promptText = String(payload.message?.content ?? '').trim();
+	    const promptText = String(payload.message?.content ?? '').trim();
+	    const encryptedChatV2 = Boolean((payload as any).encryptedChatV2);
     const requestedModelId = String((payload as any)?.modelId ?? '').trim();
     const requestedReasoning = (payload as any)?.reasoning;
 
@@ -185,17 +192,41 @@ export function buildRouter() {
     }
     (payload as any).provider = supportedModel.provider;
 
-    // Persist the user message immediately so it exists even if the stream dies.
-    if (userMessageId) {
-      await appendMessage(userId, chatId, {
-        id: userMessageId,
-        role: 'user',
-        content: promptText,
-        createdAt,
-      });
-    }
+	    const existingJob = await getJobByRequestId(userId, requestId);
+	    if (existingJob && existingJob.chatId === chatId) {
+	      res.status(202).json({
+	        accepted: true,
+	        duplicate: true,
+	        requestId,
+	        jobId: existingJob.id,
+	        chatId,
+	        assistantMessageId: existingJob.assistantMessageId,
+	        encryptedChatV2: Boolean(existingJob.encryptedChatV2),
+	        piiParameters: existingJob.piiParameters ?? {},
+	        encryptedResult: existingJob.encryptedResult,
+	      });
+	      return;
+	    }
 
-    const job = await createJob({ requestId, userId, chatId });
+	    // Persist the user message immediately so it exists even if the stream dies.
+	    if (userMessageId) {
+	      if (!encryptedChatV2) {
+	        await appendMessage(userId, chatId, {
+	          id: userMessageId,
+	          role: 'user',
+	          content: promptText,
+	          createdAt,
+	        });
+	      }
+	    }
+
+	    const job = await createJob({
+	      requestId,
+	      userId,
+	      chatId,
+	      encryptedChatV2,
+	      piiParameters: (payload as any).chatPiiParameters ?? {},
+	    });
 
     // Start the “worker” asynchronously; disconnect must not cancel this.
     void runJob(job, payload);
@@ -209,9 +240,11 @@ export function buildRouter() {
         requestId,
         jobId: job.id,
         chatId,
-        assistantMessageId: job.assistantMessageId,
-        userMessageId,
-      });
+	        assistantMessageId: job.assistantMessageId,
+	        userMessageId,
+	        encryptedChatV2,
+	        piiParameters: (payload as any).chatPiiParameters ?? {},
+	      });
       return;
     }
 
@@ -226,15 +259,19 @@ export function buildRouter() {
     };
     const onCompleted = async () => {
       const latest = await getJob(job.id);
-      writeNdjson(res, {
-        complete: true,
-        assistantMessageId: job.assistantMessageId,
-        assistantMessage: {
-          id: job.assistantMessageId,
-          content: latest?.output ?? '',
-          createdAt: Date.now(),
-        },
-      });
+	      writeNdjson(res, {
+	        complete: true,
+	        assistantMessageId: job.assistantMessageId,
+	        ...(latest?.encryptedResult
+	          ? { encryptedResult: latest.encryptedResult }
+	          : {
+	              assistantMessage: {
+	                id: job.assistantMessageId,
+	                content: latest?.output ?? '',
+	                createdAt: Date.now(),
+	              },
+	            }),
+	      });
       res.end();
     };
     const onFailed = async () => {
@@ -259,13 +296,18 @@ export function buildRouter() {
     });
   });
 
-  router.get('/prompt/jobs/:jobId', async (req: any, res: any) => {
-    const jobId = String(req.params.jobId || '').trim();
-    const job = await getJob(jobId);
-    if (!job) {
-      res.status(404).json({ error: 'job not found' });
-      return;
-    }
+	  router.get('/prompt/jobs/:jobId', async (req: any, res: any) => {
+	    const jobId = String(req.params.jobId || '').trim();
+	    const userId = String(req.query.userId ?? '').trim();
+	    if (!userId) {
+	      res.status(400).json({ error: 'userId is required' });
+	      return;
+	    }
+	    const job = await getJob(jobId);
+	    if (!job || job.userId !== userId) {
+	      res.status(404).json({ error: 'job not found' });
+	      return;
+	    }
 
 
     res.json(serializeJob(job));
@@ -291,27 +333,40 @@ export function buildRouter() {
     res.json(serializeJob(job));
   });
 
-  router.get('/prompt/jobs/:jobId/stream', async (req: any, res: any) => {
-    const jobId = String(req.params.jobId || '').trim();
-    const job = await getJob(jobId);
-    if (!job) {
-      res.status(404).json({ error: 'job not found' });
-      return;
-    }
+	  router.get('/prompt/jobs/:jobId/stream', async (req: any, res: any) => {
+	    const jobId = String(req.params.jobId || '').trim();
+	    const userId = String(req.query.userId ?? '').trim();
+	    if (!userId) {
+	      res.status(400).json({ error: 'userId is required' });
+	      return;
+	    }
+	    const job = await getJob(jobId);
+	    if (!job || job.userId !== userId) {
+	      res.status(404).json({ error: 'job not found' });
+	      return;
+	    }
 
     setNdjsonHeaders(res);
 
     // Send the current buffered output first (helps resume).
-    if (job.output) {
-      writeNdjson(res, { w: [job.output], assistantMessageId: job.assistantMessageId });
-    }
+	    if (job.output && !job.encryptedChatV2) {
+	      writeNdjson(res, { w: [job.output], assistantMessageId: job.assistantMessageId });
+	    }
 
     if (job.status === 'completed') {
-      writeNdjson(res, {
-        complete: true,
-        assistantMessageId: job.assistantMessageId,
-        assistantMessage: { id: job.assistantMessageId, content: job.output, createdAt: job.updatedAt },
-      });
+	      writeNdjson(res, {
+	        complete: true,
+	        assistantMessageId: job.assistantMessageId,
+	        ...(job.encryptedResult
+	          ? { encryptedResult: job.encryptedResult }
+	          : {
+	              assistantMessage: {
+	                id: job.assistantMessageId,
+	                content: job.output,
+	                createdAt: job.updatedAt,
+	              },
+	            }),
+	      });
       res.end();
       return;
     }
@@ -322,15 +377,19 @@ export function buildRouter() {
     };
     const onCompleted = async () => {
       const latest = await getJob(jobId);
-      writeNdjson(res, {
-        complete: true,
-        assistantMessageId: job.assistantMessageId,
-        assistantMessage: {
-          id: job.assistantMessageId,
-          content: latest?.output ?? '',
-          createdAt: Date.now(),
-        },
-      });
+	      writeNdjson(res, {
+	        complete: true,
+	        assistantMessageId: job.assistantMessageId,
+	        ...(latest?.encryptedResult
+	          ? { encryptedResult: latest.encryptedResult }
+	          : {
+	              assistantMessage: {
+	                id: job.assistantMessageId,
+	                content: latest?.output ?? '',
+	                createdAt: Date.now(),
+	              },
+	            }),
+	      });
       res.end();
     };
     const onFailed = async () => {

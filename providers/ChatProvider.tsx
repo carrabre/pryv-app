@@ -83,10 +83,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const writePendingRequests = useCallback(async (next: PendingPromptRequest[]) => {
     pendingRequestsRef.current = next;
     setPendingRequests(next);
-    if (!encryptedChatV2Enabled) {
-      await savePendingPromptRequests(next);
-    }
-  }, [encryptedChatV2Enabled]);
+    await savePendingPromptRequests(next);
+  }, []);
 
   useEffect(() => {
     pendingRequestsRef.current = pendingRequests;
@@ -117,13 +115,6 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (encryptedChatV2Enabled) {
-        pendingRequestsRef.current = [];
-        setPendingRequests([]);
-        setPendingRequestsReady(true);
-        return;
-      }
-
       setPendingRequestsReady(false);
       const stored = await loadPendingPromptRequests();
       if (cancelled) {
@@ -141,7 +132,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [encryptedChatV2Enabled, identityKey, userHash]);
+  }, [identityKey, userHash]);
 
   const trackPendingRequest = useCallback(
     async (request: Omit<PendingPromptRequest, 'updatedAt'>) => {
@@ -339,8 +330,11 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       if (jobId) {
         setInFlightJobId(jobId);
       }
+      const existing = pendingRequestsRef.current.find(
+        (request) => request.requestId === requestId
+      );
       void patchPendingRequest(requestId, {
-        status: 'streaming',
+        status: existing?.requestMode === 'async' ? 'accepted' : 'streaming',
         jobId,
         assistantMessageId,
       });

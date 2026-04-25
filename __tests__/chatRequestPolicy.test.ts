@@ -1,22 +1,44 @@
 import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
 
 describe('shouldPreferAsyncPrompt', () => {
-  it('keeps active foreground sends in streaming mode', () => {
+  it('keeps active development sends in streaming mode when not pointed at production', () => {
     expect(
       shouldPreferAsyncPrompt({
         appState: 'active',
-        isDev: false,
+        isDev: true,
         platformOs: 'ios',
+        teeEnclaveUrl: 'http://localhost:8787',
       })
     ).toBe(false);
 
     expect(
       shouldPreferAsyncPrompt({
         appState: 'active',
-        isDev: false,
+        isDev: true,
         platformOs: 'android',
+        teeEnclaveUrl: 'https://dev.pryv.ai',
       })
     ).toBe(false);
+  });
+
+  it('uses async-first sends in production foreground sessions', () => {
+    expect(
+      shouldPreferAsyncPrompt({
+        appState: 'active',
+        isDev: false,
+        platformOs: 'ios',
+        teeEnclaveUrl: 'https://api.pryv.ai',
+      })
+    ).toBe(true);
+
+    expect(
+      shouldPreferAsyncPrompt({
+        appState: 'active',
+        isDev: true,
+        platformOs: 'ios',
+        teeEnclaveUrl: 'https://api.pryv.ai',
+      })
+    ).toBe(true);
   });
 
   it('forces async whenever the app is not active', () => {

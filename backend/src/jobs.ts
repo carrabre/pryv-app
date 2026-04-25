@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import { xchacha20poly1305 } from '@noble/ciphers/chacha';
 import type { JobRecord } from './types.js';
 import { appendMessage, getPushTokens, updateJob } from './state.js';
 import { sendExpoPush } from './push.js';
@@ -27,6 +29,35 @@ function emit(jobId: string, event: keyof JobEvents, ...args: any[]) {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const PROMPT_RESULT_AAD_PREFIX = 'pryv/prompt-result/v1';
+
+function encryptPromptResult(payload: unknown, resultEncryption: any, requestId: string, jobId: string) {
+  if (
+    !resultEncryption ||
+    resultEncryption.version !== 1 ||
+    resultEncryption.algorithm !== 'xchacha20poly1305' ||
+    typeof resultEncryption.key !== 'string'
+  ) {
+    return undefined;
+  }
+
+  const key = Buffer.from(resultEncryption.key, 'base64url');
+  if (key.length !== 32) {
+    return undefined;
+  }
+  const nonce = randomBytes(24);
+  const aad = Buffer.from(`${PROMPT_RESULT_AAD_PREFIX}|requestId=${requestId}|jobId=${jobId}`, 'utf8');
+  const cipher = xchacha20poly1305(new Uint8Array(key), new Uint8Array(nonce), new Uint8Array(aad));
+  const ciphertext = cipher.encrypt(Buffer.from(JSON.stringify(payload), 'utf8'));
+  return {
+    version: 1 as const,
+    algorithm: 'xchacha20poly1305' as const,
+    nonce: nonce.toString('base64url'),
+    ciphertext: Buffer.from(ciphertext).toString('base64url'),
+    aad: aad.toString('base64url'),
+  };
+}
 
 /**
  * Reference “worker”: generates an assistant response over time and persists it.
@@ -64,21 +95,43 @@ export async function runJob(job: JobRecord, payload: any) {
     let output = '';
     for (const token of tokens) {
       output += token;
-      await updateJob(jobId, { output });
+      if (!payload?.encryptedChatV2) {
+        await updateJob(jobId, { output });
+      }
       emit(jobId, 'token', token);
       await sleep(35);
     }
 
-    await updateJob(jobId, { status: 'completed', output });
+    const assistantMessage = {
+      id: assistantMessageId,
+      role: 'assistant' as const,
+      content: output,
+      createdAt: Date.now(),
+    };
+    const encryptedResult = payload?.encryptedChatV2
+      ? encryptPromptResult(
+          {
+            assistantMessage,
+            piiParameters: payload?.chatPiiParameters ?? {},
+          },
+          payload?.resultEncryption,
+          requestId,
+          jobId
+        )
+      : undefined;
+    await updateJob(jobId, {
+      status: 'completed',
+      output: payload?.encryptedChatV2 ? '' : output,
+      encryptedChatV2: Boolean(payload?.encryptedChatV2),
+      encryptedResult,
+      piiParameters: payload?.chatPiiParameters ?? {},
+    });
     const finalJob = (await updateJob(jobId, {}))!;
 
     // Persist assistant message to chat storage (critical for mobile resume reconcile).
-    await appendMessage(userId, chatId, {
-      id: assistantMessageId,
-      role: 'assistant',
-      content: output,
-      createdAt: Date.now(),
-    });
+    if (!payload?.encryptedChatV2) {
+      await appendMessage(userId, chatId, assistantMessage);
+    }
 
     // Push notify on completion (best-effort).
     const tokensForUser = await getPushTokens(userId);

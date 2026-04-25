@@ -42,7 +42,11 @@ import type { PiiSettings } from '@/constants/pii';
 import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
 import type { PromptRequest, PromptRequestBase } from '@/lib/pii/types';
 import { dedupeMessagesById } from '@/utils/chatHydration';
-import { mergeChatPiiParameters } from '@/lib/chat/encryptedV2';
+import {
+  decryptPromptResultEnvelope,
+  mergeChatPiiParameters,
+  type EncryptedPromptResultEnvelope,
+} from '@/lib/chat/encryptedV2';
 import { useAccount } from '@/providers/AccountProvider';
 import {
   hydrateContentWithPii,
@@ -230,6 +234,8 @@ interface PromptJobSnapshot {
   status: 'queued' | 'running' | 'completed' | 'failed' | 'canceled' | string;
   assistantMessageId?: string;
   output?: string;
+  piiParameters?: Record<string, string>;
+  encryptedResult?: EncryptedPromptResultEnvelope;
   createdAt: number;
   updatedAt: number;
   error?:
@@ -240,6 +246,55 @@ interface PromptJobSnapshot {
     | string
     | null;
 }
+
+type PromptEncryptedResultPayload = {
+  assistantMessage?: {
+    id?: string;
+    content?: string;
+    createdAt?: number;
+  };
+  piiParameters?: Record<string, string>;
+};
+
+const decryptPromptCompletionPayload = (
+  encryptedResult: EncryptedPromptResultEnvelope | undefined,
+  key: string | undefined
+): PromptEncryptedResultPayload | null => {
+  if (!encryptedResult || !key) {
+    return null;
+  }
+
+  try {
+    return decryptPromptResultEnvelope<PromptEncryptedResultPayload>(encryptedResult, key);
+  } catch {
+    return null;
+  }
+};
+
+const mergeEncryptedResultIntoSnapshot = (
+  snapshot: PromptJobSnapshot,
+  key?: string
+): PromptJobSnapshot => {
+  const decrypted = decryptPromptCompletionPayload(snapshot.encryptedResult, key);
+  if (!decrypted?.assistantMessage) {
+    return snapshot;
+  }
+
+  return {
+    ...snapshot,
+    assistantMessageId:
+      decrypted.assistantMessage.id || snapshot.assistantMessageId,
+    output:
+      typeof decrypted.assistantMessage.content === 'string'
+        ? decrypted.assistantMessage.content
+        : snapshot.output,
+    updatedAt:
+      typeof decrypted.assistantMessage.createdAt === 'number'
+        ? decrypted.assistantMessage.createdAt
+        : snapshot.updatedAt,
+    piiParameters: decrypted.piiParameters || snapshot.piiParameters,
+  };
+};
 
 export interface PromptEntitlementState {
   state: 'subscription_required' | 'subscription_check_failed';
@@ -298,6 +353,7 @@ export interface ResumePendingRequestOptions {
   assistantMessageId?: string;
   userMessageId?: string;
   startedAt?: number;
+  resultEncryptionKey?: string;
 }
 
 export type ResumePendingRequestResult =
@@ -821,7 +877,11 @@ export function useChat({
       }
 
       if (snapshot.status === 'completed') {
-        const completedMessage = runtime.onSnapshotCompleted(snapshot) || undefined;
+        const completedSnapshot = mergeEncryptedResultIntoSnapshot(
+          snapshot,
+          options.resultEncryptionKey
+        );
+        const completedMessage = runtime.onSnapshotCompleted(completedSnapshot) || undefined;
         return {
           kind: 'completed',
           requestId: resolvedRequestId,
@@ -833,7 +893,10 @@ export function useChat({
 
       if (snapshot.status === 'canceled') {
         const canceledMessage =
-          runtime.onSnapshotCompleted(snapshot, { forcedStop: true }) || undefined;
+          runtime.onSnapshotCompleted(
+            mergeEncryptedResultIntoSnapshot(snapshot, options.resultEncryptionKey),
+            { forcedStop: true }
+          ) || undefined;
         return {
           kind: 'completed',
           requestId: resolvedRequestId,
@@ -973,20 +1036,38 @@ export function useChat({
 
       const buildFinalAssistantMessage = (
         assistant?: { id?: string; content: string; createdAt?: number },
-        resumeOptions?: { forcedStop?: boolean }
+        resumeOptions?: {
+          forcedStop?: boolean;
+          piiParameters?: Record<string, string>;
+        }
       ): ChatMessage | null => {
         if (!assistant && !streamContent) {
           return null;
         }
 
         const resolvedAssistantId = resolveAssistantId(assistant?.id);
+        const rawContent = unwrapLinkOnlyCodeFences(assistant?.content ?? streamContent);
+        const replacements = resumeOptions?.piiParameters;
+        const { text: finalContent, segments } = replacements
+          ? hydrateContentWithPii(rawContent, replacements)
+          : { text: rawContent, segments: [] as PiiSegment[] };
+        const piiRedactionCounts =
+          replacements && Object.keys(replacements).length > 0
+            ? summarizePiiPlaceholders(Object.keys(replacements))
+            : undefined;
         return {
           id: resolvedAssistantId,
           role: 'assistant',
-          content: unwrapLinkOnlyCodeFences(assistant?.content ?? streamContent),
+          content: finalContent,
           createdAt: assistant?.createdAt || Date.now(),
           metadata: {
             assistantMessageId: resolvedAssistantId,
+            piiParameters: replacements,
+            piiSegments: segments.length > 0 ? segments : undefined,
+            piiRedactionCounts:
+              piiRedactionCounts && piiRedactionCounts.length > 0
+                ? piiRedactionCounts
+                : undefined,
             stoppedEarly: resumeOptions?.forcedStop,
           },
         };
@@ -994,7 +1075,10 @@ export function useChat({
 
       const finalizeAssistantMessage = (
         assistant?: { id?: string; content: string; createdAt?: number },
-        resumeOptions?: { forcedStop?: boolean }
+        resumeOptions?: {
+          forcedStop?: boolean;
+          piiParameters?: Record<string, string>;
+        }
       ) => {
         const finalMessage = buildFinalAssistantMessage(assistant, resumeOptions);
         if (!finalMessage) {
@@ -1083,14 +1167,29 @@ export function useChat({
               }
 
               if (obj?.complete) {
-                finalizeAssistantMessage(obj.assistantMessage);
+                const decrypted = decryptPromptCompletionPayload(
+                  obj.encryptedResult,
+                  options.resultEncryptionKey
+                );
+                finalizeAssistantMessage(
+                  decrypted?.assistantMessage || obj.assistantMessage,
+                  { piiParameters: decrypted?.piiParameters }
+                );
                 return;
               }
 
               if (obj?.canceled) {
-                const finalMessage = finalizeAssistantMessage(obj.assistantMessage, {
-                  forcedStop: true,
-                });
+                const decrypted = decryptPromptCompletionPayload(
+                  obj.encryptedResult,
+                  options.resultEncryptionKey
+                );
+                const finalMessage = finalizeAssistantMessage(
+                  decrypted?.assistantMessage || obj.assistantMessage,
+                  {
+                    forcedStop: true,
+                    piiParameters: decrypted?.piiParameters,
+                  }
+                );
                 if (!finalMessage) {
                   markRequestDone();
                 }
@@ -1128,7 +1227,10 @@ export function useChat({
               id: snapshot.assistantMessageId,
               content: snapshot.output ?? '',
               createdAt: snapshot.updatedAt || Date.now(),
-            }, options),
+            }, {
+              ...options,
+              piiParameters: snapshot.piiParameters,
+            }),
         });
 
         if (result.kind === 'failed') {
@@ -1174,6 +1276,10 @@ export function useChat({
       const isRequestActive = () => requestTokenRef.current === requestToken;
       const requestStartedAt = Date.now();
       let jobId: string | undefined;
+      const resultEncryptionKey =
+        typeof promptPayload.resultEncryption?.key === 'string'
+          ? promptPayload.resultEncryption.key
+          : undefined;
       activePromptRef.current = {
         requestId: resolvedRequestId,
         chatId: requestChatId,
@@ -1218,7 +1324,7 @@ export function useChat({
       hapticMedium();
       setEntitlementState(null);
 
-      updateMessagesIfActive((prev) => [...prev, userMessage]);
+      updateMessagesIfActive((prev) => dedupeMessagesById([...prev, userMessage]));
       setStatusIfActive('submitted');
       lastPromptRef.current = userMessage.content;
 
@@ -1429,6 +1535,7 @@ export function useChat({
             assistantMessageId: assistantMessageId || undefined,
             userMessageId: userMessage.id,
             startedAt: requestStartedAt,
+            resultEncryptionKey,
           },
           {
             controller,
@@ -1443,6 +1550,12 @@ export function useChat({
               }
             },
             onSnapshotCompleted: (snapshot) => {
+              if (snapshot.piiParameters) {
+                registerPiiParameters(
+                  snapshot.assistantMessageId || assistantMessageId || fallbackStreamId,
+                  snapshot.piiParameters
+                );
+              }
               handleStreamComplete({
                 id: snapshot.assistantMessageId,
                 content: snapshot.output ?? streamContent,
@@ -1642,14 +1755,41 @@ export function useChat({
             }
 
             if (obj.complete) {
-              handleStreamComplete(obj.assistantMessage);
+              const decrypted = decryptPromptCompletionPayload(
+                obj.encryptedResult,
+                resultEncryptionKey
+              );
+              if (decrypted?.piiParameters) {
+                const targetId =
+                  decrypted.assistantMessage?.id ||
+                  obj.assistantMessage?.id ||
+                  assistantMessageId ||
+                  fallbackStreamId;
+                registerPiiParameters(targetId, decrypted.piiParameters);
+              }
+              handleStreamComplete(decrypted?.assistantMessage || obj.assistantMessage);
               return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
             }
 
             if (obj.canceled) {
-              const finalMessage = finalizeAssistantMessage(obj.assistantMessage, {
-                forcedStop: true,
-              });
+              const decrypted = decryptPromptCompletionPayload(
+                obj.encryptedResult,
+                resultEncryptionKey
+              );
+              if (decrypted?.piiParameters) {
+                const targetId =
+                  decrypted.assistantMessage?.id ||
+                  obj.assistantMessage?.id ||
+                  assistantMessageId ||
+                  fallbackStreamId;
+                registerPiiParameters(targetId, decrypted.piiParameters);
+              }
+              const finalMessage = finalizeAssistantMessage(
+                decrypted?.assistantMessage || obj.assistantMessage,
+                {
+                  forcedStop: true,
+                }
+              );
               if (!finalMessage) {
                 markRequestDone();
               }

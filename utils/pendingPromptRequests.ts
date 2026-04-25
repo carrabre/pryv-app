@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { PromptFailureInfo } from '@/utils/promptFailure';
+import type { EncryptedPromptResultEnvelope } from '@/lib/chat/encryptedV2';
 
 const STORAGE_KEY = 'pending_prompt_requests:v1';
 
@@ -21,11 +22,18 @@ export interface PendingPromptRequest {
   assistantMessageId?: string;
   jobId?: string;
   requestMode?: 'stream' | 'async';
+  resultEncryptionKey?: string;
+  replayPromptPayload?: Record<string, unknown>;
+  replayUserMessage?: Record<string, unknown>;
+  replayEnvelope?: EncryptedPromptResultEnvelope;
   title?: string;
   retryCount?: number;
   lastError?: string;
   errorInfo?: PromptFailureInfo;
 }
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 const toFiniteNumber = (value: unknown, fallback: number): number => {
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -99,6 +107,18 @@ export const normalizePendingPromptRequest = (
   }
   if (record.requestMode === 'stream' || record.requestMode === 'async') {
     normalized.requestMode = record.requestMode;
+  }
+  if (typeof record.resultEncryptionKey === 'string' && record.resultEncryptionKey.trim()) {
+    normalized.resultEncryptionKey = record.resultEncryptionKey.trim();
+  }
+  if (isPlainRecord(record.replayPromptPayload)) {
+    normalized.replayPromptPayload = record.replayPromptPayload;
+  }
+  if (isPlainRecord(record.replayUserMessage)) {
+    normalized.replayUserMessage = record.replayUserMessage;
+  }
+  if (isPlainRecord(record.replayEnvelope)) {
+    normalized.replayEnvelope = record.replayEnvelope as EncryptedPromptResultEnvelope;
   }
   if (typeof record.title === 'string' && record.title.trim()) {
     normalized.title = record.title.trim();

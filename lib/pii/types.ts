@@ -97,6 +97,11 @@ export interface PromptRequestBase {
   pdfs?: PromptPdfInput[];
   csvs?: PromptCsvInput[];
   urls?: string[];
+  resultEncryption?: {
+    version: 1;
+    algorithm: 'xchacha20poly1305';
+    key: string;
+  };
 }
 
 export interface WalletAuthFields {

@@ -32,6 +32,15 @@ export interface JobRecord {
   updatedAt: number;
   assistantMessageId: string;
   output: string;
+  encryptedChatV2?: boolean;
+  encryptedResult?: {
+    version: 1;
+    algorithm: 'xchacha20poly1305';
+    nonce: string;
+    ciphertext: string;
+    aad: string;
+  };
+  piiParameters?: Record<string, string>;
   error?: string;
 }
 
@@ -39,5 +48,4 @@ export interface StateFile {
   users: Record<string, UserRecord>;
   jobs: Record<string, JobRecord>;
 }
-
 

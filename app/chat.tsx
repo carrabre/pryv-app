@@ -37,7 +37,7 @@ import { AuthSheet } from '@/components/AuthSheet';
 import { ChevronDownIcon, LockIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
-import { buildTeeEnclaveUrl, MAX_PDF_PAGES } from '@/constants/api';
+import { buildTeeEnclaveUrl, MAX_PDF_PAGES, TEE_ENCLAVE_URL } from '@/constants/api';
 import type { PiiEntity, PiiSettings } from '@/constants/pii';
 import {
   buildReasoningConfig,
@@ -70,12 +70,18 @@ import { hapticLight } from '@/utils/haptics';
 import { shouldShowThinkingAnimation } from '@/utils/chatLoadingState';
 import { dedupeMessagesById } from '@/utils/chatHydration';
 import { isRecoverableNdjsonTransportError } from '@/utils/ndjson';
+import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
 import {
   getPromptFailureMessage,
   normalizePromptFailure,
   type PromptFailureInfo,
   type PromptJobSnapshotLike,
 } from '@/utils/promptFailure';
+import {
+  createPromptResultEncryption,
+  decryptPromptOutboxEnvelope,
+  encryptPromptOutboxEnvelope,
+} from '@/lib/chat/encryptedV2';
 import { hasPaidEntitlement } from '@/subscriptions/entitlement';
 import type { PendingPromptRequest } from '@/utils/pendingPromptRequests';
 import {
@@ -290,6 +296,17 @@ export default function ChatScreen() {
     status,
     dataStream,
   });
+
+  const getPromptPreferAsync = useCallback(
+    () =>
+      shouldPreferAsyncPrompt({
+        appState: appStateRef.current,
+        isDev: __DEV__,
+        platformOs: Platform.OS,
+        teeEnclaveUrl: TEE_ENCLAVE_URL,
+      }),
+    []
+  );
 
   const resetInlinePreviewState = useCallback(() => {
     setInlinePreviewState(null);
@@ -733,6 +750,10 @@ export default function ChatScreen() {
       userMessageId: string;
       startedAt: number;
       requestMode: 'stream' | 'async';
+      resultEncryptionKey?: string;
+      replayPromptPayload?: Record<string, unknown>;
+      replayUserMessage?: Record<string, unknown>;
+      replayEnvelope?: PendingPromptRequest['replayEnvelope'];
       title?: string;
     }) => {
       if (!userHash) {
@@ -747,11 +768,125 @@ export default function ChatScreen() {
         startedAt: request.startedAt,
         status: request.requestMode === 'async' ? 'accepted' : 'submitted',
         requestMode: request.requestMode,
+        resultEncryptionKey: request.resultEncryptionKey,
+        replayPromptPayload: request.replayPromptPayload,
+        replayUserMessage: request.replayUserMessage,
+        replayEnvelope: request.replayEnvelope,
         title: request.title,
         retryCount: 0,
       });
     },
     [trackPendingRequest, userHash]
+  );
+
+  const buildPendingReplay = useCallback(
+    (
+      promptPayload: PromptRequest,
+      userMessage: ChatHookMessage,
+      resultEncryptionKey?: string
+    ): Pick<
+      PendingPromptRequest,
+      'replayPromptPayload' | 'replayUserMessage' | 'replayEnvelope'
+    > => {
+      const replay = { promptPayload, userMessage };
+      if (encryptedChatV2Enabled) {
+        if (!resultEncryptionKey) {
+          return {};
+        }
+        try {
+          return {
+            replayEnvelope: encryptPromptOutboxEnvelope(replay, resultEncryptionKey),
+          };
+        } catch {
+          return {};
+        }
+      }
+
+      return {
+        replayPromptPayload: promptPayload as unknown as Record<string, unknown>,
+        replayUserMessage: userMessage as unknown as Record<string, unknown>,
+      };
+    },
+    [encryptedChatV2Enabled]
+  );
+
+  const readPendingReplay = useCallback((pendingRequest: PendingPromptRequest) => {
+    if (pendingRequest.replayEnvelope && pendingRequest.resultEncryptionKey) {
+      try {
+        return decryptPromptOutboxEnvelope<{
+          promptPayload: PromptRequest;
+          userMessage: ChatHookMessage;
+        }>(pendingRequest.replayEnvelope, pendingRequest.resultEncryptionKey);
+      } catch {
+        return null;
+      }
+    }
+
+    if (pendingRequest.replayPromptPayload && pendingRequest.replayUserMessage) {
+      return {
+        promptPayload: pendingRequest.replayPromptPayload as PromptRequest,
+        userMessage: pendingRequest.replayUserMessage as ChatHookMessage,
+      };
+    }
+
+    return null;
+  }, []);
+
+  const handleAsyncAcceptedPrompt = useCallback(
+    async (request: {
+      requestId: string;
+      chatId: string;
+      jobId?: string;
+      assistantMessageId?: string;
+      userMessageId?: string;
+      startedAt?: number;
+      resultEncryptionKey?: string;
+    }) => {
+      await patchPendingRequest(request.requestId, {
+        status: 'accepted',
+        requestMode: 'async',
+        jobId: request.jobId,
+        assistantMessageId: request.assistantMessageId,
+      });
+      setAsyncPending(true);
+      setPromptStatus({
+        type: 'info',
+        message: 'Generating…',
+      });
+
+      if (appStateRef.current !== 'active') {
+        return;
+      }
+
+      const resumeResult = await resumePendingRequest({
+        requestId: request.requestId,
+        chatId: request.chatId,
+        jobId: request.jobId,
+        assistantMessageId: request.assistantMessageId,
+        userMessageId: request.userMessageId,
+        startedAt: request.startedAt,
+        resultEncryptionKey: request.resultEncryptionKey,
+      });
+
+      if (resumeResult.kind === 'completed' || resumeResult.kind === 'resumed_stream') {
+        await clearPendingRequest(request.requestId);
+        setAsyncPending(false);
+        setPromptStatus(null);
+        return;
+      }
+
+      if (resumeResult.kind === 'failed') {
+        await markPendingRequestFailed(request.requestId, resumeResult.failure);
+        presentPromptFailure(resumeResult.failure);
+      }
+    },
+    [
+      clearPendingRequest,
+      markPendingRequestFailed,
+      patchPendingRequest,
+      presentPromptFailure,
+      resumePendingRequest,
+    ]
   );
 
   const queueCurrentDraft = useCallback(async () => {
@@ -1104,17 +1239,31 @@ export default function ChatScreen() {
         });
         const requestId = generateUuid();
         submittedRequestId = requestId;
-        const preferAsync = false;
+        const resultEncryption = encryptedChatV2Enabled
+          ? createPromptResultEncryption()
+          : null;
+        const promptPayloadForSend: PromptRequest = {
+          ...(promptPayload as PromptRequest),
+          ...(resultEncryption ? { resultEncryption } : {}),
+        };
+        const preferAsync = getPromptPreferAsync();
         setPromptStatus(null);
         setSelectedModel(modelId);
         setSelectedReasoningEffort(reasoningEffort);
         await clearPendingRequestForChat(submittedChatId);
+        const replay = buildPendingReplay(
+          promptPayloadForSend,
+          userMessage,
+          resultEncryption?.key
+        );
         await rememberPendingRequest({
           requestId,
           chatId: submittedChatId,
           userMessageId: userMessage.id,
           startedAt: userMessage.createdAt,
-          requestMode: 'stream',
+          requestMode: preferAsync ? 'async' : 'stream',
+          resultEncryptionKey: resultEncryption?.key,
+          ...replay,
           title: optimisticTitle,
         });
         inFlightChatIdRef.current = submittedChatId;
@@ -1122,7 +1271,7 @@ export default function ChatScreen() {
         inFlightStartedAtRef.current = userMessage.createdAt;
 
         const result = await sendPromptRequest({
-          promptPayload: promptPayload as PromptRequest,
+          promptPayload: promptPayloadForSend,
           userMessage,
           requestId,
           preferAsync,
@@ -1136,9 +1285,13 @@ export default function ChatScreen() {
             jobId: result.jobId,
           });
         } else if (result?.mode === 'async') {
-          await failPendingPrompt(requestId, {
-            error: new Error('Foreground prompt unexpectedly switched to async mode.'),
+          await handleAsyncAcceptedPrompt({
+            requestId,
+            chatId: submittedChatId,
             jobId: result.jobId,
+            userMessageId: userMessage.id,
+            startedAt: userMessage.createdAt,
+            resultEncryptionKey: resultEncryption?.key,
           });
         } else {
           setAsyncPending(false);
@@ -1181,8 +1334,12 @@ export default function ChatScreen() {
       clearPendingRequestForChat,
       draftAttachments,
       editingMessageId,
+      encryptedChatV2Enabled,
       failPendingPrompt,
+      buildPendingReplay,
       getEffectivePiiSettings,
+      getPromptPreferAsync,
+      handleAsyncAcceptedPrompt,
       input,
       isSubscriptionBlocked,
       isSubscriptionGatePending,
@@ -1396,19 +1553,33 @@ export default function ChatScreen() {
       inFlightUserMessageIdRef.current = userMessage.id;
       inFlightStartedAtRef.current = userMessage.createdAt;
 
-      const preferAsync = false;
+      const resultEncryption = encryptedChatV2Enabled
+        ? createPromptResultEncryption()
+        : null;
+      const promptReqForSend: PromptRequest = {
+        ...promptReq,
+        ...(resultEncryption ? { resultEncryption } : {}),
+      };
+      const preferAsync = getPromptPreferAsync();
       setPromptStatus(null);
       await clearPendingRequestForChat(submittedChatId);
+      const replay = buildPendingReplay(
+        promptReqForSend,
+        userMessage,
+        resultEncryption?.key
+      );
       await rememberPendingRequest({
         requestId,
         chatId: submittedChatId,
         userMessageId: userMessage.id,
         startedAt: userMessage.createdAt,
-        requestMode: 'stream',
+        requestMode: preferAsync ? 'async' : 'stream',
+        resultEncryptionKey: resultEncryption?.key,
+        ...replay,
         title: optimisticTitle,
       });
       const result = await sendPromptRequest({
-        promptPayload: promptReq,
+        promptPayload: promptReqForSend,
         userMessage,
         requestId,
         preferAsync,
@@ -1427,9 +1598,13 @@ export default function ChatScreen() {
           jobId: result.jobId,
         });
       } else if (result?.mode === 'async') {
-        await failPendingPrompt(requestId, {
-          error: new Error('Foreground approved prompt unexpectedly switched to async mode.'),
+        await handleAsyncAcceptedPrompt({
+          requestId,
+          chatId: submittedChatId,
           jobId: result.jobId,
+          userMessageId: userMessage.id,
+          startedAt: userMessage.createdAt,
+          resultEncryptionKey: resultEncryption?.key,
         });
       } else if (result?.mode === 'stream') {
         setAsyncPending(false);
@@ -1499,7 +1674,10 @@ export default function ChatScreen() {
     ensureAttachmentPrompt,
     encryptedChatV2Enabled,
     failPendingPrompt,
+    buildPendingReplay,
     formatPiiError,
+    getPromptPreferAsync,
+    handleAsyncAcceptedPrompt,
     inlinePreviewState,
     isSubscriptionBlocked,
     isSubscriptionGatePending,
@@ -2156,6 +2334,7 @@ export default function ChatScreen() {
           assistantMessageId: pendingRequest.assistantMessageId,
           userMessageId: pendingRequest.userMessageId,
           startedAt: pendingRequest.startedAt,
+          resultEncryptionKey: pendingRequest.resultEncryptionKey,
         });
 
         if (resumeResult.kind === 'completed') {
@@ -2180,6 +2359,50 @@ export default function ChatScreen() {
           return;
         }
 
+        const replay = readPendingReplay(pendingRequest);
+        if (replay && (pendingRequest.retryCount || 0) < 2) {
+          await patchPendingRequest(pendingRequest.requestId, {
+            status: 'reconnecting',
+            retryCount: (pendingRequest.retryCount || 0) + 1,
+          });
+          let replayResult: Awaited<ReturnType<typeof sendPromptRequest>>;
+          try {
+            replayResult = await sendPromptRequest({
+              promptPayload: replay.promptPayload,
+              userMessage: replay.userMessage,
+              requestId: pendingRequest.requestId,
+              preferAsync: true,
+            });
+          } catch (error) {
+            await failPendingPrompt(pendingRequest.requestId, {
+              error,
+              jobId: pendingRequest.jobId,
+              fallbackUserMessage: 'Connection interrupted. Please retry.',
+            });
+            return;
+          }
+
+          if (replayResult?.mode === 'async' || replayResult?.mode === 'pending_recovery') {
+            await handleAsyncAcceptedPrompt({
+              requestId: pendingRequest.requestId,
+              chatId: pendingRequest.chatId,
+              jobId: replayResult.jobId,
+              assistantMessageId: pendingRequest.assistantMessageId,
+              userMessageId: pendingRequest.userMessageId,
+              startedAt: pendingRequest.startedAt,
+              resultEncryptionKey: pendingRequest.resultEncryptionKey,
+            });
+            return;
+          }
+
+          if (replayResult?.mode === 'stream') {
+            await clearPendingRequest(pendingRequest.requestId);
+            setAsyncPending(false);
+            setPromptStatus(null);
+            return;
+          }
+        }
+
         await reconcileChatAfterResume(trigger, options);
       } finally {
         pendingRecoveryInProgressRef.current = false;
@@ -2189,12 +2412,17 @@ export default function ChatScreen() {
       chatId,
       clearPendingRequest,
       clearResolvedPendingRequest,
+      failPendingPrompt,
       isInterruptedPromptFailure,
       markPendingRequestFailed,
       markPendingRequestRecovering,
       presentPromptFailure,
+      handleAsyncAcceptedPrompt,
+      patchPendingRequest,
+      readPendingReplay,
       reconcileChatAfterResume,
       resumePendingRequest,
+      sendPromptRequest,
     ]
   );
 

@@ -12,6 +12,9 @@ export const ENCRYPTED_CHAT_KEY_WRAP_AAD = 'pryv/chat-key-wrap/v1';
 export const ENCRYPTED_CHAT_MESSAGE_AAD = 'pryv/chat-message/v1';
 export const ENCRYPTED_CHAT_HISTORY_AAD = 'pryv/chat-history/v1';
 export const ENCRYPTED_CHAT_KEY_MESSAGE_PREFIX = 'Pryv encrypted chat key v1';
+export const PROMPT_RESULT_ENCRYPTION_VERSION = 1;
+export const PROMPT_RESULT_AAD_PREFIX = 'pryv/prompt-result/v1';
+export const PROMPT_OUTBOX_AAD = 'pryv/prompt-outbox/v1';
 
 const XCHACHA_KEY_BYTES = 32;
 const XCHACHA_NONCE_BYTES = 24;
@@ -110,6 +113,16 @@ export type PlainChatHistoryDocumentV2 = {
   createdAt: number;
   updatedAt: number;
   items: PlainChatHistoryItemV2[];
+};
+
+export type PromptResultEncryptionRequest = {
+  version: typeof PROMPT_RESULT_ENCRYPTION_VERSION;
+  algorithm: typeof ENCRYPTED_CHAT_V2_ALGORITHM;
+  key: string;
+};
+
+export type EncryptedPromptResultEnvelope = EncryptedValueEnvelope & {
+  version?: typeof PROMPT_RESULT_ENCRYPTION_VERSION;
 };
 
 type WrapKeyOptions = {
@@ -301,6 +314,44 @@ function decryptJsonValue<T>(
     return {} as T;
   }
   return JSON.parse(decryptTextValue(envelope, key, aad)) as T;
+}
+
+export function createPromptResultEncryption(): PromptResultEncryptionRequest {
+  return {
+    version: PROMPT_RESULT_ENCRYPTION_VERSION,
+    algorithm: ENCRYPTED_CHAT_V2_ALGORITHM,
+    key: bytesToBase64Url(randomBytes(XCHACHA_KEY_BYTES)),
+  };
+}
+
+export function encryptPromptOutboxEnvelope(
+  value: unknown,
+  key: string,
+  aad = PROMPT_OUTBOX_AAD
+): EncryptedPromptResultEnvelope {
+  return {
+    version: PROMPT_RESULT_ENCRYPTION_VERSION,
+    ...encryptJsonValue(value, base64UrlToBytes(key), aad),
+  };
+}
+
+export function decryptPromptResultEnvelope<T>(
+  envelope: EncryptedPromptResultEnvelope,
+  key: string,
+  fallbackAad = PROMPT_RESULT_AAD_PREFIX
+): T {
+  if (!envelope || envelope.algorithm !== ENCRYPTED_CHAT_V2_ALGORITHM) {
+    throw new Error('Unsupported encrypted prompt result envelope');
+  }
+  const plaintext = decryptBytes(envelope, base64UrlToBytes(key), fallbackAad);
+  return JSON.parse(textDecoder.decode(plaintext)) as T;
+}
+
+export function decryptPromptOutboxEnvelope<T>(
+  envelope: EncryptedPromptResultEnvelope,
+  key: string
+): T {
+  return decryptPromptResultEnvelope<T>(envelope, key, PROMPT_OUTBOX_AAD);
 }
 
 export function encryptChatDocument(options: EncryptChatOptions): EncryptedChatDocumentV2 {

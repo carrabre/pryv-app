@@ -145,4 +145,28 @@ describe('pendingPromptRequests', () => {
     expect(merged.assistantMessageId).toBe('assistant-1');
     expect(merged.updatedAt).toBeGreaterThanOrEqual(200);
   });
+
+  it('preserves encrypted recovery and replay metadata', () => {
+    const normalized = normalizePendingPromptRequest({
+      requestId: 'req-encrypted',
+      userId: 'user-1',
+      chatId: 'chat-1',
+      startedAt: 100,
+      updatedAt: 200,
+      status: 'accepted',
+      requestMode: 'async',
+      resultEncryptionKey: 'result-key',
+      replayEnvelope: {
+        version: 1,
+        algorithm: 'xchacha20poly1305',
+        nonce: 'nonce',
+        ciphertext: 'ciphertext',
+        aad: 'aad',
+      },
+    });
+
+    expect(normalized?.requestMode).toBe('async');
+    expect(normalized?.resultEncryptionKey).toBe('result-key');
+    expect(normalized?.replayEnvelope?.algorithm).toBe('xchacha20poly1305');
+  });
 });
