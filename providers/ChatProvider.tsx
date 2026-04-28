@@ -242,7 +242,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleAssistantFinish = useCallback(
-    (assistantMessage: ChatMessage, info?: { chatId: string }) => {
+    async (
+      assistantMessage: ChatMessage,
+      info?: {
+        chatId: string;
+        requestId?: string;
+        submittedUserMessage?: ChatMessage;
+        baseMessages?: ChatMessage[];
+      }
+    ) => {
       const finishedChatId = info?.chatId;
       if (!finishedChatId) return;
 
@@ -268,16 +276,47 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
       if (encryptedChatV2Enabled && userHash) {
         const currentMessages = chatRef.current?.messages || [];
-        const nextMessages = dedupeMessagesById([...currentMessages, assistantMessage]);
-        void saveEncryptedChatSnapshot({
-          userId: userHash,
-          chatId: finishedChatId,
-          messages: nextMessages,
-          title,
-        }).catch(() => {});
+        const submittedUserMessage =
+          info?.submittedUserMessage ||
+          currentMessages
+            .filter((message) => message.role === 'user')
+            .sort((a, b) => b.createdAt - a.createdAt)[0];
+
+        try {
+          if (submittedUserMessage) {
+            await saveEncryptedChatSnapshot({
+              userId: userHash,
+              chatId: finishedChatId,
+              baseMessages: info?.baseMessages ?? currentMessages,
+              submittedUserMessage,
+              completedAssistantMessage: assistantMessage,
+              title,
+            });
+          } else {
+            const nextMessages = dedupeMessagesById([...currentMessages, assistantMessage]);
+            await saveEncryptedChatSnapshot({
+              userId: userHash,
+              chatId: finishedChatId,
+              messages: nextMessages,
+              title,
+            });
+          }
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : 'Encrypted chat save verification failed.';
+          if (info?.requestId) {
+            await markPendingRequestFailed(info.requestId, {
+              userMessage: message,
+              rawMessage: message,
+            });
+          }
+          return;
+        }
       }
 
-      void clearPendingRequestForChat(finishedChatId);
+      await clearPendingRequestForChat(finishedChatId);
       setInFlightRequestId(null);
       setInFlightJobId(null);
     },
@@ -286,6 +325,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       cacheMessagePiiSegments,
       clearPendingRequestForChat,
       encryptedChatV2Enabled,
+      markPendingRequestFailed,
       saveEncryptedChatSnapshot,
       upsertLocalChat,
       userHash,

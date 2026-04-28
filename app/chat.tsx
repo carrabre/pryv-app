@@ -82,6 +82,7 @@ import {
   decryptPromptOutboxEnvelope,
   encryptPromptOutboxEnvelope,
 } from '@/lib/chat/encryptedV2';
+import { resolveMobileChatReadAuthState } from '@/lib/chat/authReadiness';
 import { hasPaidEntitlement } from '@/subscriptions/entitlement';
 import type { PendingPromptRequest } from '@/utils/pendingPromptRequests';
 import {
@@ -140,6 +141,7 @@ export default function ChatScreen() {
     account,
     isAuthenticated,
     userHash,
+    hasResolvedAuth,
     canSignAuthenticatedRequests,
     isWalletAutoConnecting,
   } = useAccount();
@@ -232,6 +234,27 @@ export default function ChatScreen() {
     getCachedMessagePiiSegments,
     saveEncryptedChatSnapshot,
   } = useChatHistoryContext();
+  const chatReadAuthDecision = useMemo(
+    () =>
+      resolveMobileChatReadAuthState({
+        encryptedChatV2Enabled,
+        walletAddress: account?.address,
+        hasSigner: Boolean(account?.signMessage),
+        hasResolvedAuth: hasResolvedAuth !== false,
+        isAuthenticated: Boolean(isAuthenticated),
+        isWalletAutoConnecting: Boolean(isWalletAutoConnecting),
+        canSignAuthenticatedRequests: Boolean(canSignAuthenticatedRequests),
+      }),
+    [
+      account?.address,
+      account?.signMessage,
+      canSignAuthenticatedRequests,
+      encryptedChatV2Enabled,
+      hasResolvedAuth,
+      isAuthenticated,
+      isWalletAutoConnecting,
+    ]
+  );
 
   const {
     messages,
@@ -1012,6 +1035,7 @@ export default function ChatScreen() {
       attachments,
       webSearch,
       modelId,
+      reasoningEffort,
       nextSettings,
       knobs,
       preserveCurrent = false,
@@ -1933,6 +1957,17 @@ export default function ChatScreen() {
     if (!userHash) return false;
     setPromptStatus(null);
 
+    if (chatReadAuthDecision.status === 'pending') {
+      return false;
+    }
+    if (chatReadAuthDecision.status === 'blocked') {
+      setPromptStatus({
+        type: 'error',
+        message: chatReadAuthDecision.message,
+      });
+      return false;
+    }
+
     const currentChatId = chatIdRef.current;
     const currentStatus = statusRef.current;
     if (currentChatId === selectedChatId) {
@@ -1965,7 +2000,7 @@ export default function ChatScreen() {
         chatSelectionInFlightRef.current = null;
       }
     }
-  }, [applyFetchedChatData, fetchChat, userHash]);
+  }, [applyFetchedChatData, chatReadAuthDecision, fetchChat, userHash]);
 
   const handleSelectChat = useCallback((selectedChatId: string) => {
     resetInlinePreviewState();
@@ -2158,6 +2193,20 @@ export default function ChatScreen() {
       return;
     }
 
+    if (chatReadAuthDecision.status === 'pending') {
+      return;
+    }
+    if (chatReadAuthDecision.status === 'blocked') {
+      setAsyncPending(false);
+      if (!options?.silent) {
+        setPromptStatus({
+          type: 'error',
+          message: chatReadAuthDecision.message,
+        });
+      }
+      return;
+    }
+
     if (
       trackedRequest.status === 'failed' &&
       !isInterruptedPromptFailure(
@@ -2228,6 +2277,15 @@ export default function ChatScreen() {
           (inFastWindow ? 1000 : 3000) +
           Math.floor(Math.random() * (inFastWindow ? 1000 : 2000));
 
+        if (chatReadAuthDecision.status === 'pending') {
+          attempt += 1;
+          await sleep(nextDelay);
+          continue;
+        }
+        if (chatReadAuthDecision.status === 'blocked') {
+          throw new Error(chatReadAuthDecision.message);
+        }
+
         const chatData = await fetchChat(userHash, chatId);
         if (!chatData?.messages || chatData.messages.length === 0) {
           attempt += 1;
@@ -2269,6 +2327,7 @@ export default function ChatScreen() {
     }
   }, [
     applyFetchedChatData,
+    chatReadAuthDecision,
     chatId,
     clearPendingRequest,
     clearResolvedPendingRequest,
@@ -2293,6 +2352,19 @@ export default function ChatScreen() {
         return;
       }
       if (pendingRequest.chatId !== chatId) {
+        return;
+      }
+      if (chatReadAuthDecision.status === 'pending') {
+        return;
+      }
+      if (chatReadAuthDecision.status === 'blocked') {
+        setAsyncPending(false);
+        if (!options?.silent) {
+          setPromptStatus({
+            type: 'error',
+            message: chatReadAuthDecision.message,
+          });
+        }
         return;
       }
 
@@ -2327,12 +2399,18 @@ export default function ChatScreen() {
           return;
         }
 
+        const replay = readPendingReplay(pendingRequest);
+        const submittedUserMessage =
+          replay?.userMessage ||
+          messages.find((message) => message.id === pendingRequest.userMessageId);
+
         const resumeResult = await resumePendingRequest({
           requestId: pendingRequest.requestId,
           chatId: pendingRequest.chatId,
           jobId: pendingRequest.jobId,
           assistantMessageId: pendingRequest.assistantMessageId,
           userMessageId: pendingRequest.userMessageId,
+          submittedUserMessage,
           startedAt: pendingRequest.startedAt,
           resultEncryptionKey: pendingRequest.resultEncryptionKey,
         });
@@ -2359,7 +2437,6 @@ export default function ChatScreen() {
           return;
         }
 
-        const replay = readPendingReplay(pendingRequest);
         if (replay && (pendingRequest.retryCount || 0) < 2) {
           await patchPendingRequest(pendingRequest.requestId, {
             status: 'reconnecting',
@@ -2410,12 +2487,14 @@ export default function ChatScreen() {
     },
     [
       chatId,
+      chatReadAuthDecision,
       clearPendingRequest,
       clearResolvedPendingRequest,
       failPendingPrompt,
       isInterruptedPromptFailure,
       markPendingRequestFailed,
       markPendingRequestRecovering,
+      messages,
       presentPromptFailure,
       handleAsyncAcceptedPrompt,
       patchPendingRequest,
@@ -2455,6 +2534,18 @@ export default function ChatScreen() {
       return;
     }
 
+    if (chatReadAuthDecision.status === 'pending') {
+      return;
+    }
+    if (chatReadAuthDecision.status === 'blocked') {
+      setAsyncPending(false);
+      setPromptStatus({
+        type: 'error',
+        message: chatReadAuthDecision.message,
+      });
+      return;
+    }
+
     if (autoRecoveredRequestIdRef.current === pendingRequest.requestId) {
       return;
     }
@@ -2466,6 +2557,7 @@ export default function ChatScreen() {
       { silent: true }
     );
   }, [
+    chatReadAuthDecision,
     chatId,
     getPendingRequestForChat,
     latestPendingRequest,

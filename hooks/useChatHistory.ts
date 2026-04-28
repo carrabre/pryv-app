@@ -3,7 +3,7 @@
  * Uses encrypted chat v2 storage as the canonical client path and migrates legacy chats when needed.
  */
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { buildTeeEnclaveUrl } from '@/constants/api';
 import {
   attachWalletQueryAuth,
@@ -12,7 +12,9 @@ import {
 } from '@/utils/api';
 import type { PiiSegment } from '@/utils/piiSegments';
 import { useAccount } from '@/providers/AccountProvider';
+import { resolveMobileChatReadAuthState } from '@/lib/chat/authReadiness';
 import {
+  buildEncryptedChatSnapshotMessages,
   computeNextRevision,
   createHistoryTitleFromMessages,
   decryptChatDocument,
@@ -21,6 +23,7 @@ import {
   encryptChatHistoryDocument,
   getUserWrapKey,
   mergeChatPiiParameters,
+  type EncryptedChatSnapshotMessage,
   type EncryptedChatDocumentV2,
   type EncryptedChatHistoryDocumentV2,
   type PlainChatDocumentV2,
@@ -28,6 +31,7 @@ import {
 } from '@/lib/chat/encryptedV2';
 
 const MAX_PINNED_CHATS = 5;
+const DEFAULT_CHAT_HISTORY_TITLE = 'New Chat';
 
 export interface ChatSummary {
   id: string;
@@ -63,7 +67,10 @@ export interface ChatPayload {
 export interface SaveEncryptedChatSnapshotInput {
   userId: string;
   chatId: string;
-  messages: ChatMessage[];
+  messages?: ChatMessage[];
+  baseMessages?: ChatMessage[];
+  submittedUserMessage?: ChatMessage;
+  completedAssistantMessage?: ChatMessage;
   title?: string;
   parentChatId?: string | null;
   branchedFromMessageId?: string | null;
@@ -275,7 +282,15 @@ export function useChatHistory(
   }
 ): UseChatHistoryReturn {
   const { walletAddress, signMessage } = options || {};
-  const { user, refreshUser, isEncryptedChatWalletSupported } = useAccount();
+  const {
+    user,
+    refreshUser,
+    isEncryptedChatWalletSupported,
+    hasResolvedAuth,
+    isAuthenticated,
+    isWalletAutoConnecting,
+    canSignAuthenticatedRequests,
+  } = useAccount();
   const [chatHistory, setChatHistory] = useState<ChatSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -289,8 +304,35 @@ export function useChatHistory(
   const lastFetchedUserRef = useRef<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
   const activeUserRef = useRef<string | null>(userId || null);
-  const lastResetUserRef = useRef<string | null>(userId || null);
+  const lastResetContextRef = useRef<{
+    userId: string | null;
+    encryptedChatV2Enabled: boolean;
+  }>({
+    userId: userId || null,
+    encryptedChatV2Enabled: Boolean(user?.encryptedChatV2Enabled),
+  });
   const encryptedChatV2Enabled = forceEncryptedMode || Boolean(user?.encryptedChatV2Enabled);
+  const readAuthDecision = useMemo(
+    () =>
+      resolveMobileChatReadAuthState({
+        encryptedChatV2Enabled,
+        walletAddress,
+        hasSigner: Boolean(signMessage),
+        hasResolvedAuth,
+        isAuthenticated,
+        isWalletAutoConnecting,
+        canSignAuthenticatedRequests,
+      }),
+    [
+      canSignAuthenticatedRequests,
+      encryptedChatV2Enabled,
+      hasResolvedAuth,
+      isAuthenticated,
+      isWalletAutoConnecting,
+      signMessage,
+      walletAddress,
+    ]
+  );
   const ensureEncryptedChatWalletSupported = useCallback(() => {
     if (!encryptedChatV2Enabled) {
       return;
@@ -302,11 +344,17 @@ export function useChatHistory(
   activeUserRef.current = userId || null;
 
   useEffect(() => {
-    const nextUser = userId || null;
-    if (lastResetUserRef.current === nextUser) {
+    const nextContext = {
+      userId: userId || null,
+      encryptedChatV2Enabled: Boolean(user?.encryptedChatV2Enabled),
+    };
+    if (
+      lastResetContextRef.current.userId === nextContext.userId &&
+      lastResetContextRef.current.encryptedChatV2Enabled === nextContext.encryptedChatV2Enabled
+    ) {
       return;
     }
-    lastResetUserRef.current = nextUser;
+    lastResetContextRef.current = nextContext;
     historyRequestRef.current = null;
     migrationPromiseRef.current = null;
     lastFetchedUserRef.current = null;
@@ -774,6 +822,9 @@ export function useChatHistory(
       userId: resolvedUserId,
       chatId,
       messages,
+      baseMessages,
+      submittedUserMessage,
+      completedAssistantMessage,
       title,
       parentChatId,
       branchedFromMessageId,
@@ -783,20 +834,32 @@ export function useChatHistory(
       const existingDecryptedChat = existingEncryptedChat
         ? decryptChatDocument(existingEncryptedChat, wrapKey)
         : null;
-      const filteredMessages = messages
-        .filter((message) => message.role === 'user' || message.role === 'assistant')
-        .map((message) => ({
-          id: message.id,
-          role: message.role,
-          createdAt: message.createdAt,
-          content: message.content,
-          ...(typeof message.summary === 'string' && message.summary.trim().length > 0
-            ? { summary: message.summary }
-            : {}),
-          metadata: message.metadata,
-        }));
+      const filteredMessages: EncryptedChatSnapshotMessage[] =
+        submittedUserMessage && completedAssistantMessage
+          ? buildEncryptedChatSnapshotMessages({
+              baseMessages: baseMessages ?? messages ?? [],
+              submittedUserMessage,
+              completedAssistantMessage,
+            })
+          : (messages ?? [])
+              .filter((message) => message.role === 'user' || message.role === 'assistant')
+              .map((message) => ({
+                id: message.id,
+                role: message.role as 'user' | 'assistant',
+                createdAt: message.createdAt,
+                content: message.content,
+                ...(typeof message.summary === 'string' && message.summary.trim().length > 0
+                  ? { summary: message.summary }
+                  : {}),
+                metadata: message.metadata,
+              }));
+
+      if (filteredMessages.length === 0) {
+        throw new Error('Encrypted chat save failed: no messages to persist');
+      }
 
       const now = Date.now();
+      const resolvedTitle = title || createHistoryTitleFromMessages(filteredMessages);
       const encryptedChat = encryptChatDocument({
         chatId,
         revision: computeNextRevision(existingDecryptedChat?.revision),
@@ -829,7 +892,7 @@ export function useChatHistory(
           ...existingHistory.items.filter((item) => item.id !== chatId),
           {
             id: chatId,
-            title: title || createHistoryTitleFromMessages(filteredMessages),
+            title: resolvedTitle,
             createdAt: existingHistoryItem?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
             updatedAt: now,
             parentChatId: parentChatId ?? existingHistoryItem?.parentChatId ?? null,
@@ -853,13 +916,35 @@ export function useChatHistory(
         await activateEncryptedMode(resolvedUserId);
       }
 
+      const verifiedChat = await fetchEncryptedChatDocument(resolvedUserId, chatId);
+      if (!verifiedChat) {
+        throw new Error('Encrypted chat save verification failed: saved chat was not found');
+      }
+      const verifiedPlainChat = decryptChatDocument(verifiedChat, wrapKey);
+      const verifiedMessageIds = new Set(verifiedPlainChat.messages.map((message) => message.id));
+      const missingMessage = filteredMessages.find((message) => !verifiedMessageIds.has(message.id));
+      if (missingMessage) {
+        throw new Error(
+          `Encrypted chat save verification failed: missing message ${missingMessage.id}`
+        );
+      }
+
+      const verifiedHistory = await fetchEncryptedHistoryDocument(resolvedUserId);
+      if (!verifiedHistory) {
+        throw new Error('Encrypted chat save verification failed: saved history was not found');
+      }
+      const verifiedPlainHistory = decryptChatHistoryDocument(verifiedHistory, wrapKey);
+      if (!verifiedPlainHistory.items.some((item) => item.id === chatId)) {
+        throw new Error('Encrypted chat save verification failed: history item was not found');
+      }
+
       setChatHistory((prev) =>
         sortChatHistory(
           prev
             .filter((item) => item.id !== chatId)
             .concat({
               id: chatId,
-              title: title || createHistoryTitleFromMessages(filteredMessages),
+              title: resolvedTitle,
               createdAt: existingHistoryItem?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
               updatedAt: now,
               parentChatId: parentChatId ?? existingHistoryItem?.parentChatId ?? null,
@@ -886,6 +971,14 @@ export function useChatHistory(
     if (!uid) return;
     if (activeUserRef.current !== uid) {
       return;
+    }
+
+    if (readAuthDecision.status === 'pending') {
+      return;
+    }
+    if (readAuthDecision.status === 'blocked') {
+      setError(readAuthDecision.message);
+      throw new Error(readAuthDecision.message);
     }
 
     const force = options?.force === true;
@@ -978,11 +1071,24 @@ export function useChatHistory(
 
     historyRequestRef.current = requestPromise;
     return requestPromise;
-  }, [fetchEncryptedHistoryDocument, fetchLegacyChatHistoryOnly, getWrapKey, migrateLegacyChatsIfNeeded]);
+  }, [
+    fetchEncryptedHistoryDocument,
+    fetchLegacyChatHistoryOnly,
+    getWrapKey,
+    migrateLegacyChatsIfNeeded,
+    readAuthDecision,
+  ]);
 
   const fetchChat = useCallback(
     async (uid: string, chatId: string): Promise<ChatPayload | null> => {
       if (activeUserRef.current !== uid) {
+        return null;
+      }
+      if (readAuthDecision.status === 'pending') {
+        return null;
+      }
+      if (readAuthDecision.status === 'blocked') {
+        setError(readAuthDecision.message);
         return null;
       }
       try {
@@ -1033,7 +1139,7 @@ export function useChatHistory(
         return null;
       }
     },
-    [fetchEncryptedChatDocument, getWrapKey, migrateLegacyChatsIfNeeded]
+    [fetchEncryptedChatDocument, getWrapKey, migrateLegacyChatsIfNeeded, readAuthDecision]
   );
 
   const setChatPinned = useCallback(

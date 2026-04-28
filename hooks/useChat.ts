@@ -310,7 +310,15 @@ export interface UseChatOptions {
   signMessage?: (message: string) => Promise<string>;
   isNewChat?: boolean;
   encryptedChatV2Enabled?: boolean;
-  onFinish?: (message: ChatMessage, info: { chatId: string }) => void;
+  onFinish?: (
+    message: ChatMessage,
+    info: {
+      chatId: string;
+      requestId?: string;
+      submittedUserMessage?: ChatMessage;
+      baseMessages?: ChatMessage[];
+    }
+  ) => void | Promise<void>;
   onRequestMeta?: (meta: { requestId: string; chatId: string }) => void;
   onJobMeta?: (meta: {
     requestId: string;
@@ -352,6 +360,7 @@ export interface ResumePendingRequestOptions {
   jobId?: string;
   assistantMessageId?: string;
   userMessageId?: string;
+  submittedUserMessage?: ChatMessage;
   startedAt?: number;
   resultEncryptionKey?: string;
 }
@@ -425,7 +434,7 @@ export function useChat({
   const [limitInfo, setLimitInfo] = useState<UsageLimitInfo | null>(null);
   const [entitlementState, setEntitlementState] = useState<PromptEntitlementState | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
-  const stopActiveRequestRef = useRef<(() => void) | null>(null);
+  const stopActiveRequestRef = useRef<(() => void | Promise<void>) | null>(null);
   const activePromptRef = useRef<{
     requestId: string;
     chatId: string;
@@ -433,6 +442,7 @@ export function useChat({
     jobId?: string;
   } | null>(null);
   const lastPromptRef = useRef<string>('');
+  const messagesRef = useRef<ChatMessage[]>([]);
   const activeChatIdRef = useRef(chatId);
   const requestTokenRef = useRef(0);
   const identityKey = `${userId || ''}:${walletAddress?.toLowerCase() || ''}`;
@@ -461,6 +471,10 @@ export function useChat({
   }, [chatId]);
 
   useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
     if (identityKeyRef.current === identityKey) {
       return;
     }
@@ -477,6 +491,7 @@ export function useChat({
     const nextChatId = generateId();
     activeChatIdRef.current = nextChatId;
     setChatId(nextChatId);
+    messagesRef.current = [];
     setMessages([]);
     setStatus('ready');
     setDataStream(null);
@@ -761,7 +776,7 @@ export function useChat({
     onSnapshotCompleted: (
       snapshot: PromptJobSnapshot,
       options?: { forcedStop?: boolean }
-    ) => ChatMessage | null | void;
+    ) => ChatMessage | null | void | Promise<ChatMessage | null | void>;
   };
 
   const resumePendingRequestInternal = useCallback(
@@ -881,7 +896,8 @@ export function useChat({
           snapshot,
           options.resultEncryptionKey
         );
-        const completedMessage = runtime.onSnapshotCompleted(completedSnapshot) || undefined;
+        const completedMessage =
+          (await runtime.onSnapshotCompleted(completedSnapshot)) || undefined;
         return {
           kind: 'completed',
           requestId: resolvedRequestId,
@@ -893,10 +909,10 @@ export function useChat({
 
       if (snapshot.status === 'canceled') {
         const canceledMessage =
-          runtime.onSnapshotCompleted(
+          (await runtime.onSnapshotCompleted(
             mergeEncryptedResultIntoSnapshot(snapshot, options.resultEncryptionKey),
             { forcedStop: true }
-          ) || undefined;
+          )) || undefined;
         return {
           kind: 'completed',
           requestId: resolvedRequestId,
@@ -999,7 +1015,14 @@ export function useChat({
         setDataStream((current) => (isChatActive() && isRequestActive() ? nextData : current));
       };
       const updateMessagesIfActive = (updater: (prev: ChatMessage[]) => ChatMessage[]) => {
-        setMessages((prev) => (isChatActive() && isRequestActive() ? updater(prev) : prev));
+        setMessages((prev) => {
+          if (!isChatActive() || !isRequestActive()) {
+            return prev;
+          }
+          const next = updater(prev);
+          messagesRef.current = next;
+          return next;
+        });
       };
 
       let streamContent = '';
@@ -1007,6 +1030,12 @@ export function useChat({
       let assistantMessageId = String(options.assistantMessageId || '').trim() || null;
       const fallbackStreamId = generateId();
       let requestStoppedByUser = false;
+      const baseMessagesForSnapshot = messagesRef.current;
+      const submittedUserMessage =
+        options.submittedUserMessage ||
+        (options.userMessageId
+          ? baseMessagesForSnapshot.find((message) => message.id === options.userMessageId)
+          : undefined);
 
       const resolveAssistantId = (incomingId?: string) => {
         if (incomingId) {
@@ -1073,7 +1102,7 @@ export function useChat({
         };
       };
 
-      const finalizeAssistantMessage = (
+      const finalizeAssistantMessage = async (
         assistant?: { id?: string; content: string; createdAt?: number },
         resumeOptions?: {
           forcedStop?: boolean;
@@ -1087,11 +1116,16 @@ export function useChat({
 
         updateMessagesIfActive((prev) => dedupeMessagesById([...prev, finalMessage]));
         markRequestDone();
-        onFinish?.(finalMessage, { chatId: requestChatId });
+        await onFinish?.(finalMessage, {
+          chatId: requestChatId,
+          requestId: resolvedRequestId,
+          submittedUserMessage,
+          baseMessages: baseMessagesForSnapshot,
+        });
         return finalMessage;
       };
 
-      const stopCurrentRequest = () => {
+      const stopCurrentRequest = async () => {
         if (requestStoppedByUser) {
           return;
         }
@@ -1103,7 +1137,7 @@ export function useChat({
         }
 
         if (streamContent) {
-          const finalMessage = finalizeAssistantMessage(
+          const finalMessage = await finalizeAssistantMessage(
             {
               id: resolveAssistantId(),
               content: streamContent,
@@ -1171,7 +1205,7 @@ export function useChat({
                   obj.encryptedResult,
                   options.resultEncryptionKey
                 );
-                finalizeAssistantMessage(
+                await finalizeAssistantMessage(
                   decrypted?.assistantMessage || obj.assistantMessage,
                   { piiParameters: decrypted?.piiParameters }
                 );
@@ -1183,7 +1217,7 @@ export function useChat({
                   obj.encryptedResult,
                   options.resultEncryptionKey
                 );
-                const finalMessage = finalizeAssistantMessage(
+                const finalMessage = await finalizeAssistantMessage(
                   decrypted?.assistantMessage || obj.assistantMessage,
                   {
                     forcedStop: true,
@@ -1215,7 +1249,7 @@ export function useChat({
             }
 
             if (streamContent) {
-              finalizeAssistantMessage();
+              await finalizeAssistantMessage();
               return;
             }
 
@@ -1223,14 +1257,17 @@ export function useChat({
             setDataStreamIfActive(null);
           },
           onSnapshotCompleted: (snapshot, options) =>
-            finalizeAssistantMessage({
-              id: snapshot.assistantMessageId,
-              content: snapshot.output ?? '',
-              createdAt: snapshot.updatedAt || Date.now(),
-            }, {
-              ...options,
-              piiParameters: snapshot.piiParameters,
-            }),
+            finalizeAssistantMessage(
+              {
+                id: snapshot.assistantMessageId,
+                content: snapshot.output ?? '',
+                createdAt: snapshot.updatedAt || Date.now(),
+              },
+              {
+                ...options,
+                piiParameters: snapshot.piiParameters,
+              }
+            ),
         });
 
         if (result.kind === 'failed') {
@@ -1280,6 +1317,7 @@ export function useChat({
         typeof promptPayload.resultEncryption?.key === 'string'
           ? promptPayload.resultEncryption.key
           : undefined;
+      const baseMessagesForSnapshot = messagesRef.current;
       activePromptRef.current = {
         requestId: resolvedRequestId,
         chatId: requestChatId,
@@ -1293,7 +1331,14 @@ export function useChat({
         setDataStream((current) => (isChatActive() && isRequestActive() ? nextData : current));
       };
       const updateMessagesIfActive = (updater: (prev: ChatMessage[]) => ChatMessage[]) => {
-        setMessages((prev) => (isChatActive() && isRequestActive() ? updater(prev) : prev));
+        setMessages((prev) => {
+          if (!isChatActive() || !isRequestActive()) {
+            return prev;
+          }
+          const next = updater(prev);
+          messagesRef.current = next;
+          return next;
+        });
       };
 
       const STREAM_HAPTIC_MIN_INTERVAL_MS = 200;
@@ -1436,7 +1481,7 @@ export function useChat({
         return finalMessage;
       };
 
-      const finalizeAssistantMessage = (
+      const finalizeAssistantMessage = async (
         assistant?: { id?: string; content: string; createdAt?: number },
         options?: { forcedStop?: boolean }
       ) => {
@@ -1447,23 +1492,26 @@ export function useChat({
 
         updateMessagesIfActive((prev) => dedupeMessagesById([...prev, finalMessage]));
         markRequestDone();
-        if (onFinish) {
-          onFinish(finalMessage, { chatId: requestChatId });
-        }
+        await onFinish?.(finalMessage, {
+          chatId: requestChatId,
+          requestId: resolvedRequestId,
+          submittedUserMessage: userMessage,
+          baseMessages: baseMessagesForSnapshot,
+        });
         return finalMessage;
       };
 
-      const handleStreamComplete = (
+      const handleStreamComplete = async (
         assistant?: { id?: string; content: string; createdAt?: number }
       ) => {
         if (!assistant && !streamContent) {
           return;
         }
 
-        finalizeAssistantMessage(assistant);
+        await finalizeAssistantMessage(assistant);
       };
 
-      const stopCurrentRequest = () => {
+      const stopCurrentRequest = async () => {
         if (requestStoppedByUser) {
           return;
         }
@@ -1486,12 +1534,19 @@ export function useChat({
 
           if (finalMessage) {
             streamContent = '';
-            setMessages((prev) => [...prev, finalMessage]);
+            setMessages((prev) => {
+              const next = dedupeMessagesById([...prev, finalMessage]);
+              messagesRef.current = next;
+              return next;
+            });
             setDataStream(null);
             setStatus('ready');
-            if (onFinish) {
-              onFinish(finalMessage, { chatId: requestChatId });
-            }
+            await onFinish?.(finalMessage, {
+              chatId: requestChatId,
+              requestId: resolvedRequestId,
+              submittedUserMessage: userMessage,
+              baseMessages: baseMessagesForSnapshot,
+            });
           }
         } else {
           streamContent = '';
@@ -1534,6 +1589,7 @@ export function useChat({
             jobId,
             assistantMessageId: assistantMessageId || undefined,
             userMessageId: userMessage.id,
+            submittedUserMessage: userMessage,
             startedAt: requestStartedAt,
             resultEncryptionKey,
           },
@@ -1549,14 +1605,14 @@ export function useChat({
                 jobId = result.jobId;
               }
             },
-            onSnapshotCompleted: (snapshot) => {
+            onSnapshotCompleted: async (snapshot) => {
               if (snapshot.piiParameters) {
                 registerPiiParameters(
                   snapshot.assistantMessageId || assistantMessageId || fallbackStreamId,
                   snapshot.piiParameters
                 );
               }
-              handleStreamComplete({
+              await handleStreamComplete({
                 id: snapshot.assistantMessageId,
                 content: snapshot.output ?? streamContent,
                 createdAt: snapshot.updatedAt || Date.now(),
@@ -1767,7 +1823,7 @@ export function useChat({
                   fallbackStreamId;
                 registerPiiParameters(targetId, decrypted.piiParameters);
               }
-              handleStreamComplete(decrypted?.assistantMessage || obj.assistantMessage);
+              await handleStreamComplete(decrypted?.assistantMessage || obj.assistantMessage);
               return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
             }
 
@@ -1784,7 +1840,7 @@ export function useChat({
                   fallbackStreamId;
                 registerPiiParameters(targetId, decrypted.piiParameters);
               }
-              const finalMessage = finalizeAssistantMessage(
+              const finalMessage = await finalizeAssistantMessage(
                 decrypted?.assistantMessage || obj.assistantMessage,
                 {
                   forcedStop: true,
@@ -1871,7 +1927,7 @@ export function useChat({
           }
 
           if (streamContent) {
-            handleStreamComplete();
+            await handleStreamComplete();
             return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
           }
 
@@ -2015,7 +2071,7 @@ export function useChat({
   const stop = useCallback(async () => {
     await cancelPromptRequest();
     if (stopActiveRequestRef.current) {
-      stopActiveRequestRef.current();
+      await stopActiveRequestRef.current();
       return;
     }
 
@@ -2038,6 +2094,7 @@ export function useChat({
     const dedupedMessages = dedupeMessagesById(newMessages);
     activeChatIdRef.current = newChatId;
     setChatId(newChatId);
+    messagesRef.current = dedupedMessages;
     setMessages(dedupedMessages);
     setStatus('ready');
     setDataStream(null);
@@ -2047,6 +2104,7 @@ export function useChat({
     const newId = generateId();
     activeChatIdRef.current = newId;
     setChatId(newId);
+    messagesRef.current = [];
     setMessages([]);
     setStatus('ready');
     setDataStream(null);

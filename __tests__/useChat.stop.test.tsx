@@ -39,6 +39,13 @@ jest.mock('@/utils/api', () => ({
   generateUuid: jest.fn(() => `generated-uuid-${++mockGeneratedUuidCounter}`),
 }));
 
+jest.mock('@/providers/AccountProvider', () => ({
+  useAccount: () => ({
+    user: { encryptedChatV2Enabled: false },
+    isEncryptedChatWalletSupported: true,
+  }),
+}));
+
 describe('useChat stop behavior', () => {
   let originalFetch: typeof global.fetch | undefined;
 
@@ -522,6 +529,86 @@ describe('useChat stop behavior', () => {
       role: 'assistant',
       content: 'Final answer',
     });
+  });
+
+  it('waits for async finish persistence before completed resume resolves', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          jobId: 'job-1',
+          requestId: 'req-1',
+          userId: 'a'.repeat(64),
+          chatId: 'generated-id-1',
+          status: 'completed',
+          assistantMessageId: 'assistant-1',
+          output: 'Final answer',
+          createdAt: 123,
+          updatedAt: 234,
+        }),
+    } as Response);
+
+    const submittedUserMessage = {
+      id: 'user-1',
+      role: 'user' as const,
+      content: 'hello',
+      createdAt: 100,
+    };
+    let resolveFinish: (() => void) | null = null;
+    const finishPromise = new Promise<void>((resolve) => {
+      resolveFinish = resolve;
+    });
+    const onFinish = jest.fn(() => finishPromise);
+    let latest: UseChatReturn | null = null;
+
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+        onFinish,
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    let resumePromise: Promise<Awaited<ReturnType<UseChatReturn['resumePendingRequest']>>>;
+    await act(async () => {
+      resumePromise = latest!.resumePendingRequest({
+        requestId: 'req-1',
+        chatId: latest!.chatId,
+        submittedUserMessage,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onFinish).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'assistant-1', content: 'Final answer' }),
+      expect.objectContaining({
+        chatId: latest!.chatId,
+        requestId: 'req-1',
+        submittedUserMessage,
+      })
+    );
+
+    let settled = false;
+    resumePromise!.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    await act(async () => {
+      resolveFinish?.();
+      const result = await resumePromise!;
+      expect(result).toMatchObject({ kind: 'completed', requestId: 'req-1' });
+    });
+    expect(settled).toBe(true);
   });
 
   it('resumePendingRequest returns a normalized failure when the recovered job has failed', async () => {

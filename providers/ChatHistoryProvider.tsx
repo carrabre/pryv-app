@@ -13,7 +13,14 @@ type ChatHistoryContextValue = UseChatHistoryReturn;
 const ChatHistoryContext = createContext<ChatHistoryContextValue | null>(null);
 
 export function ChatHistoryProvider({ children }: { children: ReactNode }) {
-  const { userHash, isAuthenticated, account } = useAccount();
+  const {
+    userHash,
+    isAuthenticated,
+    account,
+    hasResolvedAuth,
+    isWalletAutoConnecting,
+    canSignAuthenticatedRequests,
+  } = useAccount();
   const walletAddress = account?.address?.trim();
 
   useEffect(() => {
@@ -57,11 +64,13 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (!walletAddress) {
+    if (!hasResolvedAuth || isWalletAutoConnecting) {
       return;
     }
 
-    const prefetchKey = `${userHash}:${walletAddress.toLowerCase()}`;
+    const prefetchKey = `${userHash}:${walletAddress?.toLowerCase() || 'no-wallet'}:${String(
+      canSignAuthenticatedRequests
+    )}`;
     if (lastPrefetchKeyRef.current === prefetchKey) {
       return;
     }
@@ -72,7 +81,15 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
       })
       .catch((err) => {
       });
-  }, [fetchChatHistory, isAuthenticated, userHash, walletAddress]);
+  }, [
+    canSignAuthenticatedRequests,
+    fetchChatHistory,
+    hasResolvedAuth,
+    isAuthenticated,
+    isWalletAutoConnecting,
+    userHash,
+    walletAddress,
+  ]);
 
   return (
     <ChatHistoryContext.Provider value={chatHistoryData}>

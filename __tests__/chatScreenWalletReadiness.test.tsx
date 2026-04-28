@@ -17,6 +17,15 @@ const mockMultimodalInput = jest.fn<null, [unknown]>(() => null);
 const mockPiiPreview = jest.fn();
 const mockPiiApprove = jest.fn();
 
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(),
+  setItem: jest.fn(),
+  removeItem: jest.fn(),
+  multiRemove: jest.fn(),
+  multiSet: jest.fn(),
+  getAllKeys: jest.fn().mockResolvedValue([]),
+}));
+
 type MockMultimodalInputProps = {
   onChangeText: (text: string) => void;
   onSubmit: () => Promise<void>;

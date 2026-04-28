@@ -86,6 +86,11 @@ export type PlainChatMessage = {
   summary?: string;
 };
 
+export type EncryptedChatSnapshotMessage = PlainChatMessage & {
+  role: 'user' | 'assistant';
+  metadata?: Record<string, any>;
+};
+
 export type PlainChatDocumentV2 = {
   chatId: string;
   revision: number;
@@ -142,6 +147,70 @@ type EncryptChatHistoryOptions = PlainChatHistoryDocumentV2 & {
   userWrapKey: Uint8Array;
 };
 
+type SnapshotMessageInput = {
+  id?: string | null;
+  role?: string | null;
+  createdAt?: number | null;
+  content?: string | null;
+  summary?: string | null;
+  metadata?: Record<string, any>;
+};
+
+function normalizeSnapshotMessage(
+  message: SnapshotMessageInput | null | undefined
+): EncryptedChatSnapshotMessage | null {
+  if (!message) {
+    return null;
+  }
+
+  const role = message.role === 'user' || message.role === 'assistant' ? message.role : null;
+  const id = typeof message.id === 'string' ? message.id.trim() : '';
+  if (!role || !id || typeof message.content !== 'string') {
+    return null;
+  }
+
+  return {
+    id,
+    role,
+    createdAt:
+      typeof message.createdAt === 'number' && Number.isFinite(message.createdAt)
+        ? message.createdAt
+        : 0,
+    content: message.content,
+    ...(typeof message.summary === 'string' && message.summary.trim().length > 0
+      ? { summary: message.summary }
+      : {}),
+    ...(message.metadata && typeof message.metadata === 'object' && !Array.isArray(message.metadata)
+      ? { metadata: message.metadata }
+      : {}),
+  };
+}
+
+export function buildEncryptedChatSnapshotMessages({
+  baseMessages,
+  submittedUserMessage,
+  completedAssistantMessage,
+}: {
+  baseMessages: SnapshotMessageInput[];
+  submittedUserMessage: SnapshotMessageInput;
+  completedAssistantMessage: SnapshotMessageInput;
+}): EncryptedChatSnapshotMessage[] {
+  const byId = new Map<string, { message: EncryptedChatSnapshotMessage; sequence: number }>();
+  const candidates = [...baseMessages, submittedUserMessage, completedAssistantMessage];
+
+  candidates.forEach((candidate, sequence) => {
+    const normalized = normalizeSnapshotMessage(candidate);
+    if (!normalized) {
+      return;
+    }
+    byId.set(normalized.id, { message: normalized, sequence });
+  });
+
+  return Array.from(byId.values())
+    .sort((a, b) => a.message.createdAt - b.message.createdAt || a.sequence - b.sequence)
+    .map(({ message }) => message);
+}
+
 function normalizeBase64UrlPadding(value: string) {
   return value + '='.repeat((4 - (value.length % 4)) % 4);
 }
@@ -171,10 +240,17 @@ function ensureBytes(value: Uint8Array, label: string, expectedLength: number) {
 
 function normalizeSignatureHex(signature: string) {
   const trimmed = String(signature || '').trim();
-  if (!trimmed) {
+  const normalized = trimmed.replace(/^0x/i, '');
+  if (!normalized) {
     throw new Error('Missing wallet signature for encrypted chat key derivation');
   }
-  return trimmed.startsWith('0x') ? trimmed : `0x${trimmed}`;
+  if (normalized.length % 2 !== 0) {
+    throw new Error('Encrypted chat key signature must be even-length hex');
+  }
+  if (!/^[0-9a-fA-F]+$/.test(normalized)) {
+    throw new Error('Encrypted chat key signature must contain only hex characters');
+  }
+  return normalized;
 }
 
 function encryptBytes(
