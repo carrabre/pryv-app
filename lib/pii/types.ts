@@ -14,6 +14,10 @@ export interface PiiConfig {
   analysis?: {
     scoreThreshold?: number;
   };
+  text?: {
+    engine?: 'presidio' | 'model';
+    scoreThreshold?: number;
+  };
   image?: {
     enabled?: boolean;
     entities?: PiiEntity[];
@@ -77,6 +81,11 @@ export interface PromptCsvInput {
   delimiter?: string;
 }
 
+export type PromptPrivacyMode =
+  | 'legacy_plaintext'
+  | 'confidential_compute'
+  | 'e2ee_private_archive';
+
 export interface PromptRequestBase {
   context?: string;
   message: PromptMessage;
@@ -88,6 +97,7 @@ export interface PromptRequestBase {
   noSave?: boolean;
   noPiiRedaction?: boolean;
   encryptedChatV2?: boolean;
+  privacyMode?: PromptPrivacyMode;
   chatPiiParameters?: Record<string, string>;
   skipPiiRedaction?: SkipPiiRedaction;
   piiEntities?: PiiEntity[];

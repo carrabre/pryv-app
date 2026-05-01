@@ -64,6 +64,18 @@ export interface ChatPayload {
   branchedFromMessageId?: string | null;
 }
 
+export interface EncryptedChatExportPayload {
+  version: number;
+  encrypted: boolean;
+  format: string;
+  exportedAt?: number;
+  exported_at?: number;
+  history?: unknown;
+  chats: unknown[];
+  missingChatIds?: string[];
+  missing_chat_ids?: string[];
+}
+
 export interface SaveEncryptedChatSnapshotInput {
   userId: string;
   chatId: string;
@@ -93,6 +105,7 @@ export interface UseChatHistoryReturn {
   cacheMessagePiiSegments: (chatId: string, messageId: string, segments?: PiiSegment[]) => void;
   getCachedChatPiiParameters: (chatId: string) => Record<string, string> | undefined;
   getCachedMessagePiiSegments: (chatId: string, messageId: string) => PiiSegment[] | undefined;
+  exportEncryptedChatArchive: (userId: string, chatId?: string) => Promise<EncryptedChatExportPayload>;
   saveEncryptedChatSnapshot: (input: SaveEncryptedChatSnapshotInput) => Promise<void>;
 }
 
@@ -967,6 +980,54 @@ export function useChatHistory(
     ]
   );
 
+  const exportEncryptedChatArchive = useCallback(
+    async (uid: string, chatId?: string): Promise<EncryptedChatExportPayload> => {
+      if (!uid) {
+        throw new Error('Missing user ID');
+      }
+
+      if (!encryptedChatV2Enabled) {
+        const migrated = await migrateLegacyChatsIfNeeded(uid);
+        if (!migrated) {
+          throw new Error('No encrypted chats are available to export yet.');
+        }
+      }
+
+      const query: Record<string, string> = { userId: uid };
+      if (chatId) {
+        query.chatId = chatId;
+      }
+
+      const { url, headers } = await buildSignedQueryUrl('/v2/chat-export', query, 'chat_export');
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          ...headers,
+          Accept: 'application/json',
+        },
+      });
+      const responseText = await res.text();
+      const payload = responseText
+        ? (JSON.parse(responseText) as EncryptedChatExportPayload & { error?: string; message?: string })
+        : null;
+
+      if (!res.ok) {
+        throw new Error(
+          payload?.error ||
+            payload?.message ||
+            resolveApiErrorMessage(responseText, `Failed to export encrypted chats (${res.status})`)
+        );
+      }
+
+      if (!payload || payload.format !== 'pryv.encrypted_chat_export.v1') {
+        throw new Error('Encrypted chat export returned an unexpected payload.');
+      }
+
+      return payload;
+    },
+    [buildSignedQueryUrl, encryptedChatV2Enabled, migrateLegacyChatsIfNeeded]
+  );
+
   const fetchChatHistory = useCallback(async (uid: string, options?: { force?: boolean }) => {
     if (!uid) return;
     if (activeUserRef.current !== uid) {
@@ -1391,6 +1452,7 @@ export function useChatHistory(
     cacheMessagePiiSegments,
     getCachedChatPiiParameters,
     getCachedMessagePiiSegments,
+    exportEncryptedChatArchive,
     saveEncryptedChatSnapshot,
   };
 }

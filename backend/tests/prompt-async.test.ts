@@ -75,6 +75,7 @@ test('POST /prompt with Prefer: respond-async persists user input immediately an
     assert.equal(promptPayload.chatId, chatId);
     assert.equal(promptPayload.requestId, requestId);
     assert.equal(promptPayload.userMessageId, messageId);
+    assert.equal(promptPayload.privacyMode, 'legacy_plaintext');
     assert.ok(typeof promptPayload.jobId === 'string' && promptPayload.jobId.length > 0);
     assert.ok(
       typeof promptPayload.assistantMessageId === 'string' &&
@@ -129,6 +130,139 @@ test('POST /prompt with Prefer: respond-async persists user input immediately an
           message.content.includes('reasoning.effort: medium')
       )
     );
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test('POST /prompt accepts encrypted chat AI only when labeled confidential_compute', async () => {
+  const { server, baseUrl } = await startServer();
+
+  try {
+    const userId = randomUUID().replace(/-/g, '').slice(0, 32);
+    const chatId = `chat-${randomUUID()}`;
+    const messageId = `msg-${randomUUID()}`;
+    const requestId = `req-${randomUUID()}`;
+
+    const promptResponse = await fetch(`${baseUrl}/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Prefer': 'respond-async',
+        'X-Request-Id': requestId,
+      },
+      body: JSON.stringify({
+        userId,
+        chatId,
+        encryptedChatV2: true,
+        privacyMode: 'confidential_compute',
+        modelId: 'gpt-5.5',
+        provider: 'openai',
+        message: {
+          id: messageId,
+          role: 'user',
+          content: 'Confidential compute mobile smoke test',
+          createdAt: Date.now(),
+        },
+      }),
+    });
+
+    assert.equal(promptResponse.status, 202);
+    const accepted = await promptResponse.json();
+    assert.equal(accepted.accepted, true);
+    assert.equal(accepted.encryptedChatV2, true);
+    assert.equal(accepted.privacyMode, 'confidential_compute');
+
+    const chatAfterAccept = await getChat(userId, chatId);
+    assert.equal(chatAfterAccept?.messages.length ?? 0, 0);
+
+    const jobResponse = await fetch(
+      `${baseUrl}/prompt/jobs/${encodeURIComponent(accepted.jobId)}?userId=${encodeURIComponent(userId)}`,
+      {
+        headers: {
+          'X-Request-Id': `status-${randomUUID()}`,
+        },
+      }
+    );
+    assert.equal(jobResponse.status, 200);
+    const jobPayload = await jobResponse.json();
+    assert.equal(jobPayload.encryptedChatV2, true);
+    assert.equal(jobPayload.privacyMode, 'confidential_compute');
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test('POST /prompt rejects encrypted chat prompt requests without an explicit privacy mode', async () => {
+  const { server, baseUrl } = await startServer();
+
+  try {
+    const promptResponse = await fetch(`${baseUrl}/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Prefer': 'respond-async',
+        'X-Request-Id': `req-${randomUUID()}`,
+      },
+      body: JSON.stringify({
+        userId: randomUUID().replace(/-/g, '').slice(0, 32),
+        chatId: `chat-${randomUUID()}`,
+        encryptedChatV2: true,
+        modelId: 'gpt-5.5',
+        provider: 'openai',
+        message: {
+          id: `msg-${randomUUID()}`,
+          role: 'user',
+          content: 'Unlabeled encrypted prompt',
+          createdAt: Date.now(),
+        },
+      }),
+    });
+
+    assert.equal(promptResponse.status, 400);
+    const body = await promptResponse.json();
+    assert.equal(body.code, 'PROMPT_PRIVACY_MODE_REQUIRED');
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test('POST /prompt rejects strict E2EE private archive mode', async () => {
+  const { server, baseUrl } = await startServer();
+
+  try {
+    const userId = randomUUID().replace(/-/g, '').slice(0, 32);
+    const chatId = `chat-${randomUUID()}`;
+    const sentinel = `private-archive-${randomUUID()}`;
+
+    const promptResponse = await fetch(`${baseUrl}/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Prefer': 'respond-async',
+        'X-Request-Id': `req-${randomUUID()}`,
+      },
+      body: JSON.stringify({
+        userId,
+        chatId,
+        encryptedChatV2: true,
+        privacyMode: 'e2ee_private_archive',
+        modelId: 'gpt-5.5',
+        provider: 'openai',
+        message: {
+          id: `msg-${randomUUID()}`,
+          role: 'user',
+          content: sentinel,
+          createdAt: Date.now(),
+        },
+      }),
+    });
+
+    assert.equal(promptResponse.status, 409);
+    const body = await promptResponse.json();
+    assert.equal(body.code, 'E2EE_PROMPT_UNSUPPORTED');
+    const chatAfterReject = await getChat(userId, chatId);
+    assert.equal(chatAfterReject?.messages.length ?? 0, 0);
   } finally {
     await closeServer(server);
   }

@@ -88,6 +88,7 @@ export async function createJob(params: {
   userId: string;
   chatId: string;
   encryptedChatV2?: boolean;
+  privacyMode?: JobRecord['privacyMode'];
   piiParameters?: Record<string, string>;
 }): Promise<JobRecord> {
   const state = await getState();
@@ -105,6 +106,7 @@ export async function createJob(params: {
     assistantMessageId,
     output: '',
     encryptedChatV2: params.encryptedChatV2,
+    privacyMode: params.privacyMode,
     piiParameters: params.piiParameters,
   };
   state.jobs[id] = job;

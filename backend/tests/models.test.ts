@@ -10,7 +10,7 @@ import {
 } from '../src/models.ts';
 
 test('supported model catalog no longer advertises gpt-5.4-pro', () => {
-  assert.equal(SUPPORTED_MODEL_IDS.some((modelId) => modelId === 'gpt-5.4-pro'), false);
+  assert.equal(SUPPORTED_MODEL_IDS.map(String).includes('gpt-5.4-pro'), false);
 });
 
 test('GPT-5.5 is the default model while GPT-5.4 remains supported', () => {
@@ -22,7 +22,7 @@ test('GPT-5.5 is the default model while GPT-5.4 remains supported', () => {
 
 test('Claude Opus 4.7 is supported and removed Claude Opus 4.6 is rejected', () => {
   assert.equal(SUPPORTED_MODEL_IDS.some((modelId) => modelId === 'claude-opus-4-7'), true);
-  assert.equal(SUPPORTED_MODEL_IDS.some((modelId) => modelId === 'claude-opus-4-6'), false);
+  assert.equal(SUPPORTED_MODEL_IDS.map(String).includes('claude-opus-4-6'), false);
   assert.equal(getSupportedModel('claude-opus-4-7')?.id, 'claude-opus-4-7');
   assert.equal(getSupportedModel('claude-opus-4-6'), undefined);
   assert.equal(normalizeSupportedModelSelection('claude-opus-4-6').modelId, undefined);

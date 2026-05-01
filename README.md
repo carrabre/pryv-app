@@ -103,6 +103,8 @@ Useful optional values:
 
 ```env
 EXPO_PUBLIC_APP_SCHEME=pryvapp
+EXPO_PUBLIC_PII_TEXT_REDACTION_ENGINE=presidio
+EXPO_PUBLIC_PII_MODEL_SCORE_THRESHOLD=0.5
 EXPO_PUBLIC_APPLE_IAP_ENABLED=true
 # Set explicitly: Sandbox for local/TestFlight, Production for App Store release.
 EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox

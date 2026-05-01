@@ -57,6 +57,7 @@ import {
   ChatSDKError,
 } from '@/utils/api';
 import { piiPreview, piiApprove } from '@/lib/pii/client';
+import { buildPiiTextConfig } from '@/lib/pii/textEngine';
 import type {
   PiiPreviewKnobs,
   PromptRequest,
@@ -429,6 +430,7 @@ export default function ChatScreen() {
 
       const skipAll = effectivePiiSettings.skipAll;
       const normalizedEntities = skipAll ? [] : effectivePiiSettings.entities;
+      const textConfig = buildPiiTextConfig(!skipAll && knobs.redactText);
 
       const draftReq: PromptRequestBase = {
         ...(promptPayload as PromptRequestBase),
@@ -449,6 +451,7 @@ export default function ChatScreen() {
           analysis: {
             scoreThreshold: knobs.scoreThreshold,
           },
+          ...(textConfig ? { text: textConfig } : {}),
           image: {
             enabled: knobs.redactImage,
             entities: normalizedEntities,
@@ -1531,6 +1534,7 @@ export default function ChatScreen() {
         ...(encryptedChatV2Enabled
           ? {
               encryptedChatV2: true,
+              privacyMode: 'confidential_compute',
               chatPiiParameters: piiParameters,
             }
           : {}),

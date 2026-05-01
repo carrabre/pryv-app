@@ -788,6 +788,7 @@ describe('useChat stop behavior', () => {
     });
 
     expect(prompt.promptPayload.message.content).toBe('[csv attachment]');
+    expect(prompt.promptPayload.privacyMode).toBe('legacy_plaintext');
     expect(prompt.promptPayload.csvs).toEqual([
       {
         fileName: 'contacts.csv',

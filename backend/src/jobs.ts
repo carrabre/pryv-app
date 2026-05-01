@@ -123,6 +123,7 @@ export async function runJob(job: JobRecord, payload: any) {
       status: 'completed',
       output: payload?.encryptedChatV2 ? '' : output,
       encryptedChatV2: Boolean(payload?.encryptedChatV2),
+      privacyMode: payload?.privacyMode,
       encryptedResult,
       piiParameters: payload?.chatPiiParameters ?? {},
     });

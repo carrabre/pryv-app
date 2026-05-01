@@ -21,6 +21,38 @@ import {
   SUPPORTED_MODELS,
   SUPPORTED_MODELS_LAST_UPDATED,
 } from './models.js';
+import type { PromptPrivacyMode } from './types.js';
+
+const PROMPT_PRIVACY_MODE_LEGACY: PromptPrivacyMode = 'legacy_plaintext';
+const PROMPT_PRIVACY_MODE_CONFIDENTIAL_COMPUTE: PromptPrivacyMode = 'confidential_compute';
+const PROMPT_PRIVACY_MODE_E2EE_PRIVATE_ARCHIVE: PromptPrivacyMode = 'e2ee_private_archive';
+
+function normalizePromptPrivacyMode(value: unknown): PromptPrivacyMode | undefined {
+  const normalized = String(value ?? '').trim().toLowerCase();
+  if (!normalized) {
+    return undefined;
+  }
+  if (normalized === 'legacy' || normalized === 'plaintext' || normalized === 'legacy_plaintext') {
+    return PROMPT_PRIVACY_MODE_LEGACY;
+  }
+  if (
+    normalized === 'confidential' ||
+    normalized === 'confidential_compute' ||
+    normalized === 'tee' ||
+    normalized === 'tee_assisted'
+  ) {
+    return PROMPT_PRIVACY_MODE_CONFIDENTIAL_COMPUTE;
+  }
+  if (
+    normalized === 'e2ee' ||
+    normalized === 'strict_e2ee' ||
+    normalized === 'private_archive' ||
+    normalized === 'e2ee_private_archive'
+  ) {
+    return PROMPT_PRIVACY_MODE_E2EE_PRIVATE_ARCHIVE;
+  }
+  return undefined;
+}
 
 const PromptRequestSchema = z.object({
   userId: z.string().min(10),
@@ -53,6 +85,7 @@ export function buildRouter() {
     assistantMessageId: string;
 	    output: string;
 	    encryptedChatV2?: boolean;
+	    privacyMode?: PromptPrivacyMode;
 	    encryptedResult?: any;
 	    piiParameters?: Record<string, string>;
 	    createdAt: number;
@@ -68,6 +101,7 @@ export function buildRouter() {
 	    output: job.output,
 	    outputLength: job.output.length,
 	    encryptedChatV2: Boolean(job.encryptedChatV2),
+	    privacyMode: job.privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
 	    encryptedResult: job.encryptedResult,
 	    piiParameters: job.piiParameters ?? {},
 	    createdAt: job.createdAt,
@@ -138,6 +172,9 @@ export function buildRouter() {
     const createdAt = payload.message?.createdAt || Date.now();
 	    const promptText = String(payload.message?.content ?? '').trim();
 	    const encryptedChatV2 = Boolean((payload as any).encryptedChatV2);
+	    const privacyMode =
+	      normalizePromptPrivacyMode((payload as any).privacyMode) ??
+	      normalizePromptPrivacyMode((payload as any).privacy_mode);
     const requestedModelId = String((payload as any)?.modelId ?? '').trim();
     const requestedReasoning = (payload as any)?.reasoning;
 
@@ -184,6 +221,31 @@ export function buildRouter() {
       return;
     }
 
+    if (privacyMode === PROMPT_PRIVACY_MODE_E2EE_PRIVATE_ARCHIVE) {
+      res.status(409).json({
+        code: 'E2EE_PROMPT_UNSUPPORTED',
+        cause: 'Strict E2EE private archive mode does not support server-side prompt processing.',
+      });
+      return;
+    }
+
+    if (encryptedChatV2 && !privacyMode) {
+      res.status(400).json({
+        code: 'PROMPT_PRIVACY_MODE_REQUIRED',
+        cause:
+          'Encrypted chat prompt requests must explicitly declare confidential_compute or e2ee_private_archive.',
+      });
+      return;
+    }
+
+    if (encryptedChatV2 && privacyMode !== PROMPT_PRIVACY_MODE_CONFIDENTIAL_COMPUTE) {
+      res.status(400).json({
+        code: 'invalid_prompt_privacy_mode',
+        cause: 'Encrypted chat AI prompt requests must use confidential_compute mode.',
+      });
+      return;
+    }
+
     (payload as any).modelId = supportedModel.id;
     if (normalizedSelection.reasoning) {
       (payload as any).reasoning = normalizedSelection.reasoning;
@@ -191,6 +253,7 @@ export function buildRouter() {
       delete (payload as any).reasoning;
     }
     (payload as any).provider = supportedModel.provider;
+    (payload as any).privacyMode = privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY;
 
 	    const existingJob = await getJobByRequestId(userId, requestId);
 	    if (existingJob && existingJob.chatId === chatId) {
@@ -202,6 +265,7 @@ export function buildRouter() {
 	        chatId,
 	        assistantMessageId: existingJob.assistantMessageId,
 	        encryptedChatV2: Boolean(existingJob.encryptedChatV2),
+	        privacyMode: existingJob.privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
 	        piiParameters: existingJob.piiParameters ?? {},
 	        encryptedResult: existingJob.encryptedResult,
 	      });
@@ -225,6 +289,7 @@ export function buildRouter() {
 	      userId,
 	      chatId,
 	      encryptedChatV2,
+	      privacyMode: privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
 	      piiParameters: (payload as any).chatPiiParameters ?? {},
 	    });
 
@@ -243,6 +308,7 @@ export function buildRouter() {
 	        assistantMessageId: job.assistantMessageId,
 	        userMessageId,
 	        encryptedChatV2,
+	        privacyMode: privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
 	        piiParameters: (payload as any).chatPiiParameters ?? {},
 	      });
       return;
@@ -250,7 +316,12 @@ export function buildRouter() {
 
     // Stream from job events while connected.
     setNdjsonHeaders(res);
-    writeNdjson(res, { jobId: job.id, assistantMessageId: job.assistantMessageId, accepted: true });
+    writeNdjson(res, {
+      jobId: job.id,
+      assistantMessageId: job.assistantMessageId,
+      accepted: true,
+      privacyMode: privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
+    });
 
     const emitter = getJobEmitter(job.id);
 
@@ -262,6 +333,7 @@ export function buildRouter() {
 	      writeNdjson(res, {
 	        complete: true,
 	        assistantMessageId: job.assistantMessageId,
+	        privacyMode: privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
 	        ...(latest?.encryptedResult
 	          ? { encryptedResult: latest.encryptedResult }
 	          : {
@@ -357,6 +429,7 @@ export function buildRouter() {
 	      writeNdjson(res, {
 	        complete: true,
 	        assistantMessageId: job.assistantMessageId,
+	        privacyMode: job.privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
 	        ...(job.encryptedResult
 	          ? { encryptedResult: job.encryptedResult }
 	          : {
@@ -380,6 +453,7 @@ export function buildRouter() {
 	      writeNdjson(res, {
 	        complete: true,
 	        assistantMessageId: job.assistantMessageId,
+	        privacyMode: latest?.privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
 	        ...(latest?.encryptedResult
 	          ? { encryptedResult: latest.encryptedResult }
 	          : {

@@ -41,6 +41,7 @@ import type { Attachment } from '@/utils/attachments';
 import type { PiiSettings } from '@/constants/pii';
 import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
 import type { PromptRequest, PromptRequestBase } from '@/lib/pii/types';
+import { buildPiiTextConfig } from '@/lib/pii/textEngine';
 import { dedupeMessagesById } from '@/utils/chatHydration';
 import {
   decryptPromptResultEnvelope,
@@ -551,6 +552,8 @@ export function useChat({
         ? undefined
         : sanitizedPiiSettings.entities;
       const skipPiiRedaction = sanitizedPiiSettings.skipAll ? true : undefined;
+      const textConfig = buildPiiTextConfig(!sanitizedPiiSettings.skipAll);
+      const piiConfig = textConfig ? { text: textConfig } : undefined;
       let effectiveModelId = modelId;
 
       if (hasImages && !isVisionModel(effectiveModelId)) {
@@ -624,9 +627,11 @@ export function useChat({
         chatId,
         noSave: encryptedChatV2Enabled,
         encryptedChatV2: encryptedChatV2Enabled,
+        privacyMode: encryptedChatV2Enabled ? 'confidential_compute' : 'legacy_plaintext',
         ...(encryptedChatV2Enabled ? { chatPiiParameters: mergeChatPiiParameters(messages) } : {}),
         skipPiiRedaction,
         piiEntities,
+        piiConfig,
         tools,
         images: imageAttachments.length > 0 ? imageAttachments : undefined,
         pdfs: pdfAttachments.length > 0 ? pdfAttachments : undefined,

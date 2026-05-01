@@ -41,7 +41,7 @@ jest.mock('@/providers/AccountProvider', () => ({
   }),
 }));
 
-async function renderUseChat(): Promise<UseChatReturn> {
+async function renderUseChat(options: { encryptedChatV2Enabled?: boolean } = {}): Promise<UseChatReturn> {
   let latest: UseChatReturn | null = null;
 
   function Harness() {
@@ -49,6 +49,7 @@ async function renderUseChat(): Promise<UseChatReturn> {
       userId: 'a'.repeat(64),
       walletAddress: '0xabc',
       signMessage: async () => 'sig',
+      encryptedChatV2Enabled: options.encryptedChatV2Enabled,
     });
     return null;
   }
@@ -83,6 +84,25 @@ describe('useChat reasoning payloads', () => {
       modelId: 'gpt-5.5',
       provider: 'openai',
       reasoning: { effort: 'medium' },
+      encryptedChatV2: false,
+      privacyMode: 'legacy_plaintext',
+    });
+  });
+
+  it('labels encrypted chat prompt payloads as confidential compute', async () => {
+    const chat = await renderUseChat({ encryptedChatV2Enabled: true });
+
+    const prompt = chat.buildPromptRequest('Reason inside the TEE', {
+      modelId: 'gpt-5.5',
+    });
+
+    expect(prompt.promptPayload).toMatchObject({
+      encryptedChatV2: true,
+      noSave: true,
+      privacyMode: 'confidential_compute',
+      message: {
+        content: 'Reason inside the TEE',
+      },
     });
   });
 

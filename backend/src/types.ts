@@ -21,6 +21,10 @@ export interface UserRecord {
 }
 
 export type JobStatus = 'queued' | 'running' | 'completed' | 'failed';
+export type PromptPrivacyMode =
+  | 'legacy_plaintext'
+  | 'confidential_compute'
+  | 'e2ee_private_archive';
 
 export interface JobRecord {
   id: string;
@@ -33,6 +37,7 @@ export interface JobRecord {
   assistantMessageId: string;
   output: string;
   encryptedChatV2?: boolean;
+  privacyMode?: PromptPrivacyMode;
   encryptedResult?: {
     version: 1;
     algorithm: 'xchacha20poly1305';
@@ -48,4 +53,3 @@ export interface StateFile {
   users: Record<string, UserRecord>;
   jobs: Record<string, JobRecord>;
 }
-

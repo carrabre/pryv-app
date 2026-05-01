@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -112,7 +113,7 @@ export function AccountPanel({
     user,
     userHash,
   } = useAccount();
-  const { deleteAllChats } = useChatHistoryContext();
+  const { deleteAllChats, exportEncryptedChatArchive } = useChatHistoryContext();
   const { themeMode, setThemeMode } = useTheme();
   const {
     error: billingError,
@@ -141,6 +142,7 @@ export function AccountPanel({
   const sheetScrim = useThemeColor({}, 'sheetScrim');
 
   const [isDeletingAllChats, setIsDeletingAllChats] = useState(false);
+  const [isExportingChats, setIsExportingChats] = useState(false);
   const [billingActionInFlight, setBillingActionInFlight] = useState<string | null>(null);
   const latestBillingErrorRef = useRef(billingError);
   latestBillingErrorRef.current = billingError;
@@ -249,6 +251,41 @@ export function AccountPanel({
       setIsDeletingAllChats(false);
     }
   }, [deleteAllChats, userHash]);
+
+  const handleExportEncryptedChats = useCallback(async () => {
+    if (!userHash) {
+      Alert.alert('Missing account', 'Reconnect your account to export chat history.');
+      return;
+    }
+    if (!canSignAuthenticatedRequests) {
+      Alert.alert('Authentication required', 'Reconnect your account to authorize chat export.');
+      return;
+    }
+
+    hapticLight();
+    setIsExportingChats(true);
+    try {
+      const payload = await exportEncryptedChatArchive(userHash);
+      const exportedAt = new Date(payload.exportedAt ?? payload.exported_at ?? Date.now())
+        .toISOString()
+        .replace(/[:.]/g, '-');
+      await Share.share({
+        title: 'Pryv encrypted chat export',
+        message: JSON.stringify(
+          {
+            ...payload,
+            filename: `pryv-encrypted-chat-export-${exportedAt}.json`,
+          },
+          null,
+          2
+        ),
+      });
+    } catch (error: any) {
+      Alert.alert('Export failed', error?.message || 'Unable to export encrypted chats right now.');
+    } finally {
+      setIsExportingChats(false);
+    }
+  }, [canSignAuthenticatedRequests, exportEncryptedChatArchive, userHash]);
 
   const handleDeleteAllChats = useCallback(() => {
     if (!userHash) {
@@ -935,6 +972,26 @@ export function AccountPanel({
             </Text>
 
             <View style={[styles.card, { backgroundColor: background, borderColor: border }]}>
+              <TouchableOpacity
+                onPress={handleExportEncryptedChats}
+                disabled={isExportingChats}
+                style={[
+                  styles.actionRow,
+                  { backgroundColor: surfaceElevated },
+                  isExportingChats && styles.planActionButtonDisabled,
+                ]}
+              >
+                <View style={styles.actionCopy}>
+                  <Text style={[styles.actionTitle, { color: text }]}>Export encrypted archive</Text>
+                  <Text style={[styles.actionBody, { color: textTertiary }]}>
+                    Share a signed encrypted backup of your synced chat data.
+                  </Text>
+                </View>
+                <Text style={[styles.actionMeta, { color: brandBlue }]}>
+                  {isExportingChats ? 'Exporting…' : 'Export'}
+                </Text>
+              </TouchableOpacity>
+
               <TouchableOpacity
                 onPress={handleDeleteAllChats}
                 style={[styles.actionRow, { backgroundColor: surfaceElevated }]}
