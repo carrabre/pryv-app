@@ -1,7 +1,7 @@
 {
 	"name": "expo-starter",
 	"main": "./index.js",
-	"version": "1.0.8",
+	"version": "1.0.9",
 	"scripts": {
 		"start": "expo start --dev-client",
 		"dev": "expo start --dev-client --clear",
