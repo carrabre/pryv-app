@@ -39,6 +39,104 @@ const TITLE_CASE_BY_UNIT: Record<string, string> = {
   year: 'Year',
 };
 
+const LOWERCASE_BY_UNIT: Record<string, string> = {
+  day: 'day',
+  week: 'week',
+  month: 'month',
+  year: 'year',
+};
+
+const BILLING_CADENCE_BY_UNIT: Record<string, string> = {
+  day: 'daily',
+  week: 'weekly',
+  month: 'monthly',
+  year: 'yearly',
+};
+
+const SUBSCRIPTION_LOCALIZATION_PLACEHOLDERS = new Set(['english']);
+
+const formatQuantity = (quantity: number) =>
+  Number.isInteger(quantity)
+    ? String(quantity)
+    : String(quantity).replace(/\.0+$/, '');
+
+const pluralize = (unit: string, quantity: number) =>
+  quantity === 1 ? unit : `${unit}s`;
+
+const parseDurationLabel = (durationLabel?: string | null) => {
+  const normalized = String(durationLabel ?? '').trim().toLowerCase();
+  const match = normalized.match(/^(\d+(?:\.\d+)?)\s+([a-z]+)s?$/);
+  if (!match) {
+    return null;
+  }
+
+  const quantity = Number(match[1]);
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return null;
+  }
+
+  const rawUnit = match[2];
+  const knownSingularUnit =
+    LOWERCASE_BY_UNIT[rawUnit] || BILLING_CADENCE_BY_UNIT[rawUnit];
+  const unit = knownSingularUnit
+    ? rawUnit
+    : rawUnit.endsWith('s')
+    ? rawUnit.slice(0, -1)
+    : rawUnit;
+
+  return {
+    quantity,
+    unit,
+  };
+};
+
+const getPricePeriodLabel = (durationLabel: string) => {
+  const parsed = parseDurationLabel(durationLabel);
+  if (!parsed) {
+    return null;
+  }
+
+  const unit = LOWERCASE_BY_UNIT[parsed.unit] ?? parsed.unit;
+  return parsed.quantity === 1
+    ? unit
+    : `${formatQuantity(parsed.quantity)} ${pluralize(unit, parsed.quantity)}`;
+};
+
+const priceAlreadyIncludesCadence = (price: string) =>
+  /(?:\/|\bper\b|\bdaily\b|\bweekly\b|\bmonthly\b|\byearly\b|\bday\b|\bweek\b|\bmonth\b|\byear\b)/i.test(
+    price
+  );
+
+const formatSubscriptionPriceWithPeriod = (
+  displayPrice: string,
+  durationLabel: string
+) => {
+  const trimmedPrice = displayPrice.trim();
+  if (!trimmedPrice || priceAlreadyIncludesCadence(trimmedPrice)) {
+    return trimmedPrice;
+  }
+
+  const periodLabel = getPricePeriodLabel(durationLabel);
+  return periodLabel ? `${trimmedPrice} / ${periodLabel}` : trimmedPrice;
+};
+
+const getStoreProductText = (
+  fallback: string,
+  ...values: (string | null | undefined)[]
+) => {
+  for (const value of values) {
+    const trimmedValue = String(value ?? '').trim();
+    if (
+      trimmedValue &&
+      !SUBSCRIPTION_LOCALIZATION_PLACEHOLDERS.has(trimmedValue.toLowerCase())
+    ) {
+      return trimmedValue;
+    }
+  }
+
+  return fallback;
+};
+
 const getDurationLabel = (
   product?: Pick<
     StoreSubscriptionProductLike,
@@ -57,6 +155,23 @@ const getDurationLabel = (
   const label = TITLE_CASE_BY_UNIT[unit] ?? SUBSCRIPTION_DURATION;
   return quantity === 1 ? `1 ${label}` : `${quantity} ${label}s`;
 };
+
+export function formatSubscriptionBillingCadence(durationLabel?: string | null) {
+  const parsed = parseDurationLabel(durationLabel);
+  if (!parsed) {
+    return 'monthly';
+  }
+
+  if (parsed.quantity === 1) {
+    return BILLING_CADENCE_BY_UNIT[parsed.unit] ?? `every ${parsed.unit}`;
+  }
+
+  const unit = LOWERCASE_BY_UNIT[parsed.unit] ?? parsed.unit;
+  return `every ${formatQuantity(parsed.quantity)} ${pluralize(
+    unit,
+    parsed.quantity
+  )}`;
+}
 
 export function buildSubscriptionProductCatalog(
   storeProducts?: readonly StoreSubscriptionProductLike[] | null
@@ -77,23 +192,32 @@ export function buildSubscriptionProductCatalog(
       return [];
     }
 
+    const durationLabel = getDurationLabel(storeProduct);
+    const displayPrice = storeProduct.displayPrice || fallbackProduct.formattedPrice;
+
     return [
       {
         ...fallbackProduct,
         productId: storeProduct.id,
-        title:
-          storeProduct.displayNameIOS ||
-          storeProduct.displayName ||
-          storeProduct.title ||
+        title: getStoreProductText(
           fallbackProduct.title,
-        subtitle: storeProduct.description || fallbackProduct.subtitle,
+          storeProduct.displayNameIOS,
+          storeProduct.displayName,
+          storeProduct.title
+        ),
+        subtitle: getStoreProductText(
+          fallbackProduct.subtitle,
+          storeProduct.description
+        ),
         price:
           typeof storeProduct.price === 'number'
             ? storeProduct.price
             : fallbackProduct.price,
         currency: storeProduct.currency || fallbackProduct.currency,
-        formattedPrice: storeProduct.displayPrice || fallbackProduct.formattedPrice,
-        durationLabel: getDurationLabel(storeProduct),
+        formattedPrice: storeProduct.displayPrice
+          ? formatSubscriptionPriceWithPeriod(displayPrice, durationLabel)
+          : displayPrice,
+        durationLabel,
       },
     ];
   });

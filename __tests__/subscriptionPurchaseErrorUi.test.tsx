@@ -204,6 +204,11 @@ describe('subscription purchase error UI', () => {
       tree = renderer.create(<SubscriptionScreen />);
     });
 
+    const screenText = renderText(tree!.root);
+    expect(screenText).toContain('$13.99 / month');
+    expect(screenText).toContain('Billed monthly');
+    expect(screenText).not.toContain('Billed every 1 Month');
+
     const purchaseBasic = findTouchableByText(tree!.root, 'Purchase Basic');
     await act(async () => {
       purchaseBasic.props.onPress();

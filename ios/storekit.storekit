@@ -73,8 +73,8 @@
       "id" : "B90698A2",
       "localizations" : [
         {
-          "description" : "English",
-          "displayName" : "English",
+          "description" : "Monthly Pryv subscription plans",
+          "displayName" : "Pryv",
           "locale" : "en_US"
         }
       ],
@@ -89,19 +89,19 @@
           ],
           "displayPrice" : "13.99",
           "familyShareable" : false,
-          "groupNumber" : 1,
+          "groupNumber" : 2,
           "internalID" : "75EE0422",
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "English",
-              "displayName" : "English",
+              "description" : "Core private AI access",
+              "displayName" : "Pryv Basic",
               "locale" : "en_US"
             }
           ],
           "productID" : "pryv.basic",
           "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "pryv basic",
+          "referenceName" : "Pryv Basic",
           "subscriptionGroupID" : "B90698A2",
           "type" : "RecurringSubscription",
           "winbackOffers" : [
@@ -122,14 +122,14 @@
           "introductoryOffer" : null,
           "localizations" : [
             {
-              "description" : "English",
-              "displayName" : "English",
+              "description" : "For heavy private workloads",
+              "displayName" : "Pryv Pro",
               "locale" : "en_US"
             }
           ],
           "productID" : "pryv.pro",
           "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "pryv pro",
+          "referenceName" : "Pryv Pro",
           "subscriptionGroupID" : "B90698A2",
           "type" : "RecurringSubscription",
           "winbackOffers" : [

@@ -14,6 +14,7 @@
 		"ios:sim": "bash -lc 'set -e; xcrun simctl boot \"iPhone 16 Pro\" || true; xcrun simctl bootstatus booted -b; open -a Simulator --args -CurrentDeviceUDID 280F1509-6D8E-4E4C-911A-420BD4390E0B; rm -rf ios/build-sim; xcodebuild -workspace ios/PryvChat.xcworkspace -scheme PryvChat -configuration Debug -sdk iphonesimulator -destination id=280F1509-6D8E-4E4C-911A-420BD4390E0B -derivedDataPath ios/build-sim -quiet build; xcrun simctl install booted ios/build-sim/Build/Products/Debug-iphonesimulator/PryvChat.app; xcrun simctl launch booted com.pryv.xyz; sleep 2; xcrun simctl openurl booted \"exp://127.0.0.1:8081\"'",
 		"ios:sim:metro": "bash -lc 'set -e; xcrun simctl boot \"iPhone 16 Pro\" || true; xcrun simctl bootstatus booted -b; open -a Simulator --args -CurrentDeviceUDID 280F1509-6D8E-4E4C-911A-420BD4390E0B; sleep 2; xcrun simctl openurl booted \"exp://127.0.0.1:8081\"'",
 		"test": "jest --watchAll",
+		"test:ci": "jest --watchAll=false",
 		"lint": "expo lint"
 	},
 	"jest": {

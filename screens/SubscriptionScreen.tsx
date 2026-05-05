@@ -45,7 +45,10 @@ import {
   hasPaidEntitlement,
   isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
-import { getSubscriptionPlanAction } from '@/subscriptions/presentation';
+import {
+  formatSubscriptionBillingCadence,
+  getSubscriptionPlanAction,
+} from '@/subscriptions/presentation';
 
 const STRIPE_PRICE_IDS: Partial<Record<Tier, string | undefined>> = {
   basic: process.env.EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID,
@@ -665,7 +668,7 @@ export function SubscriptionScreen() {
                     {plan.formattedPrice}
                   </Text>
                   <Text style={[styles.planDuration, { color: subtext }]}>
-                    Billed every {plan.durationLabel}
+                    Billed {formatSubscriptionBillingCadence(plan.durationLabel)}
                   </Text>
 
                   <View style={styles.featuresContainer}>

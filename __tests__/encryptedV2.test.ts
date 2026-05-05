@@ -1,4 +1,5 @@
 import {
+  buildEncryptedChatKeyMessage,
   buildEncryptedChatSnapshotMessages,
   createHistoryTitleFromMessages,
   decryptChatDocument,
@@ -11,6 +12,21 @@ import {
 const SIGNATURE_HEX = '11'.repeat(65);
 
 describe('encrypted chat v2 helpers', () => {
+  it('builds the stable wallet-owned key challenge used across devices', () => {
+    expect(
+      buildEncryptedChatKeyMessage(
+        '0x0000000000000000000000000000000000000009',
+        'a'.repeat(64)
+      )
+    ).toBe(
+      [
+        'Pryv encrypted chat key v1',
+        'wallet=0x0000000000000000000000000000000000000009',
+        `userHash=${'a'.repeat(64)}`,
+      ].join('\n')
+    );
+  });
+
   it('derives wrap keys from 0x-prefixed and bare 65-byte signatures', () => {
     const prefixed = deriveUserWrapKeyFromSignature(`0x${SIGNATURE_HEX}`);
     const bare = deriveUserWrapKeyFromSignature(SIGNATURE_HEX);

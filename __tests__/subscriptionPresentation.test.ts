@@ -1,5 +1,6 @@
 import {
   buildSubscriptionProductCatalog,
+  formatSubscriptionBillingCadence,
   getSubscriptionPlanAction,
 } from '@/subscriptions/presentation';
 
@@ -23,11 +24,38 @@ describe('subscription presentation', () => {
       productId: 'pryv.basic',
       title: 'Localized Basic Plan',
       subtitle: 'Localized StoreKit description',
-      formattedPrice: '$10.99',
+      formattedPrice: '$10.99 / month',
       durationLabel: '1 Month',
     });
     expect(catalog[0].features.length).toBeGreaterThan(0);
     expect(catalog).toHaveLength(1);
+  });
+
+  it('falls back from placeholder StoreKit localization metadata', () => {
+    const catalog = buildSubscriptionProductCatalog([
+      {
+        id: 'pryv.basic',
+        title: 'English',
+        displayNameIOS: 'English',
+        description: 'English',
+        displayPrice: '$13.99',
+        currency: 'USD',
+        subscriptionPeriodNumberIOS: '1',
+        subscriptionPeriodUnitIOS: 'month',
+      },
+    ]);
+
+    expect(catalog[0]).toMatchObject({
+      title: 'Pryv Basic',
+      subtitle: 'Core private AI access',
+      formattedPrice: '$13.99 / month',
+    });
+  });
+
+  it('formats billing cadence copy from StoreKit duration labels', () => {
+    expect(formatSubscriptionBillingCadence('1 Month')).toBe('monthly');
+    expect(formatSubscriptionBillingCadence('3 Months')).toBe('every 3 months');
+    expect(formatSubscriptionBillingCadence('1 Year')).toBe('yearly');
   });
 
   it('ignores unsupported or unloaded StoreKit products', () => {

@@ -59,6 +59,10 @@ Current product areas in the app:
 - `hooks/useChat.ts` builds prompt payloads, selects compatible models, and parses NDJSON streams.
 - `hooks/useChatHistory.ts` manages chat list fetches, single-chat fetches, pin/unpin, delete, and local cache updates.
 
+### Cross-device chat history
+
+The mobile app shares desktop chat history when it uses the same Thirdweb wallet project and the same TEE backend as the web app. After wallet connection, `AccountProvider` signs `user_hash`, resolves the 64-character `userHash`, and `useChatHistory` reads encrypted v2 history from `/v2/chat-history` and chats from `/v2/chat`. Set `EXPO_PUBLIC_TEE_ENCLAVE_URL` to the same backend used by desktop, for example `https://api.pryv.ai`, and use the same `EXPO_PUBLIC_THIRDWEB_CLIENT_ID` as desktop's `NEXT_PUBLIC_THIRDWEB_CLIENT_ID`.
+
 ### Privacy / PII
 
 - `hooks/usePiiSettings.ts` persists per-user redaction preferences.
