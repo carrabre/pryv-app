@@ -94,6 +94,11 @@ const APPLE_PURCHASE_LISTENERS_NOT_READY_MESSAGE =
   'App Store purchase updates are not ready yet. Please try again in a moment.';
 const APPLE_PURCHASE_UPDATE_MISSING_MESSAGE =
   'We did not receive a purchase update from the App Store. Please try again.';
+const APPLE_RESTORE_EXISTING_PURCHASE_MESSAGE =
+  'Restoring your existing Apple subscription...';
+const APPLE_ALREADY_OWNED_NO_RESTORE_MESSAGE =
+  'Apple says this subscription is already owned, but no matching active purchase was available to restore. ' +
+  'Open Manage on Apple to confirm the subscription, then refresh.';
 const APPLE_BACKEND_URL_MISSING_MESSAGE =
   'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.';
 const APPLE_BACKEND_URL_LOCAL_MESSAGE =
@@ -151,6 +156,22 @@ export const getApplePurchaseProductId = (params: {
   }
 
   return approvedProductIds.includes(productId) ? productId : null;
+};
+
+const isAppleAlreadyOwnedPurchaseError = (error: unknown) => {
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  const message =
+    error && typeof error === 'object' && 'message' in error
+      ? String((error as { message?: unknown }).message ?? '')
+      : '';
+
+  return (
+    code.toUpperCase().includes('ALREADY_OWNED') ||
+    /item\s+already\s+owned|already\s+owned/i.test(message)
+  );
 };
 
 export function useAppleIapSubscription({
@@ -838,7 +859,8 @@ export function useAppleIapSubscription({
           try {
             const latestEntitlement = await fetchBestServerEntitlement();
             applyEntitlementResponse(latestEntitlement);
-            const latestStatus = mapEntitlementToSubscriptionStatus(latestEntitlement);
+            const latestStatus =
+              mapEntitlementToSubscriptionStatus(latestEntitlement);
             if (latestStatus.hasSubscription) {
               setError(null);
               settlePendingPurchase('success');
@@ -896,6 +918,44 @@ export function useAppleIapSubscription({
   useEffect(() => {
     handlePurchaseVerificationRef.current = handlePurchaseVerification;
   }, [handlePurchaseVerification]);
+
+  const replayAvailablePurchases = useCallback(async () => {
+    const purchases = await getAvailablePurchases();
+    const approvedProductIdSet = new Set(approvedProductIds);
+    const matching = purchases.filter((purchase) =>
+      approvedProductIdSet.has(purchase.productId)
+    );
+
+    if (!matching.length) {
+      return false;
+    }
+
+    const latestTx = Math.max(
+      ...matching
+        .map((p) => Number(p.transactionDate ?? 0))
+        .filter((n) => Number.isFinite(n) && n > 0),
+      0
+    );
+    const lastUpdate =
+      lastServerUpdateRef.current ??
+      (subscription?.updatedAt ?? null) ??
+      null;
+
+    if (subscription?.hasSubscription && lastUpdate && latestTx <= lastUpdate) {
+      return true;
+    }
+
+    const purchasesToReplay = [...matching].sort(
+      (left, right) =>
+        Number(left.transactionDate ?? 0) - Number(right.transactionDate ?? 0)
+    );
+
+    for (const purchase of purchasesToReplay) {
+      await handlePurchaseVerification(purchase as Purchase);
+    }
+
+    return true;
+  }, [approvedProductIds, handlePurchaseVerification, subscription]);
 
   const subscribe = useCallback<
     UseSubscriptionReturn['subscribe']
@@ -1007,6 +1067,51 @@ export function useAppleIapSubscription({
           await purchaseResultPromise;
           return 'cancelled';
         }
+        if (isAppleAlreadyOwnedPurchaseError(err)) {
+          setError(APPLE_RESTORE_EXISTING_PURCHASE_MESSAGE);
+          try {
+            const replayedPurchase = await replayAvailablePurchases();
+
+            if (replayedPurchase) {
+              const replayOutcome = await purchaseResultPromise;
+              if (replayOutcome === 'success') {
+                return 'success';
+              }
+            } else {
+              settlePendingPurchase('error');
+              await purchaseResultPromise;
+            }
+
+            const latestEntitlement = await fetchBestServerEntitlement({
+              live: true,
+            });
+            applyEntitlementResponse(latestEntitlement);
+            const latestStatus = mapEntitlementToSubscriptionStatus(latestEntitlement);
+
+            if (latestStatus.hasSubscription) {
+              setError(null);
+              return 'success';
+            }
+
+            setError(
+              replayedPurchase
+                ? APPLE_PURCHASE_SYNC_PENDING_MESSAGE
+                : APPLE_ALREADY_OWNED_NO_RESTORE_MESSAGE
+            );
+            return 'error';
+          } catch (restoreError: any) {
+            settlePendingPurchase('error');
+            await purchaseResultPromise;
+            const { message: appleBillingErrorMessage } =
+              resolveAppleBillingApiError(restoreError);
+            setError(
+              appleBillingErrorMessage ??
+                restoreError?.message ??
+                'Unable to restore existing Apple subscription'
+            );
+            return 'error';
+          }
+        }
         settlePendingPurchase('error');
         setError(err?.message || 'Unable to start purchase');
         await purchaseResultPromise;
@@ -1025,6 +1130,7 @@ export function useAppleIapSubscription({
       hasResolvedAppleProductIds,
       purchaseListenersReady,
       productCatalog,
+      replayAvailablePurchases,
       settlePendingPurchase,
       storeKitReady,
       refresh,
@@ -1075,42 +1181,7 @@ export function useAppleIapSubscription({
     setError(null);
 
     try {
-      const purchases = await getAvailablePurchases();
-      const approvedProductIdSet = new Set(approvedProductIds);
-      const matching = purchases.filter((purchase) =>
-        approvedProductIdSet.has(purchase.productId)
-      );
-
-      if (!matching.length) {
-        await refresh({ live: true });
-        return;
-      }
-
-      const latestTx = Math.max(
-        ...matching
-          .map((p) => Number(p.transactionDate ?? 0))
-          .filter((n) => Number.isFinite(n) && n > 0),
-        0
-      );
-      const lastUpdate =
-        lastServerUpdateRef.current ??
-        (subscription?.updatedAt ?? null) ??
-        null;
-
-      if (subscription?.hasSubscription && lastUpdate && latestTx <= lastUpdate) {
-        await refresh({ live: true });
-        return;
-      }
-
-      const purchasesToReplay = [...matching].sort(
-        (left, right) =>
-          Number(left.transactionDate ?? 0) - Number(right.transactionDate ?? 0)
-      );
-
-      for (const purchase of purchasesToReplay) {
-        await handlePurchaseVerification(purchase as Purchase);
-      }
-
+      await replayAvailablePurchases();
       await refresh({ live: true });
     } catch (err: any) {
       const { message: appleBillingErrorMessage } = resolveAppleBillingApiError(err);
@@ -1124,10 +1195,8 @@ export function useAppleIapSubscription({
     shouldEnable,
     userId,
     refresh,
-    handlePurchaseVerification,
     hasStripeEntitlement,
-    approvedProductIds,
-    subscription,
+    replayAvailablePurchases,
   ]);
 
   const legacyStatus: SubscriptionStatus = useMemo(() => {

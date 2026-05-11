@@ -493,6 +493,51 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it('restores and verifies an owned Apple subscription when StoreKit reports item already owned', async () => {
+    mockRequestPurchase.mockRejectedValueOnce({
+      code: 'E_ALREADY_OWNED',
+      message: 'Item already owned',
+    } as never);
+    mockGetAvailablePurchases.mockResolvedValueOnce([
+      {
+        ...purchase,
+        transactionDate: 3,
+      },
+    ] as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let result: 'cancelled' | 'error' | 'success' = 'error';
+    await act(async () => {
+      result = await latestHookState!.subscribe({ tier: 'basic' });
+    });
+
+    expect(result).toBe('success');
+    expect(mockGetAvailablePurchases).toHaveBeenCalledTimes(1);
+    expect(mockVerifyApplePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: 'Sandbox',
+        productId: 'pryv.basic',
+        signedTransaction: 'a.b.c',
+      })
+    );
+    expect(mockFinishTransaction).toHaveBeenCalledWith({
+      purchase: expect.objectContaining({
+        productId: 'pryv.basic',
+      }),
+      isConsumable: false,
+    });
+    expect(latestHookState?.error).toBeNull();
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('does not time out after StoreKit responds while backend verification is still running', async () => {
     let resolveVerify!: (value: unknown) => void;
     const verifyDeferred = new Promise((resolve) => {
