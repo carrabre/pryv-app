@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -22,13 +22,22 @@ export function HomeScreen() {
       : Array.isArray(rawOverlay)
       ? rawOverlay[0]
       : undefined;
-  const showAuthOverlay = overlay === 'auth';
+  const [hasDismissedAuth, setHasDismissedAuth] = useState(false);
+  const showAuthOverlay = overlay === 'auth' || !hasDismissedAuth;
+
+  useEffect(() => {
+    if (overlay === 'auth') {
+      setHasDismissedAuth(false);
+    }
+  }, [overlay]);
 
   const handleOpenAuth = useCallback(() => {
+    setHasDismissedAuth(false);
     router.push({ pathname: '/', params: { overlay: 'auth' } });
   }, [router]);
 
   const handleDismissAuth = useCallback(() => {
+    setHasDismissedAuth(true);
     router.replace('/');
   }, [router]);
 

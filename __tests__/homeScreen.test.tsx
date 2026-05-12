@@ -1,6 +1,7 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Pressable } from 'react-native';
+import { HomeScreen } from '@/screens/HomeScreen';
 
 const mockUseRouter = jest.fn();
 const mockUseLocalSearchParams = jest.fn();
@@ -20,14 +21,15 @@ jest.mock('@/hooks/useThemeColor', () => ({
 }));
 
 jest.mock('@/components/AuthSheet', () => ({
-  AuthSheet: () => null,
+  AuthSheet: (props: Record<string, unknown>) => {
+    const React = jest.requireActual<typeof import('react')>('react');
+    return React.createElement('AuthSheet', props);
+  },
 }));
 
 jest.mock('@/components/PryvLogo', () => ({
   PryvLogo: () => null,
 }));
-
-const { HomeScreen } = require('@/screens/HomeScreen');
 
 describe('HomeScreen', () => {
   beforeEach(() => {
@@ -36,14 +38,37 @@ describe('HomeScreen', () => {
     mockUseLocalSearchParams.mockReturnValue({});
   });
 
-  it('opens sign in when the homepage surface is tapped', () => {
-    const push = jest.fn();
-    mockUseRouter.mockReturnValue({ push, replace: jest.fn() });
+  it('shows sign in as soon as the homepage opens', () => {
+    mockUseRouter.mockReturnValue({ push: jest.fn(), replace: jest.fn() });
 
     let tree: renderer.ReactTestRenderer;
     act(() => {
       tree = renderer.create(<HomeScreen />);
     });
+
+    const authSheet = tree!.root.findByType('AuthSheet');
+
+    expect(authSheet.props.allowDismiss).toBe(true);
+  });
+
+  it('can dismiss and reopen sign in from the homepage logo', () => {
+    const push = jest.fn();
+    const replace = jest.fn();
+    mockUseRouter.mockReturnValue({ push, replace });
+
+    let tree: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(<HomeScreen />);
+    });
+
+    const authSheet = tree!.root.findByType('AuthSheet');
+
+    act(() => {
+      authSheet.props.onDismiss();
+    });
+
+    expect(replace).toHaveBeenCalledWith('/');
+    expect(tree!.root.findAllByType('AuthSheet')).toHaveLength(0);
 
     const fullScreenPressable = tree!.root.findByType(Pressable);
 
