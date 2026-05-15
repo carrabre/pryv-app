@@ -154,10 +154,10 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - expo-dev-menu (6.1.8):
+  - expo-dev-menu (6.1.9):
     - DoubleConversion
-    - expo-dev-menu/Main (= 6.1.8)
-    - expo-dev-menu/ReactNativeCompatibles (= 6.1.8)
+    - expo-dev-menu/Main (= 6.1.9)
+    - expo-dev-menu/ReactNativeCompatibles (= 6.1.9)
     - glog
     - hermes-engine
     - RCT-Folly (= 2024.11.18.00)
@@ -181,7 +181,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - Yoga
   - expo-dev-menu-interface (1.10.0)
-  - expo-dev-menu/Main (6.1.8):
+  - expo-dev-menu/Main (6.1.9):
     - DoubleConversion
     - EXManifests
     - expo-dev-menu-interface
@@ -211,7 +211,7 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - expo-dev-menu/ReactNativeCompatibles (6.1.8):
+  - expo-dev-menu/ReactNativeCompatibles (6.1.9):
     - DoubleConversion
     - glog
     - hermes-engine
@@ -235,7 +235,7 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - expo-dev-menu/SafeAreaView (6.1.8):
+  - expo-dev-menu/SafeAreaView (6.1.9):
     - DoubleConversion
     - ExpoModulesCore
     - glog
@@ -260,7 +260,7 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - expo-dev-menu/Vendored (6.1.8):
+  - expo-dev-menu/Vendored (6.1.9):
     - DoubleConversion
     - expo-dev-menu/SafeAreaView
     - glog
@@ -2759,7 +2759,7 @@ SPEC CHECKSUMS:
   Expo: 37871d3899ef838808481997857e8726d5c81471
   expo-dev-client: 22a268e3eef2d06165328151bf87e2c065cffae6
   expo-dev-launcher: ca02cb87fa69bc94627ae0be84005aae640f435d
-  expo-dev-menu: c129a8df5db733f33dfd6edb8e6f7aa19008a649
+  expo-dev-menu: 6f7f76de0a93507ef3a233f3858420982eef1ad7
   expo-dev-menu-interface: 609c35ae8b97479cdd4c9e23c8cf6adc44beea0e
   ExpoAsset: 3bc9adb7dbbf27ae82c18ca97eb988a3ae7e73b1
   ExpoClipboard: af650d14765f19c60ce2a1eaf9dfe6445eff7365
@@ -2873,6 +2873,6 @@ SPEC CHECKSUMS:
   whisper-rn: 487d1cf0c62e7f610ce0f0216b2d51ae82dcef0a
   Yoga: c758bfb934100bb4bf9cbaccb52557cee35e8bdf
 
-PODFILE CHECKSUM: 467ccad97d2cfbc2821904cc2fed28ea9286fb84
+PODFILE CHECKSUM: 1b9cd83276206944b3c1d0edc5dee78e45092c29
 
 COCOAPODS: 1.16.2

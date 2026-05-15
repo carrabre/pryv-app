@@ -11,6 +11,7 @@ process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.pryv.ai';
 import type { SubscriptionStatusResponse } from '@/subscriptions/api';
 
 const {
+  createStripePortalSession,
   fetchSubscriptionStatus,
   getAppleVerifyErrorMessage,
   parseAppleVerifyError,
@@ -328,6 +329,8 @@ describe('subscription api helpers', () => {
         'x-wallet-address': '0x0000000000000000000000000000000000000009',
         'x-auth-message': expect.stringContaining('action=apple_iap_verify'),
         'x-auth-sig': 'signature',
+        'x-pryv-tee-auth-message': expect.stringContaining('action=apple_iap_verify'),
+        'x-pryv-tee-auth-signature': 'signature',
       });
       expect(JSON.parse(String(requestInit?.body))).toMatchObject({
         userId: 'user-hash',
@@ -337,6 +340,63 @@ describe('subscription api helpers', () => {
         signedTransaction: 'a.b.c',
         productId: 'pryv.basic',
         appAccountToken: 'token-123',
+      });
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('uses the mobile Stripe portal endpoint with backend-compatible wallet auth headers', async () => {
+    const originalFetch = global.fetch;
+    const signMessage = jest.fn().mockResolvedValue('signature');
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: jest.fn().mockResolvedValue({
+        url: 'https://billing.stripe.com/session/test',
+      }),
+    }) as typeof global.fetch;
+
+    try {
+      await expect(
+        createStripePortalSession({
+          userId: 'user-hash',
+          walletAddress: '0x0000000000000000000000000000000000000009',
+          signMessage,
+          returnUrl: 'pryvapp://manage',
+        })
+      ).resolves.toBe('https://billing.stripe.com/session/test');
+
+      expect(signMessage).toHaveBeenCalledWith(
+        expect.stringContaining('action=stripe_create_portal_session')
+      );
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [requestUrl, requestInit] = (global.fetch as jest.Mock).mock.calls[0];
+
+      expect(String(requestUrl)).toBe(
+        'https://api.pryv.ai/api/mobile/create-portal-session'
+      );
+      expect(requestInit?.headers).toMatchObject({
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-wallet-address': '0x0000000000000000000000000000000000000009',
+        'x-auth-message': expect.stringContaining(
+          'action=stripe_create_portal_session'
+        ),
+        'x-auth-sig': 'signature',
+        'x-pryv-tee-auth-message': expect.stringContaining(
+          'action=stripe_create_portal_session'
+        ),
+        'x-pryv-tee-auth-signature': 'signature',
+      });
+      expect(JSON.parse(String(requestInit?.body))).toMatchObject({
+        userId: 'user-hash',
+        returnUrl: 'pryvapp://manage',
+        walletAddress: '0x0000000000000000000000000000000000000009',
+        authMessage: expect.stringContaining(
+          'action=stripe_create_portal_session'
+        ),
+        signature: 'signature',
       });
     } finally {
       global.fetch = originalFetch;

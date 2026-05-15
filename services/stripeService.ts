@@ -10,6 +10,7 @@ import {
   getExistingSubscriptionMessage,
   isExistingSubscriptionErrorMessage,
 } from '@/subscriptions/constants';
+import { buildAuthMessage } from '@/utils/api';
 
 const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
 const API_BASE_URL = (process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '').replace(/\/+$/, '');
@@ -139,16 +140,19 @@ export interface SubscriptionStatus {
  */
 async function signAuthMessage(
   walletAddress: string,
-  signMessageFn: (message: string) => Promise<string>
-): Promise<{ signature: string; timestamp: number }> {
+  signMessageFn: (message: string) => Promise<string>,
+  action?: string
+): Promise<{ authMessage: string; signature: string; timestamp: number }> {
   const timestamp = Date.now();
-  const message = `pryv-auth:${walletAddress.toLowerCase()}:${timestamp}`;
+  const message = action
+    ? buildAuthMessage(action)
+    : `pryv-auth:${walletAddress.toLowerCase()}:${timestamp}`;
   
   
   const signature = await signMessageFn(message);
   
   
-  return { signature, timestamp };
+  return { authMessage: message, signature, timestamp };
 }
 
 /**
@@ -391,12 +395,18 @@ export async function openCustomerPortal(
 ): Promise<void> {
   try {
     
-    const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
+    const { authMessage, signature, timestamp } = await signAuthMessage(
+      walletAddress,
+      signMessage,
+      'stripe_create_portal_session'
+    );
     
     const url = `${API_BASE_URL}/api/mobile/create-portal-session`;
 
     const body: Record<string, unknown> = {
       walletAddress: walletAddress.toLowerCase(),
+      authMessage,
+      signature,
       returnUrl: `${APP_SCHEME}://manage`,
     };
 
@@ -409,8 +419,11 @@ export async function openCustomerPortal(
       headers: {
         'Content-Type': 'application/json',
         'x-wallet-address': walletAddress.toLowerCase(),
+        'x-auth-message': authMessage,
         'x-auth-sig': signature,
         'x-auth-ts': timestamp.toString(),
+        'x-pryv-tee-auth-message': authMessage,
+        'x-pryv-tee-auth-signature': signature,
       },
       body: JSON.stringify(body),
     });

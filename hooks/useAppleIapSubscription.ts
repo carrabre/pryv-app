@@ -212,6 +212,7 @@ export function useAppleIapSubscription({
   const [, setPurchasePhase] = useState<PurchasePhase>('idle');
   const [, setStoreKitConnectionState] = useState<StoreKitConnectionState>('idle');
   const purchaseProcessingRef = useRef(false);
+  const lastPurchaseErrorRef = useRef<PurchaseError | null>(null);
   const lastServerUpdateRef = useRef<number | null>(null);
   const appAccountTokenRef = useRef<string | null>(null);
   const connectionStateRef = useRef<StoreKitConnectionState>('idle');
@@ -255,11 +256,16 @@ export function useAppleIapSubscription({
         if (!shouldEnableRef.current) {
           return;
         }
+        lastPurchaseErrorRef.current = err;
         if (isUserCancelledError(err)) {
           settlePendingPurchaseRef.current('cancelled');
           return;
         }
-        setError(err.message);
+        setError(
+          isAppleAlreadyOwnedPurchaseError(err)
+            ? APPLE_RESTORE_EXISTING_PURCHASE_MESSAGE
+            : err.message
+        );
         settlePendingPurchaseRef.current('error');
       });
 
@@ -957,6 +963,68 @@ export function useAppleIapSubscription({
     return true;
   }, [approvedProductIds, handlePurchaseVerification, subscription]);
 
+  const recoverAlreadyOwnedPurchase = useCallback(
+    async (
+      existingPurchaseResultPromise?: Promise<PurchaseResult>
+    ): Promise<PurchaseResult> => {
+      setError(APPLE_RESTORE_EXISTING_PURCHASE_MESSAGE);
+
+      const replayResultPromise = pendingPurchaseRef.current
+        ? existingPurchaseResultPromise ?? waitForPurchaseResult()
+        : waitForPurchaseResult();
+
+      try {
+        const replayedPurchase = await replayAvailablePurchases();
+
+        if (replayedPurchase) {
+          const replayOutcome = await replayResultPromise;
+          if (replayOutcome === 'success') {
+            return 'success';
+          }
+        } else {
+          settlePendingPurchase('error');
+          await replayResultPromise;
+        }
+
+        const latestEntitlement = await fetchBestServerEntitlement({
+          live: true,
+        });
+        applyEntitlementResponse(latestEntitlement);
+        const latestStatus = mapEntitlementToSubscriptionStatus(latestEntitlement);
+
+        if (latestStatus.hasSubscription) {
+          setError(null);
+          return 'success';
+        }
+
+        setError(
+          replayedPurchase
+            ? APPLE_PURCHASE_SYNC_PENDING_MESSAGE
+            : APPLE_ALREADY_OWNED_NO_RESTORE_MESSAGE
+        );
+        return 'error';
+      } catch (restoreError: any) {
+        settlePendingPurchase('error');
+        await replayResultPromise;
+        const { message: appleBillingErrorMessage } =
+          resolveAppleBillingApiError(restoreError);
+        setError(
+          appleBillingErrorMessage ??
+            restoreError?.message ??
+            'Unable to restore existing Apple subscription'
+        );
+        return 'error';
+      }
+    },
+    [
+      applyEntitlementResponse,
+      fetchBestServerEntitlement,
+      replayAvailablePurchases,
+      settlePendingPurchase,
+      waitForPurchaseResult,
+    ]
+  );
+
   const subscribe = useCallback<
     UseSubscriptionReturn['subscribe']
   >(
@@ -1046,6 +1114,7 @@ export function useAppleIapSubscription({
 
       setLoading(true);
       setError(null);
+      lastPurchaseErrorRef.current = null;
       const purchaseResultPromise = waitForPurchaseResult();
 
       try {
@@ -1060,6 +1129,12 @@ export function useAppleIapSubscription({
           },
         });
         const outcome = await purchaseResultPromise;
+        if (
+          outcome === 'error' &&
+          isAppleAlreadyOwnedPurchaseError(lastPurchaseErrorRef.current)
+        ) {
+          return await recoverAlreadyOwnedPurchase();
+        }
         return outcome;
       } catch (err: any) {
         if (err?.code === 'E_USER_CANCELLED') {
@@ -1068,49 +1143,7 @@ export function useAppleIapSubscription({
           return 'cancelled';
         }
         if (isAppleAlreadyOwnedPurchaseError(err)) {
-          setError(APPLE_RESTORE_EXISTING_PURCHASE_MESSAGE);
-          try {
-            const replayedPurchase = await replayAvailablePurchases();
-
-            if (replayedPurchase) {
-              const replayOutcome = await purchaseResultPromise;
-              if (replayOutcome === 'success') {
-                return 'success';
-              }
-            } else {
-              settlePendingPurchase('error');
-              await purchaseResultPromise;
-            }
-
-            const latestEntitlement = await fetchBestServerEntitlement({
-              live: true,
-            });
-            applyEntitlementResponse(latestEntitlement);
-            const latestStatus = mapEntitlementToSubscriptionStatus(latestEntitlement);
-
-            if (latestStatus.hasSubscription) {
-              setError(null);
-              return 'success';
-            }
-
-            setError(
-              replayedPurchase
-                ? APPLE_PURCHASE_SYNC_PENDING_MESSAGE
-                : APPLE_ALREADY_OWNED_NO_RESTORE_MESSAGE
-            );
-            return 'error';
-          } catch (restoreError: any) {
-            settlePendingPurchase('error');
-            await purchaseResultPromise;
-            const { message: appleBillingErrorMessage } =
-              resolveAppleBillingApiError(restoreError);
-            setError(
-              appleBillingErrorMessage ??
-                restoreError?.message ??
-                'Unable to restore existing Apple subscription'
-            );
-            return 'error';
-          }
+          return await recoverAlreadyOwnedPurchase(purchaseResultPromise);
         }
         settlePendingPurchase('error');
         setError(err?.message || 'Unable to start purchase');
@@ -1130,7 +1163,7 @@ export function useAppleIapSubscription({
       hasResolvedAppleProductIds,
       purchaseListenersReady,
       productCatalog,
-      replayAvailablePurchases,
+      recoverAlreadyOwnedPurchase,
       settlePendingPurchase,
       storeKitReady,
       refresh,

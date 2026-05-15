@@ -1,5 +1,6 @@
 {
   "expo.jsEngine": "hermes",
+  "ios.deploymentTarget": "16.0",
   "EX_DEV_CLIENT_NETWORK_INSPECTOR": "true",
   "newArchEnabled": "false",
   "apple.extraPods": "[{\"name\":\"OpenSSL-Universal\",\"configurations\":[\"Release\",\"Debug\"],\"modular_headers\":true,\"version\":\"3.3.2000\"}]",

@@ -100,10 +100,13 @@ export function buildWalletAuthHeaders(
   authMessage: string,
   signature: string
 ): HeadersInit {
+  const normalizedWalletAddress = walletAddress.trim().toLowerCase();
   return {
-    'x-wallet-address': walletAddress.trim().toLowerCase(),
+    'x-wallet-address': normalizedWalletAddress,
     'x-auth-message': authMessage,
     'x-auth-sig': signature,
+    'x-pryv-tee-auth-message': authMessage,
+    'x-pryv-tee-auth-signature': signature,
   };
 }
 

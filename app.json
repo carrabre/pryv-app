@@ -57,6 +57,7 @@
           },
           "ios": {
             "newArchEnabled": false,
+            "deploymentTarget": "16.0",
             "extraPods": [
               {
                 "name": "OpenSSL-Universal",

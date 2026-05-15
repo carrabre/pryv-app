@@ -16,7 +16,7 @@ import {
 
 const SUBSCRIPTION_STATUS_PATH = '/subscription-status';
 const APPLE_VERIFY_PATH = '/apple-iap/verify';
-const STRIPE_PORTAL_PATH = '/stripe/create-portal-session';
+const STRIPE_PORTAL_PATH = '/api/mobile/create-portal-session';
 export const SUBSCRIPTION_API_TIMEOUT_MS = 30000;
 
 const requireBaseUrl = () => {

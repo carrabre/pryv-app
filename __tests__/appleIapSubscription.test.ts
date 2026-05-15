@@ -538,6 +538,99 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it('restores and verifies an owned Apple subscription when the purchase listener reports item already owned', async () => {
+    mockRequestPurchase.mockImplementationOnce(async () => {
+      mockPurchaseErrorCallback?.({
+        code: 'E_ALREADY_OWNED',
+        message: 'Item already owned',
+      });
+      return undefined as never;
+    });
+    mockGetAvailablePurchases.mockResolvedValueOnce([
+      {
+        ...purchase,
+        transactionDate: 3,
+      },
+    ] as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let result: 'cancelled' | 'error' | 'success' = 'error';
+    await act(async () => {
+      result = await latestHookState!.subscribe({ tier: 'basic' });
+    });
+
+    expect(result).toBe('success');
+    expect(mockGetAvailablePurchases).toHaveBeenCalledTimes(1);
+    expect(mockVerifyApplePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: 'Sandbox',
+        productId: 'pryv.basic',
+        signedTransaction: 'a.b.c',
+      })
+    );
+    expect(mockFinishTransaction).toHaveBeenCalledWith({
+      purchase: expect.objectContaining({
+        productId: 'pryv.basic',
+      }),
+      isConsumable: false,
+    });
+    expect(latestHookState?.error).toBeNull();
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('recovers an already-owned Apple subscription from the live server entitlement when StoreKit has no replayable purchase', async () => {
+    mockRequestPurchase.mockRejectedValueOnce({
+      code: 'E_ALREADY_OWNED',
+      message: 'Item already owned',
+    } as never);
+    mockGetAvailablePurchases.mockResolvedValue([] as never);
+    mockFetchSubscriptionStatus
+      .mockResolvedValueOnce(baseEntitlement as never)
+      .mockResolvedValueOnce(baseEntitlement as never)
+      .mockResolvedValueOnce({
+        ...baseEntitlement,
+        has_subscription: true,
+        provider: 'apple',
+        status: 'active',
+        tier: 'basic',
+        updated_at: 4,
+      } as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let result: 'cancelled' | 'error' | 'success' = 'error';
+    await act(async () => {
+      result = await latestHookState!.subscribe({ tier: 'basic' });
+    });
+
+    expect(result).toBe('success');
+    expect(mockGetAvailablePurchases).toHaveBeenCalledTimes(1);
+    expect(mockVerifyApplePurchase).not.toHaveBeenCalled();
+    expect(mockFetchSubscriptionStatus).toHaveBeenLastCalledWith(
+      'user-hash',
+      '0x0000000000000000000000000000000000000002',
+      signMessageMock,
+      { live: true }
+    );
+    expect(latestHookState?.error).toBeNull();
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('does not time out after StoreKit responds while backend verification is still running', async () => {
     let resolveVerify!: (value: unknown) => void;
     const verifyDeferred = new Promise((resolve) => {
