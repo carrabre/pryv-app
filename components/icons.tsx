@@ -439,21 +439,11 @@ export const LogoGoogle = ({ size = 24 }: IconProps) => (
   </Svg>
 );
 
-export const LogoApple = ({ size = 24, color = '#959595' }: IconProps) => (
+export const LogoApple = ({ size = 24, color = '#111111' }: IconProps) => (
   <Svg height={size} width={size} viewBox="0 0 24 24" fill="none">
     <Path
-      d="M12 20.94c1.5 0 2.75 1.06 4 1.06 3 0 6-8 6-12.22A4.91 4.91 0 0 0 17 5c-2.22 0-4 1.44-5 2-1-.56-2.78-2-5-2a4.9 4.9 0 0 0-5 4.78C2 14 5 22 8 22c1.25 0 2.5-1.06 4-1.06Z"
-      stroke={color}
-      strokeWidth="2.1"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <Path
-      d="M10 2c1 .5 2 2 2 5"
-      stroke={color}
-      strokeWidth="2.1"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      d="M18.71 19.5C17.88 20.74 17 21.95 15.66 21.97C14.32 22 13.89 21.18 12.37 21.18C10.84 21.18 10.37 21.95 9.1 22C7.79 22.05 6.79 20.68 5.96 19.47C4.25 17 2.94 12.45 4.7 9.39C5.57 7.87 7.13 6.91 8.82 6.88C10.1 6.86 11.32 7.75 12.11 7.75C12.89 7.75 14.37 6.68 15.92 6.84C16.57 6.87 18.39 7.1 19.56 8.82C19.47 8.88 17.39 10.09 17.41 12.63C17.44 15.67 20.08 16.68 20.11 16.69C20.08 16.76 19.68 18.13 18.71 19.5ZM13 3.5C13.73 2.67 14.94 2.04 15.94 2C16.07 3.17 15.6 4.35 14.9 5.19C14.21 6.04 13.07 6.7 11.95 6.61C11.8 5.46 12.36 4.26 13 3.5Z"
+      fill={color}
     />
   </Svg>
 );
@@ -468,20 +458,21 @@ export const LogoFacebook = ({ size = 24 }: IconProps) => (
   </Svg>
 );
 
-export const LogoX = ({ size = 24, color = 'currentColor' }: IconProps) => (
-  <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
+export const LogoX = ({ size = 24, color = '#111111' }: IconProps) => (
+  <Svg height={size} width={size} viewBox="0 0 24 24" fill="none">
     <Path
-      d="M2 1.5H5.2L9.03 6.24L13.3 1.5H14L9.77 6.01L14.5 13.5H11.3L7.88 8.69L3.3 13.5H2.6L6.97 8.83L2 1.5ZM11.91 12.25H12.72L4.09 2.75H3.28L11.91 12.25Z"
+      d="M18.9 1.15H22.58L14.54 10.34L24 22.85H16.59L10.79 15.26L4.16 22.85H0.47L9.07 13.02L0 1.15H7.59L12.84 8.09L18.9 1.15ZM17.61 20.64H19.65L6.49 3.24H4.3L17.61 20.64Z"
       fill={color}
     />
   </Svg>
 );
 
-export const LogoTelegram = ({ size = 24, color = 'currentColor' }: IconProps) => (
-  <Svg height={size} width={size} viewBox="0 0 16 16" fill="none">
+export const LogoTelegram = ({ size = 24, color = '#229ED9' }: IconProps) => (
+  <Svg height={size} width={size} viewBox="0 0 24 24" fill="none">
+    <Circle cx="12" cy="12" r="12" fill={color} />
     <Path
-      d="M15.6 2.08977C15.796 1.27877 15.137 0.998773 14.506 1.24877L0.740997 6.70077C-0.0210032 7.00677 -0.0160032 7.45677 0.605997 7.64477L4.133 8.74777L12.799 3.28877C13.21 3.03777 13.586 3.17777 13.277 3.45477L6.254 9.80977L5.99 12.9638C6.371 12.9638 6.54 12.7878 6.753 12.5838L8.588 10.8088L12.158 13.4728C12.812 13.8378 13.29 13.6508 13.454 12.9648L15.6 2.08977Z"
-      fill={color}
+      d="M17.94 7.16C18.12 6.41 17.51 6.15 16.93 6.38L4.18 11.43C3.47 11.71 3.48 12.13 4.06 12.3L7.32 13.32L15.31 8.28C15.69 8.05 16.04 8.12 15.75 8.43L9.27 14.28L9.03 17.19C9.38 17.19 9.54 17.03 9.73 16.84L11.43 15.2L14.73 17.66C15.34 18 15.77 17.83 15.92 17.2L17.94 7.16Z"
+      fill="#FFFFFF"
     />
   </Svg>
 );

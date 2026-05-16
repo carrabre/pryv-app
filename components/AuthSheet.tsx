@@ -57,7 +57,7 @@ const SOCIAL_AUTH_TILES: readonly {
     provider: 'apple',
     label: 'Continue with Apple',
     renderIcon: (isDarkMode) => (
-      <LogoApple size={24} color={isDarkMode ? '#B5B5B5' : '#959595'} />
+      <LogoApple size={24} color={isDarkMode ? '#F4F4F5' : '#111111'} />
     ),
   },
   {
@@ -70,7 +70,7 @@ const SOCIAL_AUTH_TILES: readonly {
     label: 'Continue with X',
     renderIcon: (isDarkMode) => (
       <View style={[styles.xBadge, isDarkMode && styles.xBadgeDark]}>
-        <LogoX size={12} color="#FFFFFF" />
+        <LogoX size={14} color="#FFFFFF" />
       </View>
     ),
   },
