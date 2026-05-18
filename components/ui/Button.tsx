@@ -18,6 +18,8 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 import { LottieLoading } from '@/components/LottieLoading';
 import { hapticLight, hapticMedium, hapticHeavy } from '@/utils/haptics';
 
+const BRAND_GRADIENT_LOCATIONS = [0, 0.5, 1] as const;
+
 export type ButtonVariant =
   | 'default'
   | 'outline'
@@ -161,6 +163,7 @@ export function Button({
       return (
         <LinearGradient
           colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
+          locations={BRAND_GRADIENT_LOCATIONS}
           start={{ x: 0, y: 0.4 }}
           end={{ x: 1, y: 0.6 }}
           style={styles.absoluteFill}
@@ -263,4 +266,3 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
 });
-

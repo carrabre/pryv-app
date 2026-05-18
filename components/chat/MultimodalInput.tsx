@@ -42,6 +42,8 @@ import type { PiiPreviewKnobs, PiiPreviewResponse, PromptRequestBase } from '@/l
 import type { PiiSettings } from '@/constants/pii';
 import type { ModelId } from '@/constants/models';
 
+const BRAND_GRADIENT_LOCATIONS = [0, 0.5, 1] as const;
+
 export interface MultimodalPreviewState {
   preview: PiiPreviewResponse | null;
   draftReq: PromptRequestBase | null;
@@ -124,6 +126,7 @@ function ComposerCornerButton({
       {active && !disabled ? (
         <LinearGradient
           colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
+          locations={BRAND_GRADIENT_LOCATIONS}
           start={{ x: 0, y: 0.5 }}
           end={{ x: 1, y: 0.5 }}
           style={styles.composerCornerButtonFill}
@@ -384,6 +387,7 @@ export function MultimodalInput({
     <View style={styles.container}>
       <LinearGradient
         colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
+        locations={BRAND_GRADIENT_LOCATIONS}
         start={{ x: 0, y: 0.35 }}
         end={{ x: 1, y: 0.7 }}
         style={[
