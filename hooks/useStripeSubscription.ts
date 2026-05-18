@@ -6,7 +6,6 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
-import * as ExpoLinking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import {
   openStripeCheckout,
@@ -22,6 +21,7 @@ import {
 import {
   APPLE_IAP_ENABLED,
   STRIPE_CHECKOUT_ENABLED,
+  STRIPE_PORTAL_RETURN_URL,
   SUBSCRIPTION_PRODUCTS,
   getExistingSubscriptionMessage,
   isExistingSubscriptionErrorMessage,
@@ -332,14 +332,15 @@ export function useStripeSubscription({
     setError(null);
 
     try {
-      const returnUrl = ExpoLinking.createURL('/manage');
       const portalUrl = await createStripePortalSession({
         userId,
         walletAddress,
         signMessage,
-        returnUrl,
+        returnUrl: STRIPE_PORTAL_RETURN_URL,
       });
-      await WebBrowser.openAuthSessionAsync(portalUrl, returnUrl);
+      await WebBrowser.openBrowserAsync(portalUrl, {
+        dismissButtonStyle: 'close',
+      });
       await checkSubscription({ live: true });
     } catch (err: any) {
       setError(err.message || 'Failed to open customer portal');

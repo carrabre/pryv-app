@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking } from 'react-native';
-import * as ExpoLinking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import {
   deepLinkToSubscriptions,
@@ -28,6 +27,7 @@ import {
   isAppleIapLocalBackendAllowed,
   isExistingSubscriptionErrorMessage,
   normalizeAppleEnvironment,
+  STRIPE_PORTAL_RETURN_URL,
   SUBSCRIPTION_PRODUCTS,
   TIER_TO_PRODUCT_ID,
   isIos,
@@ -551,15 +551,16 @@ export function useAppleIapSubscription({
       throw new Error('Stripe subscription management requires wallet connection');
     }
 
-    const returnUrl = ExpoLinking.createURL('/manage');
     const portalUrl = await createStripePortalSession({
       userId,
       walletAddress,
       signMessage,
-      returnUrl,
+      returnUrl: STRIPE_PORTAL_RETURN_URL,
     });
 
-    await WebBrowser.openAuthSessionAsync(portalUrl, returnUrl);
+    await WebBrowser.openBrowserAsync(portalUrl, {
+      dismissButtonStyle: 'close',
+    });
     await refresh({ live: true });
   }, [refresh, signMessage, userId, walletAddress]);
 

@@ -60,6 +60,7 @@ jest.mock('expo-linking', () => ({
 
 jest.mock('expo-web-browser', () => ({
   openAuthSessionAsync: jest.fn(),
+  openBrowserAsync: jest.fn(),
 }));
 
 jest.mock('@/subscriptions/api', () => {
@@ -84,9 +85,11 @@ import {
 } from 'react-native-iap';
 import {
   BillingApiError,
+  createStripePortalSession,
   fetchSubscriptionStatus,
   verifyApplePurchase,
 } from '@/subscriptions/api';
+import * as WebBrowser from 'expo-web-browser';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getApprovedAppleProductIds,
@@ -94,6 +97,7 @@ import {
   resolveApplePurchaseVerificationEnvironment,
   useAppleIapSubscription,
 } from '@/hooks/useAppleIapSubscription';
+import { STRIPE_PORTAL_RETURN_URL } from '@/subscriptions/constants';
 import type { UseSubscriptionReturn } from '@/hooks/useStripeSubscription';
 
 const mockInitConnection = initConnection as jest.MockedFunction<typeof initConnection>;
@@ -111,6 +115,10 @@ const mockFetchSubscriptionStatus =
   fetchSubscriptionStatus as jest.MockedFunction<typeof fetchSubscriptionStatus>;
 const mockVerifyApplePurchase =
   verifyApplePurchase as jest.MockedFunction<typeof verifyApplePurchase>;
+const mockCreateStripePortalSession =
+  createStripePortalSession as jest.MockedFunction<typeof createStripePortalSession>;
+const mockOpenBrowserAsync =
+  WebBrowser.openBrowserAsync as jest.MockedFunction<typeof WebBrowser.openBrowserAsync>;
 const mockAsyncStorage = AsyncStorage as {
   getItem: jest.Mock;
   setItem: jest.Mock;
@@ -215,6 +223,10 @@ describe('apple IAP subscription helpers', () => {
       tier: 'basic',
       updated_at: 2,
     } as never);
+    mockCreateStripePortalSession.mockResolvedValue(
+      'https://billing.stripe.com/session/test' as never
+    );
+    mockOpenBrowserAsync.mockResolvedValue({ type: 'dismiss' } as never);
   });
 
   afterEach(() => {
@@ -1050,6 +1062,59 @@ describe('apple IAP subscription helpers', () => {
     expect(latestHookState?.subscription?.will_auto_renew).toBe(false);
     expect(latestHookState?.subscription?.lifecycleStatus).toBe('ACTIVE_CANCELLED');
     expect(latestHookState?.subscription?.ui_state).toBe('cancelled_ending_soon');
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('routes Stripe entitlements through the Stripe portal with an HTTPS return URL', async () => {
+    const stripeEntitlement = {
+      ...baseEntitlement,
+      has_subscription: true,
+      access: true,
+      provider: 'stripe',
+      status: 'active',
+      tier: 'basic',
+      management: {
+        provider: 'stripe',
+        can_manage: true,
+        label: 'Manage Subscription',
+      },
+      updated_at: 2,
+    };
+
+    mockFetchSubscriptionStatus.mockResolvedValue(stripeEntitlement as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    expect(latestHookState?.subscription?.provider).toBe('stripe');
+
+    await act(async () => {
+      await latestHookState!.manageSubscription();
+    });
+
+    expect(mockCreateStripePortalSession).toHaveBeenCalledWith({
+      userId: 'user-hash',
+      walletAddress: '0x0000000000000000000000000000000000000002',
+      signMessage: signMessageMock,
+      returnUrl: STRIPE_PORTAL_RETURN_URL,
+    });
+    expect(mockOpenBrowserAsync).toHaveBeenCalledWith(
+      'https://billing.stripe.com/session/test',
+      { dismissButtonStyle: 'close' }
+    );
+    expect(mockDeepLinkToSubscriptions).not.toHaveBeenCalled();
+    expect(mockFetchSubscriptionStatus).toHaveBeenLastCalledWith(
+      'user-hash',
+      '0x0000000000000000000000000000000000000002',
+      signMessageMock,
+      { live: true }
+    );
 
     act(() => {
       tree!.unmount();

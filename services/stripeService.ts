@@ -9,6 +9,7 @@ import * as WebBrowser from 'expo-web-browser';
 import {
   getExistingSubscriptionMessage,
   isExistingSubscriptionErrorMessage,
+  STRIPE_PORTAL_RETURN_URL,
 } from '@/subscriptions/constants';
 import { buildAuthMessage } from '@/utils/api';
 
@@ -407,7 +408,7 @@ export async function openCustomerPortal(
       walletAddress: walletAddress.toLowerCase(),
       authMessage,
       signature,
-      returnUrl: `${APP_SCHEME}://manage`,
+      returnUrl: STRIPE_PORTAL_RETURN_URL,
     };
 
     if (userId) {
