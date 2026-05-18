@@ -32,6 +32,7 @@ import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useTheme, type ThemeMode } from '@/providers/ThemeProvider';
 import {
   APPLE_IAP_ENABLED,
+  APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW,
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   isExistingSubscriptionErrorMessage,
   STRIPE_CHECKOUT_ENABLED,
@@ -152,19 +153,27 @@ export function AccountPanel({
   const activeTier = getEntitlementTier(subscriptionStatus);
   const provider = getEntitlementProvider(subscriptionStatus);
   const appleLifecycleStatus = getEntitlementLifecycleStatus(subscriptionStatus);
-  const hasVisibleAppleLifecycle =
-    provider === 'apple' && hasVisibleAppleEntitlementState(subscriptionStatus);
-  const entitlementManagement = getEntitlementManagement(subscriptionStatus);
-  const canManageAppleSubscription =
-    provider === 'apple' && Boolean(entitlementManagement?.canManage);
-  const appleLifecycleNotice = getAppleLifecycleNotice(subscriptionStatus);
-  const pendingChange = getPendingEntitlementChange(subscriptionStatus);
   const purchasePlatform = resolveSubscriptionPurchasePlatform({
     appleIapEnabled: APPLE_IAP_ENABLED,
     platformOs: Platform.OS,
     stripeCheckoutEnabled: STRIPE_CHECKOUT_ENABLED,
   });
   const isApplePurchasePlatform = purchasePlatform === 'apple';
+  const forceSandboxApplePurchaseFlow =
+    isApplePurchasePlatform && APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW;
+  const hasManagedSubscription =
+    hasSubscription && !forceSandboxApplePurchaseFlow;
+  const hasVisibleAppleLifecycle =
+    provider === 'apple' &&
+    !forceSandboxApplePurchaseFlow &&
+    hasVisibleAppleEntitlementState(subscriptionStatus);
+  const entitlementManagement = getEntitlementManagement(subscriptionStatus);
+  const canManageAppleSubscription =
+    provider === 'apple' &&
+    !forceSandboxApplePurchaseFlow &&
+    Boolean(entitlementManagement?.canManage);
+  const appleLifecycleNotice = getAppleLifecycleNotice(subscriptionStatus);
+  const pendingChange = getPendingEntitlementChange(subscriptionStatus);
 
   const usageSpent = user?.usdSpentInPeriod ?? subscriptionStatus.usdSpentInPeriod ?? 0;
   const usageMax = user?.maxUsdSpent ?? subscriptionStatus.maxUsdSpent ?? 0;
@@ -191,7 +200,7 @@ export function AccountPanel({
       : `Apple scheduled a switch from ${formatTierName(activeTier)} to ${formatTierName(pendingChange.toTier)}.`
     : null;
   const showRenewal =
-    (hasSubscription || hasVisibleAppleLifecycle) &&
+    (hasManagedSubscription || hasVisibleAppleLifecycle) &&
     Boolean(renewalDetails.primaryLabel) &&
     Boolean(renewalLabel);
   const appleCancellationNoticeLabel = formatHumanDate(
@@ -201,9 +210,9 @@ export function AccountPanel({
     ? `Your Apple subscription has been canceled. Access continues until ${appleCancellationNoticeLabel}.`
     : 'Your Apple subscription has been canceled. Access continues through the end of the current billing period.';
   const activePlanLabel =
-    (hasSubscription || hasVisibleAppleLifecycle) && activeTier === 'basic'
+    (hasManagedSubscription || hasVisibleAppleLifecycle) && activeTier === 'basic'
       ? 'Basic Plan'
-      : (hasSubscription || hasVisibleAppleLifecycle) && activeTier === 'pro'
+      : (hasManagedSubscription || hasVisibleAppleLifecycle) && activeTier === 'pro'
       ? 'Pro Plan'
       : 'Free Plan';
   const subscriptionUnavailableInBuild = purchasePlatform === 'none';
@@ -214,7 +223,8 @@ export function AccountPanel({
       appleLifecycleStatus === 'REVOKED' ||
       appleLifecycleStatus === 'REFUNDED');
   const showManagedBillingState =
-    hasSubscription || (hasVisibleAppleLifecycle && !canResubscribeAppleLifecycle);
+    hasManagedSubscription ||
+    (hasVisibleAppleLifecycle && !canResubscribeAppleLifecycle);
   const shouldShowApplePlansUnavailable =
     isApplePurchasePlatform &&
     !showManagedBillingState &&
@@ -768,6 +778,22 @@ export function AccountPanel({
                     {appleIapDebugLabel}
                   </Text>
                 ) : null}
+              </View>
+            ) : null}
+
+            {forceSandboxApplePurchaseFlow ? (
+              <View
+                style={[
+                  styles.providerNoticeCard,
+                  { borderColor: brandBlueStrong, backgroundColor: surfaceBrandMuted },
+                ]}
+              >
+                <Text style={[styles.providerNoticeTitle, { color: text }]}>
+                  Sandbox Apple IAP testing
+                </Text>
+                <Text style={[styles.providerNoticeText, { color: textSecondary }]}>
+                  This debug build ignores existing paid entitlements for Apple purchase buttons.
+                </Text>
               </View>
             ) : null}
 

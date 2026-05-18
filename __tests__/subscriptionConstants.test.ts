@@ -1,5 +1,6 @@
 import {
   getExistingSubscriptionMessage,
+  isAppleIapSandboxForcePurchaseFlowEnabled,
   isExistingSubscriptionErrorMessage,
   normalizeAppleEnvironment,
   resolveAppleEnvironment,
@@ -92,6 +93,12 @@ describe('subscription purchase platform', () => {
     expect(resolveAppleEnvironment('Sandbox')).toBe('Sandbox');
     expect(resolveAppleEnvironment('Production')).toBe('Production');
     expect(resolveAppleEnvironment(undefined)).toBe('Sandbox');
+  });
+
+  it('only enables forced Apple purchase flow in Sandbox debug builds', () => {
+    expect(isAppleIapSandboxForcePurchaseFlowEnabled('true', 'Sandbox')).toBe(true);
+    expect(isAppleIapSandboxForcePurchaseFlowEnabled('true', 'Production')).toBe(false);
+    expect(isAppleIapSandboxForcePurchaseFlowEnabled('false', 'Sandbox')).toBe(false);
   });
 
   it('builds provider-aware existing subscription messages', () => {

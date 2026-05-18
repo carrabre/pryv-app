@@ -25,6 +25,7 @@ import {
   DEFAULT_APPLE_ENVIRONMENT,
   getExistingSubscriptionMessage,
   isAppleIapLocalBackendAllowed,
+  isAppleIapSandboxForcePurchaseFlowEnabled,
   isExistingSubscriptionErrorMessage,
   normalizeAppleEnvironment,
   STRIPE_PORTAL_RETURN_URL,
@@ -55,10 +56,6 @@ import {
   type AppleIapDebugLevel,
   type AppleIapDebugState,
 } from '@/subscriptions/appleIapDebug';
-import {
-  getEntitlementProvider,
-  hasPaidEntitlement,
-} from '@/subscriptions/entitlement';
 import {
   getEntitlementUpdatedAt,
   mapEntitlementToSubscriptionStatus,
@@ -191,6 +188,7 @@ export function useAppleIapSubscription({
   const shouldEnable = enabled && isIos && Boolean(userId && walletAddress && signMessage);
   const canUseApplePurchaseFlow = shouldEnable && APPLE_IAP_ENABLED;
   const allowLocalAppleIapBackend = isAppleIapLocalBackendAllowed();
+  const forceSandboxApplePurchaseFlow = isAppleIapSandboxForcePurchaseFlowEnabled();
   const appleEnvironmentConfigError =
     !__DEV__ && !APPLE_IAP_ENVIRONMENT_IS_EXPLICIT ? APPLE_ENVIRONMENT_UNSET_MESSAGE : null;
   const appleBillingBackendError = useMemo(() => {
@@ -682,10 +680,12 @@ export function useAppleIapSubscription({
 
   const normalizedProvider = (subscription?.provider ?? '').toLowerCase();
   const hasStripeEntitlement = normalizedProvider === 'stripe';
+  const shouldUseStripeManagement =
+    hasStripeEntitlement && !forceSandboxApplePurchaseFlow;
 
   useEffect(() => {
-    hasStripeEntitlementRef.current = hasStripeEntitlement;
-  }, [hasStripeEntitlement]);
+    hasStripeEntitlementRef.current = shouldUseStripeManagement;
+  }, [shouldUseStripeManagement]);
 
   useEffect(() => {
     if (!shouldEnable) {
@@ -970,7 +970,7 @@ export function useAppleIapSubscription({
 
       beginPendingPurchaseVerification();
 
-      if (hasStripeEntitlement) {
+      if (shouldUseStripeManagement) {
         traceAppleIapDebug(
           debugSessionId,
           'purchase.verify.skipped_stripe_entitlement',
@@ -1198,7 +1198,7 @@ export function useAppleIapSubscription({
       walletAddress,
       signMessage,
       settlePendingPurchase,
-      hasStripeEntitlement,
+      shouldUseStripeManagement,
       confirmPaidServerEntitlement,
       beginPendingPurchaseVerification,
       getActiveAppleIapDebugSession,
@@ -1367,7 +1367,8 @@ export function useAppleIapSubscription({
         throw new Error('Apple subscriptions not available');
       }
 
-      const localSubscriptionMessage = subscription?.hasSubscription
+      const localSubscriptionMessage =
+        subscription?.hasSubscription && !forceSandboxApplePurchaseFlow
         ? getExistingSubscriptionMessage(subscription.provider)
         : null;
 
@@ -1382,7 +1383,7 @@ export function useAppleIapSubscription({
 
         applyEntitlementResponse(latestEntitlement);
 
-        if (latestStatus.hasSubscription) {
+        if (latestStatus.hasSubscription && !forceSandboxApplePurchaseFlow) {
           const existingSubscriptionMessage = getExistingSubscriptionMessage(
             latestStatus.provider
           );
@@ -1542,6 +1543,7 @@ export function useAppleIapSubscription({
       userId,
       approvedProductIds,
       fetchBestServerEntitlement,
+      forceSandboxApplePurchaseFlow,
       hasResolvedAppleProductIds,
       purchaseListenersReady,
       productCatalog,
@@ -1563,7 +1565,7 @@ export function useAppleIapSubscription({
 
     // If the backend reports a Stripe subscription (e.g. existing web subscriber),
     // route management through the Stripe customer portal instead of Apple's UI.
-    if (hasStripeEntitlement) {
+    if (shouldUseStripeManagement) {
       await openStripePortal();
       return;
     }
@@ -1574,7 +1576,7 @@ export function useAppleIapSubscription({
     } catch {
       await Linking.openURL(fallbackManageUrl);
     }
-  }, [shouldEnable, hasStripeEntitlement, openStripePortal]);
+  }, [shouldEnable, shouldUseStripeManagement, openStripePortal]);
 
   const restorePurchases = useCallback(async () => {
     if (!shouldEnable || !userId) {
@@ -1585,12 +1587,12 @@ export function useAppleIapSubscription({
       throw new Error('Apple subscriptions are disabled in this build.');
     }
 
-    if (hasStripeEntitlement) {
+    if (shouldUseStripeManagement) {
       return;
     }
 
     const debugSessionId = beginPurchaseAppleIapDebugSession('restore.start', {
-      hasStripeEntitlement,
+      hasStripeEntitlement: shouldUseStripeManagement,
       storeKitReady,
       purchaseListenersReady,
     });
@@ -1631,7 +1633,7 @@ export function useAppleIapSubscription({
     shouldEnable,
     userId,
     refresh,
-    hasStripeEntitlement,
+    shouldUseStripeManagement,
     replayAvailablePurchases,
     beginPurchaseAppleIapDebugSession,
     purchaseListenersReady,

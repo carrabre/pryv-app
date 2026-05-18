@@ -179,6 +179,7 @@ describe('apple IAP subscription helpers', () => {
     jest.useFakeTimers();
     process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.pryv.ai';
     delete process.env.EXPO_PUBLIC_APPLE_IAP_ALLOW_LOCAL_BACKEND;
+    delete process.env.EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW;
     latestHookState = null;
     signMessageMock = jest.fn().mockResolvedValue('signature');
     mockIapConnectionReady = false;
@@ -1115,6 +1116,68 @@ describe('apple IAP subscription helpers', () => {
       signMessageMock,
       { live: true }
     );
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('can force the Apple Sandbox purchase flow for debugging despite a Stripe entitlement', async () => {
+    process.env.EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW = 'true';
+    const stripeEntitlement = {
+      ...baseEntitlement,
+      has_subscription: true,
+      access: true,
+      provider: 'stripe',
+      status: 'active',
+      tier: 'pro',
+      management: {
+        provider: 'stripe',
+        can_manage: true,
+        label: 'Manage Subscription',
+      },
+      updated_at: 2,
+    };
+
+    mockFetchSubscriptionStatus.mockResolvedValue(stripeEntitlement as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    await act(async () => {
+      subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
+      await Promise.resolve();
+    });
+
+    expect(mockRequestPurchase).toHaveBeenCalledWith({
+      type: 'subs',
+      request: {
+        apple: {
+          sku: 'pryv.basic',
+          appAccountToken: 'token-123',
+          andDangerouslyFinishTransactionAutomatically: false,
+        },
+      },
+    });
+
+    await act(async () => {
+      await mockPurchaseUpdatedCallback!(purchase as any);
+      await subscribePromise;
+    });
+
+    await expect(subscribePromise).resolves.toBe('success');
+    expect(mockVerifyApplePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: 'Sandbox',
+        productId: 'pryv.basic',
+        signedTransaction: 'a.b.c',
+      })
+    );
+    expect(mockCreateStripePortalSession).not.toHaveBeenCalled();
 
     act(() => {
       tree!.unmount();

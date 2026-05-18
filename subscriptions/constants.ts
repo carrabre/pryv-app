@@ -97,6 +97,20 @@ export const APPLE_IAP_ENVIRONMENT_IS_EXPLICIT =
 
 export const APPLE_IAP_ENABLED =
   process.env.EXPO_PUBLIC_APPLE_IAP_ENABLED !== 'false';
+
+const isDevelopmentRuntime = () =>
+  typeof __DEV__ !== 'undefined' && __DEV__ === true;
+
+export function isAppleIapSandboxForcePurchaseFlowEnabled(
+  rawValue = process.env.EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW,
+  environment = DEFAULT_APPLE_ENVIRONMENT
+): boolean {
+  return rawValue === 'true' && environment === 'Sandbox' && isDevelopmentRuntime();
+}
+
+export const APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW =
+  isAppleIapSandboxForcePurchaseFlowEnabled();
+
 export function isAppleIapLocalBackendAllowed(
   rawValue = process.env.EXPO_PUBLIC_APPLE_IAP_ALLOW_LOCAL_BACKEND
 ): boolean {
