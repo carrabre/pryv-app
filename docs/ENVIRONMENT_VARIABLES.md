@@ -23,7 +23,7 @@ This document lists all environment variables required to run the PryvChat mobil
 - **Description:** Base URL for the TEE (Trusted Execution Environment) backend API
 - **Example:** `EXPO_PUBLIC_TEE_ENCLAVE_URL=https://api.pryv.com`
 - **Note:** Do not include a trailing slash
-- **Apple IAP note:** For iOS purchase verification and restore flows, use a public Apple-enabled backend such as `https://api.pryv.ai`. Loopback or LAN URLs are intentionally blocked by the Apple subscription hook.
+- **Apple IAP note:** For iOS purchase verification and restore flows, use a public Apple-enabled backend. Use `https://dev.pryv.ai` for Sandbox/local/TestFlight and `https://api.pryv.ai` for Production. Loopback or LAN URLs are intentionally blocked by the Apple subscription hook.
 
 #### `EXPO_PUBLIC_APPLE_IAP_ENABLED`
 - **Required:** No
@@ -132,7 +132,7 @@ Edit `.env` and replace the placeholder values:
 
 ```bash
 EXPO_PUBLIC_THIRDWEB_CLIENT_ID=your_actual_client_id
-EXPO_PUBLIC_TEE_ENCLAVE_URL=https://api.pryv.ai
+EXPO_PUBLIC_TEE_ENCLAVE_URL=https://dev.pryv.ai
 EXPO_PUBLIC_APPLE_IAP_ENABLED=true
 EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox
 EXPO_PUBLIC_APP_SCHEME=pryvapp

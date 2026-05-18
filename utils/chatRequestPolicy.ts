@@ -7,13 +7,20 @@ export interface PromptAsyncPreferenceOptions {
   teeEnclaveUrl?: string | null;
 }
 
-const isProductionApiUrl = (value?: string | null) => {
+const PUBLIC_PRYV_API_HOSTS = new Set([
+  'api.pryv.ai',
+  'test.pryv.ai',
+  'dev.pryv.ai',
+  'api-sandbox.pryv.ai',
+]);
+
+const isPublicPryvApiUrl = (value?: string | null) => {
   if (!value) {
     return false;
   }
 
   try {
-    return new URL(value).hostname === 'api.pryv.ai';
+    return PUBLIC_PRYV_API_HOSTS.has(new URL(value).hostname);
   } catch {
     return false;
   }
@@ -29,7 +36,7 @@ export function shouldPreferAsyncPrompt({
     return true;
   }
 
-  if (isDev && !isProductionApiUrl(teeEnclaveUrl)) {
+  if (isDev && !isPublicPryvApiUrl(teeEnclaveUrl)) {
     return false;
   }
 

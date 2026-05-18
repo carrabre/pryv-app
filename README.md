@@ -101,7 +101,7 @@ EXPO_PUBLIC_THIRDWEB_CLIENT_ID=your_client_id
 EXPO_PUBLIC_TEE_ENCLAVE_URL=http://127.0.0.1:8787
 ```
 
-Use a public Apple-IAP-enabled backend for iOS billing work. Local loopback backends are fine for general app development, but Apple purchase verification and restore flows should point at `https://api.pryv.ai`.
+Use a public Apple-IAP-enabled backend for iOS billing work. Local loopback backends are fine for general app development, but Apple sandbox verification and restore flows should point at `https://dev.pryv.ai`; production App Store builds should point at `https://api.pryv.ai`.
 
 Useful optional values:
 

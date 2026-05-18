@@ -1,7 +1,7 @@
 import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
 
 describe('shouldPreferAsyncPrompt', () => {
-  it('keeps active development sends in streaming mode when not pointed at production', () => {
+  it('keeps active development sends in streaming mode when not pointed at a public Pryv backend', () => {
     expect(
       shouldPreferAsyncPrompt({
         appState: 'active',
@@ -16,7 +16,7 @@ describe('shouldPreferAsyncPrompt', () => {
         appState: 'active',
         isDev: true,
         platformOs: 'android',
-        teeEnclaveUrl: 'https://dev.pryv.ai',
+        teeEnclaveUrl: 'http://192.168.1.44:8787',
       })
     ).toBe(false);
   });
@@ -37,6 +37,15 @@ describe('shouldPreferAsyncPrompt', () => {
         isDev: true,
         platformOs: 'ios',
         teeEnclaveUrl: 'https://api.pryv.ai',
+      })
+    ).toBe(true);
+
+    expect(
+      shouldPreferAsyncPrompt({
+        appState: 'active',
+        isDev: true,
+        platformOs: 'ios',
+        teeEnclaveUrl: 'https://dev.pryv.ai',
       })
     ).toBe(true);
   });

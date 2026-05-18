@@ -13,14 +13,14 @@
 			"env": {
 				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
 				"EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW": "true",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
+				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
 			}
 		},
 		"development": {
 			"env": {
 				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
 				"EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW": "true",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
+				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
 			},
 			"developmentClient": true,
 			"distribution": "internal"
@@ -28,14 +28,14 @@
 		"preview": {
 			"env": {
 				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
+				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
 			},
 			"distribution": "internal"
 		},
 		"testflight": {
 			"env": {
 				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
+				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
 			}
 		},
 		"production": {

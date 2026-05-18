@@ -49,7 +49,7 @@ npm install --legacy-peer-deps
 > ```
 >
 > Apple IAP note:
-> - Keep `EXPO_PUBLIC_TEE_ENCLAVE_URL` on a public Apple-enabled backend such as `https://api.pryv.ai` when testing purchases or restores on iOS.
+> - Keep `EXPO_PUBLIC_TEE_ENCLAVE_URL` on a public Apple-enabled backend: `https://dev.pryv.ai` for Sandbox/local/TestFlight, `https://api.pryv.ai` for Production.
 > - Xcode-local StoreKit configuration is useful for UI and native testing, but it is not supported for backend receipt verification.
 
 ### Start Metro bundler:

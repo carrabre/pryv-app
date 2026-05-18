@@ -31,8 +31,8 @@ The client uses [`react-native-iap@14`](https://github.com/dooboolab/react-nativ
 2. Generate (or load) a stable `appAccountToken` per user hash so App Store Server Notifications can map back to Pryv users.
 3. Request purchases with `requestPurchase({ request: { apple: { sku, appAccountToken }}})`.
 4. Convert StoreKit 2 transactions to JWS blobs via `getTransactionJwsIOS`.
-5. Send the signed transaction to `POST https://api.pryv.ai/apple-iap/verify`.
-6. Refresh UI state using `GET https://api.pryv.ai/subscription-status?userId=<hash>&walletAddress=<address>&message=<authMessage>&signature=<signature>` (message format: `Pryv TEE | action=subscription_status | nonce=... | ts=...`).
+5. Send the signed transaction to `POST <EXPO_PUBLIC_TEE_ENCLAVE_URL>/apple-iap/verify`.
+6. Refresh UI state using `GET <EXPO_PUBLIC_TEE_ENCLAVE_URL>/subscription-status?userId=<hash>&walletAddress=<address>&message=<authMessage>&signature=<signature>` (message format: `Pryv TEE | action=subscription_status | nonce=... | ts=...`).
 
 All entitlement decisions live on the server. The app never trusts a receipt locally—it simply forwards Apple’s signed transaction and renders whatever the backend returns.
 
@@ -74,14 +74,14 @@ On non-iOS builds everything falls back to the previous Stripe deep-link flow.
 ```
 EXPO_PUBLIC_APPLE_IAP_ENABLED=true   # default; set to 'false' to force Stripe even on iOS
 EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox
-EXPO_PUBLIC_TEE_ENCLAVE_URL=https://api.pryv.ai
+EXPO_PUBLIC_TEE_ENCLAVE_URL=https://dev.pryv.ai
 EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID=price_xxx   # still required for Stripe platforms
 EXPO_PUBLIC_STRIPE_PRO_PRICE_ID=price_yyy
 ```
 
 Setting `EXPO_PUBLIC_APPLE_IAP_ENABLED=false` is useful if you need to ship a build before App Store Connect products are ready. The hook will automatically fall back to Stripe in that scenario.
 
-Use `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox` for development and TestFlight, and `Production` for App Store release builds. Set it explicitly for any release-style local/Xcode build too, so billing verification cannot silently fall back to the wrong Apple environment. The EAS profiles in `eas.json` already set those values explicitly, including a dedicated `testflight` profile for App Store-distributed beta builds.
+Use `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox` and `EXPO_PUBLIC_TEE_ENCLAVE_URL=https://dev.pryv.ai` for development and TestFlight. Use `Production` and `https://api.pryv.ai` for App Store release builds. Set the Apple environment explicitly for any release-style local/Xcode build too, so billing verification cannot silently fall back to the wrong Apple environment. The EAS profiles in `eas.json` already set those values explicitly, including a dedicated `testflight` profile for App Store-distributed beta builds.
 
 ---
 
@@ -89,7 +89,7 @@ Use `EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox` for development and TestFlight, 
 
 1. **Create a StoreKit Configuration** in Xcode with the Pryv products. Point your simulator/dev client to it via `Scheme → Edit Scheme → Run → Options → StoreKit Configuration`.
 2. Build an Expo Dev Client (`yarn ios` or `eas build --profile development --platform ios`) for local/native checks, or use `eas build --profile testflight --platform ios` for the real TestFlight sandbox path. Pure Expo Go does **not** bundle the native `react-native-iap` module.
-3. Use `https://api.pryv.ai` for `EXPO_PUBLIC_TEE_ENCLAVE_URL` when testing Apple purchase verification or restore. Loopback and LAN backends are intentionally rejected by the Apple subscription hook.
+3. Use `https://dev.pryv.ai` for `EXPO_PUBLIC_TEE_ENCLAVE_URL` when testing Apple sandbox purchase verification or restore. Loopback and LAN backends are intentionally rejected by the Apple subscription hook.
 4. In the app, sign in, navigate to `/subscription`, and purchase `Pryv Basic` or `Pryv Pro`.
 5. After Apple confirms the purchase, the app sends the StoreKit JWS to `/apple-iap/verify`. The backend will return the canonical entitlement JSON, which instantly updates the UI.
 6. Test “Restore purchases” by uninstalling/reinstalling or signing out, then using the restore button. You should see the UI refresh without buying again.

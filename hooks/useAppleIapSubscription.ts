@@ -104,9 +104,9 @@ const APPLE_ALREADY_OWNED_NO_RESTORE_MESSAGE =
   'Apple says this subscription is already owned, but no matching active purchase was available to restore. ' +
   'Open Manage on Apple to confirm the subscription, then refresh.';
 const APPLE_BACKEND_URL_MISSING_MESSAGE =
-  'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.';
+  'Apple billing is not configured in this build. Subscription sync must use https://dev.pryv.ai for Sandbox or https://api.pryv.ai for Production.';
 const APPLE_BACKEND_URL_LOCAL_MESSAGE =
-  'Apple IAP sync must use https://api.pryv.ai. This build is pointing to a local backend.';
+  'Apple IAP sync must use a public Pryv billing backend. Use https://dev.pryv.ai for Sandbox or https://api.pryv.ai for Production.';
 const APPLE_ENVIRONMENT_UNSET_MESSAGE =
   'Apple billing is not configured correctly in this build. Set EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT to Sandbox for local/TestFlight or Production for App Store release builds.';
 const FALLBACK_APPLE_PRODUCT_IDS = Object.values(TIER_TO_PRODUCT_ID);

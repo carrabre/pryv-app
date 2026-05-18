@@ -374,12 +374,12 @@ describe('apple IAP subscription helpers', () => {
     await flushEffects();
 
     await expect(latestHookState!.subscribe({ tier: 'basic' })).rejects.toThrow(
-      'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.'
+      'Apple billing is not configured in this build. Subscription sync must use https://dev.pryv.ai for Sandbox or https://api.pryv.ai for Production.'
     );
 
     expect(mockRequestPurchase).not.toHaveBeenCalled();
     expect(latestHookState?.error).toBe(
-      'Apple billing is not configured in this build. Subscription sync must use https://api.pryv.ai.'
+      'Apple billing is not configured in this build. Subscription sync must use https://dev.pryv.ai for Sandbox or https://api.pryv.ai for Production.'
     );
 
     act(() => {
@@ -397,12 +397,12 @@ describe('apple IAP subscription helpers', () => {
     await flushEffects();
 
     await expect(latestHookState!.restorePurchases!()).rejects.toThrow(
-      'Apple IAP sync must use https://api.pryv.ai. This build is pointing to a local backend.'
+      'Apple IAP sync must use a public Pryv billing backend. Use https://dev.pryv.ai for Sandbox or https://api.pryv.ai for Production.'
     );
 
     expect(mockGetAvailablePurchases).not.toHaveBeenCalled();
     expect(latestHookState?.error).toBe(
-      'Apple IAP sync must use https://api.pryv.ai. This build is pointing to a local backend.'
+      'Apple IAP sync must use a public Pryv billing backend. Use https://dev.pryv.ai for Sandbox or https://api.pryv.ai for Production.'
     );
 
     act(() => {
