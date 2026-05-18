@@ -49,6 +49,13 @@ import {
   verifyApplePurchase,
 } from '@/subscriptions/api';
 import {
+  createAppleIapDebugSession,
+  formatAppleIapDebugLabel,
+  recordAppleIapDebugEvent,
+  type AppleIapDebugLevel,
+  type AppleIapDebugState,
+} from '@/subscriptions/appleIapDebug';
+import {
   getEntitlementProvider,
   hasPaidEntitlement,
 } from '@/subscriptions/entitlement';
@@ -211,10 +218,14 @@ export function useAppleIapSubscription({
   const [purchaseListenersReady, setPurchaseListenersReady] = useState(false);
   const [, setPurchasePhase] = useState<PurchasePhase>('idle');
   const [, setStoreKitConnectionState] = useState<StoreKitConnectionState>('idle');
+  const [appleIapDebugState, setAppleIapDebugState] =
+    useState<AppleIapDebugState | null>(null);
   const purchaseProcessingRef = useRef(false);
   const lastPurchaseErrorRef = useRef<PurchaseError | null>(null);
   const lastServerUpdateRef = useRef<number | null>(null);
   const appAccountTokenRef = useRef<string | null>(null);
+  const activeAppleIapDebugSessionRef = useRef<string | null>(null);
+  const startupAppleIapDebugSessionRef = useRef<string | null>(null);
   const connectionStateRef = useRef<StoreKitConnectionState>('idle');
   const shouldEnableRef = useRef(shouldEnable);
   const hasStripeEntitlementRef = useRef(false);
@@ -227,6 +238,44 @@ export function useAppleIapSubscription({
     purchaseSub?: { remove: () => void };
     errorSub?: { remove: () => void };
   }>({ attached: false });
+  const traceAppleIapDebug = useCallback(
+    (
+      sessionId: string,
+      step: string,
+      details?: Record<string, unknown> | null,
+      level: AppleIapDebugLevel = 'info'
+    ) => {
+      setAppleIapDebugState({ sessionId, step, level });
+      void recordAppleIapDebugEvent(sessionId, step, details, level);
+    },
+    []
+  );
+  const getStartupAppleIapDebugSession = useCallback(() => {
+    if (!startupAppleIapDebugSessionRef.current) {
+      startupAppleIapDebugSessionRef.current =
+        createAppleIapDebugSession('iap-startup');
+    }
+    return startupAppleIapDebugSessionRef.current;
+  }, []);
+  const beginPurchaseAppleIapDebugSession = useCallback(
+    (
+      step: string,
+      details?: Record<string, unknown> | null,
+      level: AppleIapDebugLevel = 'info'
+    ) => {
+      const sessionId = createAppleIapDebugSession('iap-purchase');
+      activeAppleIapDebugSessionRef.current = sessionId;
+      traceAppleIapDebug(sessionId, step, details, level);
+      return sessionId;
+    },
+    [traceAppleIapDebug]
+  );
+  const getActiveAppleIapDebugSession = useCallback(
+    (step: string, details?: Record<string, unknown> | null) =>
+      activeAppleIapDebugSessionRef.current ??
+      beginPurchaseAppleIapDebugSession(step, details),
+    [beginPurchaseAppleIapDebugSession]
+  );
   const setConnectionState = useCallback((nextState: StoreKitConnectionState) => {
     connectionStateRef.current = nextState;
     setStoreKitConnectionState(nextState);
@@ -257,10 +306,26 @@ export function useAppleIapSubscription({
           return;
         }
         lastPurchaseErrorRef.current = err;
+        const debugSessionId = getActiveAppleIapDebugSession(
+          'purchase.listener.error',
+          { code: err.code, message: err.message }
+        );
         if (isUserCancelledError(err)) {
+          traceAppleIapDebug(
+            debugSessionId,
+            'purchase.listener.cancelled',
+            { code: err.code },
+            'warning'
+          );
           settlePendingPurchaseRef.current('cancelled');
           return;
         }
+        traceAppleIapDebug(
+          debugSessionId,
+          'purchase.listener.error',
+          { code: err.code, message: err.message },
+          'error'
+        );
         setError(
           isAppleAlreadyOwnedPurchaseError(err)
             ? APPLE_RESTORE_EXISTING_PURCHASE_MESSAGE
@@ -275,18 +340,33 @@ export function useAppleIapSubscription({
         errorSub,
       };
       setPurchaseListenersReady(true);
+      traceAppleIapDebug(
+        getStartupAppleIapDebugSession(),
+        'storekit.listeners.attached'
+      );
       setError((currentError) =>
         currentError === APPLE_PURCHASE_LISTENERS_NOT_READY_MESSAGE ? null : currentError
       );
       return true;
-    } catch {
+    } catch (err) {
       resetPurchaseListenerState();
+      traceAppleIapDebug(
+        getStartupAppleIapDebugSession(),
+        'storekit.listeners.attach_failed',
+        { error: err instanceof Error ? err.message : String(err) },
+        'error'
+      );
       if (!hasStripeEntitlementRef.current) {
         setError(APPLE_PURCHASE_LISTENERS_NOT_READY_MESSAGE);
       }
       return false;
     }
-  }, [resetPurchaseListenerState]);
+  }, [
+    getActiveAppleIapDebugSession,
+    getStartupAppleIapDebugSession,
+    resetPurchaseListenerState,
+    traceAppleIapDebug,
+  ]);
   const pendingPurchaseRef = useRef<{
     phase: 'verifying' | 'waiting_for_storekit';
     resolve: (result: PurchaseResult) => void;
@@ -512,7 +592,14 @@ export function useAppleIapSubscription({
   const refresh = useCallback(async (
     options: FetchSubscriptionStatusOptions = {}
   ) => {
+    const debugSessionId = getStartupAppleIapDebugSession();
     if (!shouldEnable || !userId) {
+      traceAppleIapDebug(
+        debugSessionId,
+        'subscription.refresh.skipped',
+        { shouldEnable, hasUserId: Boolean(userId) },
+        'warning'
+      );
       setSubscription(null);
       setAppAccountToken(null);
       appAccountTokenRef.current = null;
@@ -524,14 +611,39 @@ export function useAppleIapSubscription({
     }
 
     setChecking(true);
+    traceAppleIapDebug(debugSessionId, 'subscription.refresh.start', {
+      live: options.live === true,
+      hasWalletAddress: Boolean(walletAddress),
+      hasSignMessage: Boolean(signMessage),
+    });
     try {
       const entitlement = await fetchBestServerEntitlement(options);
       applyEntitlementResponse(entitlement);
+      traceAppleIapDebug(debugSessionId, 'subscription.refresh.ok', {
+        provider: entitlement?.provider,
+        status: entitlement?.status,
+        tier: entitlement?.tier,
+        hasSubscription:
+          entitlement?.has_subscription ?? entitlement?.hasSubscription,
+        hasAppleContext: Boolean(entitlement?.appleIapContext),
+      });
       setError(null);
     } catch (err: any) {
       const { message: appleBillingErrorMessage, parsedError } =
         resolveAppleBillingApiError(err);
       applyFallbackAppleProductIds();
+      traceAppleIapDebug(
+        debugSessionId,
+        'subscription.refresh.error',
+        {
+          message: appleBillingErrorMessage ?? err?.message,
+          code: parsedError?.code,
+          retryable: parsedError?.retryable,
+          verificationStatus: parsedError?.verificationStatus,
+          status: err?.status,
+        },
+        'error'
+      );
       setError(
         appleBillingErrorMessage ?? err?.message ?? 'Unable to load subscription status'
       );
@@ -541,9 +653,13 @@ export function useAppleIapSubscription({
   }, [
     shouldEnable,
     userId,
+    walletAddress,
+    signMessage,
     fetchBestServerEntitlement,
     applyEntitlementResponse,
     applyFallbackAppleProductIds,
+    getStartupAppleIapDebugSession,
+    traceAppleIapDebug,
   ]);
 
   const openStripePortal = useCallback(async () => {
@@ -626,7 +742,11 @@ export function useAppleIapSubscription({
     let cancelled = false;
 
     const connect = async () => {
+      const debugSessionId = getStartupAppleIapDebugSession();
       if (connectionStateRef.current === 'connected' || connectionStateRef.current === 'connecting') {
+        traceAppleIapDebug(debugSessionId, 'storekit.connect.skipped', {
+          connectionState: connectionStateRef.current,
+        });
         return;
       }
 
@@ -635,6 +755,10 @@ export function useAppleIapSubscription({
       for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
         try {
           setConnectionState('connecting');
+          traceAppleIapDebug(debugSessionId, 'storekit.connect.start', {
+            attempt: attempt + 1,
+            maxAttempts,
+          });
           await initConnection();
 
           if (cancelled) {
@@ -646,6 +770,10 @@ export function useAppleIapSubscription({
           setConnectionState('connected');
           attachPurchaseListeners();
           setStoreKitReady(true);
+          traceAppleIapDebug(debugSessionId, 'storekit.connect.ok', {
+            attempt: attempt + 1,
+            purchaseListenersReady: listenerStateRef.current.attached,
+          });
           setError((currentError) =>
             currentError === 'Failed to connect to App Store' ? null : currentError
           );
@@ -653,6 +781,15 @@ export function useAppleIapSubscription({
         } catch (err) {
           setConnectionState('idle');
           setStoreKitReady(false);
+          traceAppleIapDebug(
+            debugSessionId,
+            'storekit.connect.error',
+            {
+              attempt: attempt + 1,
+              message: err instanceof Error ? err.message : String(err),
+            },
+            'error'
+          );
 
           if (cancelled) {
             return;
@@ -688,8 +825,10 @@ export function useAppleIapSubscription({
   }, [
     attachPurchaseListeners,
     canUseApplePurchaseFlow,
+    getStartupAppleIapDebugSession,
     resetPurchaseListenerState,
     setConnectionState,
+    traceAppleIapDebug,
   ]);
 
   useEffect(() => {
@@ -702,8 +841,15 @@ export function useAppleIapSubscription({
     }
 
     const loadProducts = async () => {
+      const debugSessionId = getStartupAppleIapDebugSession();
       if (appleBillingBackendError) {
         setProductCatalog([]);
+        traceAppleIapDebug(
+          debugSessionId,
+          'products.load.blocked_backend',
+          { message: appleBillingBackendError },
+          'error'
+        );
         if (!hasStripeEntitlementRef.current) {
           setError(appleBillingBackendError);
         }
@@ -712,6 +858,12 @@ export function useAppleIapSubscription({
 
       if (approvedProductIds.length === 0) {
         setProductCatalog([]);
+        traceAppleIapDebug(
+          debugSessionId,
+          'products.load.no_approved_ids',
+          null,
+          'warning'
+        );
         if (!hasStripeEntitlementRef.current) {
           setError(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
         }
@@ -719,6 +871,9 @@ export function useAppleIapSubscription({
       }
 
       try {
+        traceAppleIapDebug(debugSessionId, 'products.load.start', {
+          approvedProductIds,
+        });
         const storeProducts = await fetchProducts({
           skus: [...approvedProductIds],
           type: 'subs',
@@ -733,6 +888,12 @@ export function useAppleIapSubscription({
         );
         const nextProductCatalog = buildSubscriptionProductCatalog(appleProducts);
         setProductCatalog(nextProductCatalog);
+        traceAppleIapDebug(debugSessionId, 'products.load.ok', {
+          storeProductCount: storeProducts?.length ?? 0,
+          approvedStoreProductCount: appleProducts.length,
+          catalogCount: nextProductCatalog.length,
+          productIds: nextProductCatalog.map((product) => product.productId),
+        });
         if (nextProductCatalog.length === 0) {
           if (!hasStripeEntitlementRef.current) {
             setError(APPLE_PRODUCTS_UNAVAILABLE_MESSAGE);
@@ -742,7 +903,13 @@ export function useAppleIapSubscription({
         setError((currentError) =>
           currentError === APPLE_PRODUCTS_UNAVAILABLE_MESSAGE ? null : currentError
         );
-      } catch {
+      } catch (err) {
+        traceAppleIapDebug(
+          debugSessionId,
+          'products.load.error',
+          { message: err instanceof Error ? err.message : String(err) },
+          'error'
+        );
         if (!hasStripeEntitlementRef.current) {
           setError('Failed to load App Store products');
         }
@@ -754,23 +921,62 @@ export function useAppleIapSubscription({
     appleBillingBackendError,
     approvedProductIds,
     canUseApplePurchaseFlow,
+    getStartupAppleIapDebugSession,
     hasResolvedAppleProductIds,
     storeKitReady,
+    traceAppleIapDebug,
   ]);
 
   const handlePurchaseVerification = useCallback(
     async (purchase: Purchase) => {
+      const debugSessionId = getActiveAppleIapDebugSession(
+        'purchase.verify.received',
+        {
+          productId: purchase.productId,
+          transactionDate: purchase.transactionDate,
+          environment: getRawApplePurchaseEnvironment(purchase),
+        }
+      );
+      traceAppleIapDebug(debugSessionId, 'purchase.verify.received', {
+        productId: purchase.productId,
+        transactionDate: purchase.transactionDate,
+        environment: getRawApplePurchaseEnvironment(purchase),
+      });
+
       if (!shouldEnable || !userId || !walletAddress || !signMessage) {
+        traceAppleIapDebug(
+          debugSessionId,
+          'purchase.verify.skipped_missing_auth',
+          {
+            shouldEnable,
+            hasUserId: Boolean(userId),
+            hasWalletAddress: Boolean(walletAddress),
+            hasSignMessage: Boolean(signMessage),
+          },
+          'error'
+        );
         return;
       }
 
       if (purchaseProcessingRef.current) {
+        traceAppleIapDebug(
+          debugSessionId,
+          'purchase.verify.skipped_in_flight',
+          null,
+          'warning'
+        );
         return;
       }
 
       beginPendingPurchaseVerification();
 
       if (hasStripeEntitlement) {
+        traceAppleIapDebug(
+          debugSessionId,
+          'purchase.verify.skipped_stripe_entitlement',
+          null,
+          'warning'
+        );
         settlePendingPurchase('success');
         try {
           await finishTransaction({ purchase, isConsumable: false });
@@ -779,6 +985,12 @@ export function useAppleIapSubscription({
       }
 
       if (appleBillingConfigError) {
+        traceAppleIapDebug(
+          debugSessionId,
+          'purchase.verify.blocked_config',
+          { message: appleBillingConfigError },
+          'error'
+        );
         setError(appleBillingConfigError);
         settlePendingPurchase('error');
         return;
@@ -793,6 +1005,11 @@ export function useAppleIapSubscription({
           DEFAULT_APPLE_ENVIRONMENT
         );
         const token = appAccountTokenRef.current ?? undefined;
+        traceAppleIapDebug(debugSessionId, 'purchase.verify.prepare_jws', {
+          productId: purchase.productId,
+          verificationEnvironment,
+          hasAppAccountToken: Boolean(token),
+        });
 
         // The backend validates StoreKit 2 JWS blobs; `purchaseToken` on iOS is
         // the legacy Base64 receipt, so we always fetch the signed transaction by ID.
@@ -807,6 +1024,11 @@ export function useAppleIapSubscription({
         }
 
         const signedTransaction = await getTransactionJwsIOS(storeKitSku);
+        traceAppleIapDebug(debugSessionId, 'purchase.verify.jws_loaded', {
+          productId: storeKitSku,
+          hasSignedTransaction: Boolean(signedTransaction),
+          jwsPartCount: signedTransaction?.split('.').length ?? 0,
+        });
 
         if (!signedTransaction || signedTransaction.split('.').length !== 3) {
           throw new Error(
@@ -814,7 +1036,10 @@ export function useAppleIapSubscription({
           );
         }
 
-
+        traceAppleIapDebug(debugSessionId, 'purchase.verify.request.start', {
+          productId: purchase.productId,
+          verificationEnvironment,
+        });
         const entitlement = await verifyApplePurchase({
           userId,
           walletAddress,
@@ -823,17 +1048,33 @@ export function useAppleIapSubscription({
           signedTransaction,
           productId: purchase.productId,
           appAccountToken: token,
+          debugSessionId,
+          debugStep: 'purchase.verify.request',
+        });
+        traceAppleIapDebug(debugSessionId, 'purchase.verify.request.ok', {
+          provider: entitlement.provider,
+          status: entitlement.status,
+          tier: entitlement.tier,
+          hasSubscription:
+            entitlement.has_subscription ?? entitlement.hasSubscription,
         });
 
         const verificationOutcome = await confirmPaidServerEntitlement(entitlement);
         await finishTransaction({ purchase, isConsumable: false });
 
         if (verificationOutcome === 'confirmed_paid') {
+          traceAppleIapDebug(debugSessionId, 'purchase.verify.confirmed_paid');
           setError(null);
           settlePendingPurchase('success');
           return;
         }
 
+        traceAppleIapDebug(
+          debugSessionId,
+          'purchase.verify.sync_pending',
+          null,
+          'warning'
+        );
         setError(APPLE_PURCHASE_SYNC_PENDING_MESSAGE);
         settlePendingPurchase('error');
         return;
@@ -855,6 +1096,12 @@ export function useAppleIapSubscription({
               applyEntitlementResponse(latestEntitlement);
             } catch {}
 
+            traceAppleIapDebug(
+              debugSessionId,
+              'purchase.verify.app_account_token_mismatch',
+              null,
+              'error'
+            );
             setError(APPLE_CONTEXT_LOADING_MESSAGE);
             settlePendingPurchase('error');
             return;
@@ -869,15 +1116,32 @@ export function useAppleIapSubscription({
             const latestStatus =
               mapEntitlementToSubscriptionStatus(latestEntitlement);
             if (latestStatus.hasSubscription) {
+              traceAppleIapDebug(debugSessionId, 'purchase.verify.conflict_refresh_paid');
               setError(null);
               settlePendingPurchase('success');
             } else {
+              traceAppleIapDebug(
+                debugSessionId,
+                'purchase.verify.conflict_refresh_unpaid',
+                {
+                  provider: latestStatus.provider,
+                  status: latestStatus.status,
+                  tier: latestStatus.tier,
+                },
+                'error'
+              );
               setError(
                 'Subscription status changed while this purchase was processing. Please review the latest billing options.'
               );
               settlePendingPurchase('error');
             }
           } catch (refreshError: any) {
+            traceAppleIapDebug(
+              debugSessionId,
+              'purchase.verify.conflict_refresh_error',
+              { message: refreshError?.message },
+              'error'
+            );
             setError(refreshError?.message || 'Failed to refresh subscription state');
             settlePendingPurchase('error');
           }
@@ -888,6 +1152,17 @@ export function useAppleIapSubscription({
             try {
               await refresh();
             } catch {}
+            traceAppleIapDebug(
+              debugSessionId,
+              'purchase.verify.retryable_error',
+              {
+                message: appleBillingErrorMessage ?? err?.message,
+                code: parsedError.code,
+                verificationStatus: parsedError.verificationStatus,
+                status: err.status,
+              },
+              'error'
+            );
             setError(
               appleBillingErrorMessage ??
                 'Apple server verification is temporarily unavailable. Please try again shortly.'
@@ -896,6 +1171,17 @@ export function useAppleIapSubscription({
             return;
           }
         }
+        traceAppleIapDebug(
+          debugSessionId,
+          'purchase.verify.error',
+          {
+            message: appleBillingErrorMessage ?? err?.message,
+            code: parsedError?.code,
+            verificationStatus: parsedError?.verificationStatus,
+            status: err?.status,
+          },
+          'error'
+        );
         setError(
           appleBillingErrorMessage ?? err?.message ?? 'Purchase verification failed'
         );
@@ -915,10 +1201,12 @@ export function useAppleIapSubscription({
       hasStripeEntitlement,
       confirmPaidServerEntitlement,
       beginPendingPurchaseVerification,
+      getActiveAppleIapDebugSession,
       applyEntitlementResponse,
       fetchBestServerEntitlement,
       persistResolvedAppAccountToken,
       refresh,
+      traceAppleIapDebug,
     ]
   );
 
@@ -927,11 +1215,19 @@ export function useAppleIapSubscription({
   }, [handlePurchaseVerification]);
 
   const replayAvailablePurchases = useCallback(async () => {
+    const debugSessionId = getActiveAppleIapDebugSession(
+      'restore.replay.start'
+    );
     const purchases = await getAvailablePurchases();
     const approvedProductIdSet = new Set(approvedProductIds);
     const matching = purchases.filter((purchase) =>
       approvedProductIdSet.has(purchase.productId)
     );
+    traceAppleIapDebug(debugSessionId, 'restore.replay.available_purchases', {
+      purchaseCount: purchases.length,
+      matchingCount: matching.length,
+      approvedProductIds,
+    });
 
     if (!matching.length) {
       return false;
@@ -962,12 +1258,22 @@ export function useAppleIapSubscription({
     }
 
     return true;
-  }, [approvedProductIds, handlePurchaseVerification, subscription]);
+  }, [
+    approvedProductIds,
+    getActiveAppleIapDebugSession,
+    handlePurchaseVerification,
+    subscription,
+    traceAppleIapDebug,
+  ]);
 
   const recoverAlreadyOwnedPurchase = useCallback(
     async (
       existingPurchaseResultPromise?: Promise<PurchaseResult>
     ): Promise<PurchaseResult> => {
+      const debugSessionId = getActiveAppleIapDebugSession(
+        'already_owned.recovery.start'
+      );
+      traceAppleIapDebug(debugSessionId, 'already_owned.recovery.start');
       setError(APPLE_RESTORE_EXISTING_PURCHASE_MESSAGE);
 
       const replayResultPromise = pendingPurchaseRef.current
@@ -976,6 +1282,9 @@ export function useAppleIapSubscription({
 
       try {
         const replayedPurchase = await replayAvailablePurchases();
+        traceAppleIapDebug(debugSessionId, 'already_owned.recovery.replayed', {
+          replayedPurchase,
+        });
 
         if (replayedPurchase) {
           const replayOutcome = await replayResultPromise;
@@ -994,10 +1303,26 @@ export function useAppleIapSubscription({
         const latestStatus = mapEntitlementToSubscriptionStatus(latestEntitlement);
 
         if (latestStatus.hasSubscription) {
+          traceAppleIapDebug(debugSessionId, 'already_owned.recovery.ok', {
+            provider: latestStatus.provider,
+            status: latestStatus.status,
+            tier: latestStatus.tier,
+          });
           setError(null);
           return 'success';
         }
 
+        traceAppleIapDebug(
+          debugSessionId,
+          'already_owned.recovery.no_paid_entitlement',
+          {
+            provider: latestStatus.provider,
+            status: latestStatus.status,
+            tier: latestStatus.tier,
+            replayedPurchase,
+          },
+          'error'
+        );
         setError(
           replayedPurchase
             ? APPLE_PURCHASE_SYNC_PENDING_MESSAGE
@@ -1009,6 +1334,12 @@ export function useAppleIapSubscription({
         await replayResultPromise;
         const { message: appleBillingErrorMessage } =
           resolveAppleBillingApiError(restoreError);
+        traceAppleIapDebug(
+          debugSessionId,
+          'already_owned.recovery.error',
+          { message: appleBillingErrorMessage ?? restoreError?.message },
+          'error'
+        );
         setError(
           appleBillingErrorMessage ??
             restoreError?.message ??
@@ -1020,8 +1351,10 @@ export function useAppleIapSubscription({
     [
       applyEntitlementResponse,
       fetchBestServerEntitlement,
+      getActiveAppleIapDebugSession,
       replayAvailablePurchases,
       settlePendingPurchase,
+      traceAppleIapDebug,
       waitForPurchaseResult,
     ]
   );
@@ -1109,6 +1442,16 @@ export function useAppleIapSubscription({
       }
 
       if (!token) {
+        beginPurchaseAppleIapDebugSession(
+          'purchase.request.missing_context',
+          {
+            tier,
+            productId,
+            storeKitReady,
+            purchaseListenersReady,
+          },
+          'error'
+        );
         setError(APPLE_CONTEXT_LOADING_MESSAGE);
         return 'error';
       }
@@ -1116,6 +1459,17 @@ export function useAppleIapSubscription({
       setLoading(true);
       setError(null);
       lastPurchaseErrorRef.current = null;
+      const debugSessionId = beginPurchaseAppleIapDebugSession(
+        'purchase.request.start',
+        {
+          tier,
+          productId,
+          hasAppAccountToken: Boolean(token),
+          storeKitReady,
+          purchaseListenersReady,
+          productCatalogCount: productCatalog.length,
+        }
+      );
       const purchaseResultPromise = waitForPurchaseResult();
 
       try {
@@ -1129,7 +1483,16 @@ export function useAppleIapSubscription({
             },
           },
         });
+        traceAppleIapDebug(debugSessionId, 'purchase.request.dispatched', {
+          productId,
+        });
         const outcome = await purchaseResultPromise;
+        traceAppleIapDebug(
+          debugSessionId,
+          'purchase.request.outcome',
+          { outcome },
+          outcome === 'success' ? 'info' : 'warning'
+        );
         if (
           outcome === 'error' &&
           isAppleAlreadyOwnedPurchaseError(lastPurchaseErrorRef.current)
@@ -1139,14 +1502,32 @@ export function useAppleIapSubscription({
         return outcome;
       } catch (err: any) {
         if (err?.code === 'E_USER_CANCELLED') {
+          traceAppleIapDebug(
+            debugSessionId,
+            'purchase.request.cancelled',
+            { code: err.code },
+            'warning'
+          );
           settlePendingPurchase('cancelled');
           await purchaseResultPromise;
           return 'cancelled';
         }
         if (isAppleAlreadyOwnedPurchaseError(err)) {
+          traceAppleIapDebug(
+            debugSessionId,
+            'purchase.request.already_owned',
+            { code: err?.code, message: err?.message },
+            'warning'
+          );
           return await recoverAlreadyOwnedPurchase(purchaseResultPromise);
         }
         settlePendingPurchase('error');
+        traceAppleIapDebug(
+          debugSessionId,
+          'purchase.request.error',
+          { code: err?.code, message: err?.message },
+          'error'
+        );
         setError(err?.message || 'Unable to start purchase');
         await purchaseResultPromise;
         return 'error';
@@ -1164,11 +1545,13 @@ export function useAppleIapSubscription({
       hasResolvedAppleProductIds,
       purchaseListenersReady,
       productCatalog,
+      beginPurchaseAppleIapDebugSession,
       recoverAlreadyOwnedPurchase,
       settlePendingPurchase,
       storeKitReady,
       refresh,
       subscription,
+      traceAppleIapDebug,
       waitForPurchaseResult,
     ]
   );
@@ -1206,7 +1589,19 @@ export function useAppleIapSubscription({
       return;
     }
 
+    const debugSessionId = beginPurchaseAppleIapDebugSession('restore.start', {
+      hasStripeEntitlement,
+      storeKitReady,
+      purchaseListenersReady,
+    });
+
     if (appleBillingConfigError) {
+      traceAppleIapDebug(
+        debugSessionId,
+        'restore.blocked_config',
+        { message: appleBillingConfigError },
+        'error'
+      );
       setError(appleBillingConfigError);
       throw new Error(appleBillingConfigError);
     }
@@ -1217,8 +1612,15 @@ export function useAppleIapSubscription({
     try {
       await replayAvailablePurchases();
       await refresh({ live: true });
+      traceAppleIapDebug(debugSessionId, 'restore.ok');
     } catch (err: any) {
       const { message: appleBillingErrorMessage } = resolveAppleBillingApiError(err);
+      traceAppleIapDebug(
+        debugSessionId,
+        'restore.error',
+        { message: appleBillingErrorMessage ?? err?.message },
+        'error'
+      );
       setError(appleBillingErrorMessage ?? err?.message ?? 'Restore failed');
       throw err;
     } finally {
@@ -1231,6 +1633,10 @@ export function useAppleIapSubscription({
     refresh,
     hasStripeEntitlement,
     replayAvailablePurchases,
+    beginPurchaseAppleIapDebugSession,
+    purchaseListenersReady,
+    storeKitReady,
+    traceAppleIapDebug,
   ]);
 
   const legacyStatus: SubscriptionStatus = useMemo(() => {
@@ -1253,6 +1659,7 @@ export function useAppleIapSubscription({
       loading: false,
       checking: false,
       error: null,
+      appleIapDebugLabel: formatAppleIapDebugLabel(appleIapDebugState),
       provider: 'unknown',
       status: defaultStatus,
       isLoading: false,
@@ -1270,6 +1677,7 @@ export function useAppleIapSubscription({
     loading,
     checking,
     error,
+    appleIapDebugLabel: formatAppleIapDebugLabel(appleIapDebugState),
     provider: hasStripeEntitlement
       ? 'stripe'
       : subscription?.hasSubscription

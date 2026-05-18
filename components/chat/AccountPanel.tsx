@@ -116,6 +116,7 @@ export function AccountPanel({
   const { deleteAllChats, exportEncryptedChatArchive } = useChatHistoryContext();
   const { themeMode, setThemeMode } = useTheme();
   const {
+    appleIapDebugLabel,
     error: billingError,
     status: subscriptionStatus,
     checking,
@@ -762,6 +763,11 @@ export function AccountPanel({
                 <Text style={[styles.providerNoticeText, { color: textSecondary }]}>
                   {billingError}
                 </Text>
+                {appleIapDebugLabel ? (
+                  <Text style={[styles.providerNoticeMeta, { color: textTertiary }]}>
+                    {appleIapDebugLabel}
+                  </Text>
+                ) : null}
               </View>
             ) : null}
 
@@ -1165,6 +1171,10 @@ const styles = StyleSheet.create({
   providerNoticeText: {
     fontSize: 14,
     lineHeight: 20,
+  },
+  providerNoticeMeta: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   themeRow: {
     gap: 10,

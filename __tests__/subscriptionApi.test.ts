@@ -317,6 +317,8 @@ describe('subscription api helpers', () => {
         signedTransaction: 'a.b.c',
         productId: 'pryv.basic',
         appAccountToken: 'token-123',
+        debugSessionId: 'iap-purchase-test',
+        debugStep: 'purchase.verify.request',
       });
 
       expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -331,6 +333,7 @@ describe('subscription api helpers', () => {
         'x-auth-sig': 'signature',
         'x-pryv-tee-auth-message': expect.stringContaining('action=apple_iap_verify'),
         'x-pryv-tee-auth-signature': 'signature',
+        'x-apple-iap-debug-session': 'iap-purchase-test',
       });
       expect(JSON.parse(String(requestInit?.body))).toMatchObject({
         userId: 'user-hash',
@@ -340,6 +343,8 @@ describe('subscription api helpers', () => {
         signedTransaction: 'a.b.c',
         productId: 'pryv.basic',
         appAccountToken: 'token-123',
+        debugSessionId: 'iap-purchase-test',
+        debugStep: 'purchase.verify.request',
       });
     } finally {
       global.fetch = originalFetch;

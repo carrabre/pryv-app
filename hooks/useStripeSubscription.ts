@@ -62,6 +62,7 @@ export interface UseSubscriptionReturn {
   loading: boolean;
   checking: boolean;
   error: string | null;
+  appleIapDebugLabel?: string | null;
   provider: 'stripe' | 'apple' | 'unknown';
   productCatalog: readonly SubscriptionProduct[];
   
@@ -404,6 +405,7 @@ export function useStripeSubscription({
     loading,
     checking,
     error,
+    appleIapDebugLabel: null,
     provider: resolvedProvider,
     productCatalog: SUBSCRIPTION_PRODUCTS,
     

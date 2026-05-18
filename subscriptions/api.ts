@@ -261,6 +261,8 @@ export interface VerifyApplePurchaseRequest {
   signedTransaction: string;
   productId: string;
   appAccountToken?: string;
+  debugSessionId?: string;
+  debugStep?: string;
 }
 
 export const getAppAccountTokenStorageKey = (userId: string) =>
@@ -589,6 +591,8 @@ export async function verifyApplePurchase(
     signedTransaction: payload.signedTransaction,
     productId: payload.productId,
     appAccountToken: payload.appAccountToken,
+    debugSessionId: payload.debugSessionId,
+    debugStep: payload.debugStep,
   };
 
   const { response, payload: json } = await fetchJsonWithTimeout<SubscriptionStatusResponse>({
@@ -603,6 +607,9 @@ export async function verifyApplePurchase(
           authMessage,
           signature
         ) as Record<string, string>),
+        ...(payload.debugSessionId
+          ? { 'x-apple-iap-debug-session': payload.debugSessionId }
+          : {}),
       },
       body: JSON.stringify(body),
     },
