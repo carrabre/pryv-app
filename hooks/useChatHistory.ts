@@ -666,7 +666,7 @@ export function useChatHistory(
     async (resolvedUserId: string): Promise<ChatSummary[]> => {
       const { url, headers } = await buildSignedQueryUrl(
         '/chat-history',
-        { userId: resolvedUserId },
+        { userId: resolvedUserId, legacyMigration: '1' },
         'chat_history_read'
       );
       const res = await fetch(url, {
@@ -732,7 +732,7 @@ export function useChatHistory(
     async (resolvedUserId: string, chatId: string): Promise<ChatPayload | null> => {
       const { url, headers } = await buildSignedQueryUrl(
         '/chat',
-        { userId: resolvedUserId, chatId },
+        { userId: resolvedUserId, chatId, legacyMigration: '1' },
         'chat_read'
       );
       const res = await fetch(url, {
