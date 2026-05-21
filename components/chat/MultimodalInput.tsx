@@ -36,13 +36,12 @@ import { PiiInlinePreview } from '@/components/chat/PiiInlinePreview';
 import type { Gpt54ReasoningEffort } from '@/lib/ai/reasoning';
 import { pickFiles, pickImages, pickVideos, takePhoto, type Attachment, type PickResult } from '@/utils/attachments';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
+import { BRAND_GRADIENT_LOCATIONS, buildBrandGradientColors } from '@/utils/gradients';
 import type { ChatStatus } from '@/hooks/useChat';
 import { useSpeechToText } from '@/hooks/useSpeechToText';
 import type { PiiPreviewKnobs, PiiPreviewResponse, PromptRequestBase } from '@/lib/pii/types';
 import type { PiiSettings } from '@/constants/pii';
 import type { ModelId } from '@/constants/models';
-
-const BRAND_GRADIENT_LOCATIONS = [0, 0.5, 1] as const;
 
 export interface MultimodalPreviewState {
   preview: PiiPreviewResponse | null;
@@ -108,6 +107,11 @@ function ComposerCornerButton({
   const brandGradientStart = useThemeColor({}, 'brandGradientStart');
   const brandGradientMid = useThemeColor({}, 'brandGradientMid');
   const brandGradientEnd = useThemeColor({}, 'brandGradientEnd');
+  const brandGradientColors = buildBrandGradientColors(
+    brandGradientStart,
+    brandGradientMid,
+    brandGradientEnd
+  );
 
   return (
     <Pressable
@@ -125,7 +129,7 @@ function ComposerCornerButton({
     >
       {active && !disabled ? (
         <LinearGradient
-          colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
+          colors={brandGradientColors}
           locations={BRAND_GRADIENT_LOCATIONS}
           start={{ x: 0, y: 0.5 }}
           end={{ x: 1, y: 0.5 }}
@@ -176,6 +180,11 @@ export function MultimodalInput({
   const brandGradientStart = useThemeColor({}, 'brandGradientStart');
   const brandGradientMid = useThemeColor({}, 'brandGradientMid');
   const brandGradientEnd = useThemeColor({}, 'brandGradientEnd');
+  const brandGradientColors = buildBrandGradientColors(
+    brandGradientStart,
+    brandGradientMid,
+    brandGradientEnd
+  );
   const glass = useThemeColor({}, 'glass');
   const glassStrong = useThemeColor({}, 'glassStrong');
   const glassBorder = useThemeColor({}, 'glassBorder');
@@ -386,7 +395,7 @@ export function MultimodalInput({
   return (
     <View style={styles.container}>
       <LinearGradient
-        colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
+        colors={brandGradientColors}
         locations={BRAND_GRADIENT_LOCATIONS}
         start={{ x: 0, y: 0.35 }}
         end={{ x: 1, y: 0.7 }}

@@ -17,8 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { LottieLoading } from '@/components/LottieLoading';
 import { hapticLight, hapticMedium, hapticHeavy } from '@/utils/haptics';
-
-const BRAND_GRADIENT_LOCATIONS = [0, 0.5, 1] as const;
+import { BRAND_GRADIENT_LOCATIONS, buildBrandGradientColors } from '@/utils/gradients';
 
 export type ButtonVariant =
   | 'default'
@@ -73,6 +72,11 @@ export function Button({
   const brandGradientStart = useThemeColor({}, 'brandGradientStart');
   const brandGradientMid = useThemeColor({}, 'brandGradientMid');
   const brandGradientEnd = useThemeColor({}, 'brandGradientEnd');
+  const brandGradientColors = buildBrandGradientColors(
+    brandGradientStart,
+    brandGradientMid,
+    brandGradientEnd
+  );
   const glass = useThemeColor({}, 'glass');
   const glassBorder = useThemeColor({}, 'glassBorder');
 
@@ -162,7 +166,7 @@ export function Button({
     if (variant === 'default' && !(disabled || loading)) {
       return (
         <LinearGradient
-          colors={[brandGradientStart, brandGradientMid, brandGradientEnd]}
+          colors={brandGradientColors}
           locations={BRAND_GRADIENT_LOCATIONS}
           start={{ x: 0, y: 0.4 }}
           end={{ x: 1, y: 0.6 }}
