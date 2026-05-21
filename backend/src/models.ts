@@ -109,6 +109,10 @@ export function normalizeReasoningConfig(reasoning: unknown): ReasoningConfig | 
     return undefined;
   }
 
+  if (effort === 'none') {
+    return undefined;
+  }
+
   return { effort };
 }
 
@@ -162,8 +166,19 @@ export function normalizeSupportedModelSelection(
     };
   }
 
+  const effort =
+    typeof reasoning === 'object' && reasoning !== null && !Array.isArray(reasoning)
+      ? (reasoning as { effort?: unknown }).effort
+      : undefined;
   const normalizedReasoning = normalizeReasoningConfig(reasoning);
   if (!normalizedReasoning) {
+    if (effort === 'none') {
+      return {
+        modelId: normalizedModelId,
+        invalidReasoning: false,
+      };
+    }
+
     return {
       modelId: normalizedModelId,
       invalidReasoning: true,

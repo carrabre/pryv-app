@@ -127,4 +127,58 @@ describe('streamNdjson transport errors', () => {
       value: undefined,
     });
   });
+
+  it('preserves backend error details on non-OK HTTP responses', async () => {
+    class FakeXMLHttpRequest {
+      onerror: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      onprogress: (() => void) | null = null;
+      onreadystatechange: (() => void) | null = null;
+      ontimeout: (() => void) | null = null;
+      responseType = '';
+      responseText = JSON.stringify({
+        error: {
+          code: 'UPSTREAM_GENERATION_FAILED',
+          message: 'Unsupported reasoning effort',
+          requestId: 'req_123',
+          jobId: 'job_123',
+        },
+      });
+      readyState = 4;
+      status = 500;
+      statusText = 'Internal Server Error';
+
+      open() {}
+
+      setRequestHeader() {}
+
+      addEventListener() {}
+
+      abort() {}
+
+      send() {
+        setTimeout(() => {
+          this.onload?.();
+        }, 0);
+      }
+    }
+
+    global.XMLHttpRequest = FakeXMLHttpRequest as unknown as typeof XMLHttpRequest;
+
+    await expect(
+      (async () => {
+        for await (const _chunk of streamNdjson('https://example.com/prompt')) {
+          // no-op
+        }
+      })()
+    ).rejects.toMatchObject({
+      name: 'NdjsonHttpError',
+      status: 500,
+      statusCode: 500,
+      code: 'UPSTREAM_GENERATION_FAILED',
+      rawMessage: 'Unsupported reasoning effort',
+      requestId: 'req_123',
+      jobId: 'job_123',
+    });
+  });
 });

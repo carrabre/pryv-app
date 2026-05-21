@@ -40,6 +40,10 @@ export function normalizeReasoningConfig(reasoning: unknown): ReasoningConfig | 
     return undefined;
   }
 
+  if (effort === 'none') {
+    return undefined;
+  }
+
   return { effort };
 }
 
@@ -97,5 +101,9 @@ export function buildReasoningConfig(
     typeof modelId === 'string' && modelId.trim().length > 0 ? modelId : DEFAULT_MODEL
   );
 
-  return isGptReasoningModelId(resolvedModelId) ? { effort } : undefined;
+  if (!isGptReasoningModelId(resolvedModelId) || effort === 'none') {
+    return undefined;
+  }
+
+  return { effort };
 }

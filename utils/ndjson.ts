@@ -12,9 +12,13 @@ export interface NdjsonStreamMeta {
 export interface NdjsonHttpError extends Error {
   name: 'NdjsonHttpError';
   status: number;
+  statusCode?: number;
   statusText: string;
   responseText: string;
+  rawMessage?: string;
   code?: string;
+  requestId?: string;
+  jobId?: string;
   subscriptionRequired?: boolean;
   uiState?: string;
 }
@@ -29,18 +33,50 @@ export interface NdjsonTransportError extends Error {
   recoverable: boolean;
 }
 
+const readTrimmedString = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed || undefined;
+};
+
 const buildHttpError = (status: number, statusText: string, responseText: string): NdjsonHttpError => {
   const error = new Error(`HTTP ${status}: ${statusText}`) as NdjsonHttpError;
   error.name = 'NdjsonHttpError';
   error.status = status;
+  error.statusCode = status;
   error.statusText = statusText;
   error.responseText = responseText;
 
   try {
     const payload = JSON.parse(responseText || '{}') as any;
-    if (typeof payload?.code === 'string') {
-      error.code = payload.code;
-    }
+    const payloadError = payload?.error;
+    const payloadErrorMessage =
+      typeof payloadError === 'string'
+        ? payloadError
+        : payloadError && typeof payloadError === 'object'
+          ? payloadError.message
+          : undefined;
+    const payloadErrorCode =
+      payloadError && typeof payloadError === 'object' ? payloadError.code : undefined;
+    error.rawMessage =
+      readTrimmedString(payloadErrorMessage) ||
+      readTrimmedString(payload?.message) ||
+      readTrimmedString(payload?.cause);
+    error.code = readTrimmedString(payload?.code) || readTrimmedString(payloadErrorCode);
+    error.requestId =
+      readTrimmedString(payload?.requestId) ||
+      readTrimmedString(payload?.request_id) ||
+      (payloadError && typeof payloadError === 'object'
+        ? readTrimmedString(payloadError.requestId) || readTrimmedString(payloadError.request_id)
+        : undefined);
+    error.jobId =
+      readTrimmedString(payload?.jobId) ||
+      readTrimmedString(payload?.job_id) ||
+      (payloadError && typeof payloadError === 'object'
+        ? readTrimmedString(payloadError.jobId) || readTrimmedString(payloadError.job_id)
+        : undefined);
     if (typeof payload?.subscription_required === 'boolean') {
       error.subscriptionRequired = payload.subscription_required;
     }

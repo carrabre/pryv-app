@@ -28,6 +28,8 @@ describe('GPT reasoning helpers', () => {
 
     expect(getGpt54ReasoningEffort('gpt-5.5')).toBe('none');
     expect(buildReasoningConfig('claude-sonnet-4-6', 'high')).toBeUndefined();
+    expect(buildReasoningConfig('gpt-5.5', 'none')).toBeUndefined();
+    expect(buildReasoningConfig('gpt-5.4', 'none')).toBeUndefined();
     expect(buildReasoningConfig('gpt-5.5', 'medium')).toEqual({ effort: 'medium' });
     expect(buildReasoningConfig('gpt-5.4', 'medium')).toEqual({ effort: 'medium' });
   });

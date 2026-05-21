@@ -114,6 +114,13 @@ const MIN_FETCH_INTERVAL_MS = 4000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const shortId = (value?: string | null): string | undefined => {
+  if (!value) {
+    return undefined;
+  }
+  return value.length > 12 ? `${value.slice(0, 8)}...${value.slice(-4)}` : value;
+};
+
 export interface PinResult {
   chatId: string;
   isPinned: boolean;
@@ -504,13 +511,26 @@ export function useChatHistory(
         headers,
       });
       if (res.status === 404) {
+        console.info('[ChatHistory] encrypted history not found', {
+          userId: shortId(resolvedUserId),
+          status: res.status,
+        });
         return null;
       }
       const responseText = await res.text();
       if (!res.ok) {
+        console.warn('[ChatHistory] encrypted history read failed', {
+          userId: shortId(resolvedUserId),
+          status: res.status,
+          message: resolveApiErrorMessage(responseText, `Failed to load encrypted chat history (${res.status})`),
+        });
         throw new Error(resolveApiErrorMessage(responseText, `Failed to load encrypted chat history (${res.status})`));
       }
       const payload = JSON.parse(responseText) as { document?: EncryptedChatHistoryDocumentV2 };
+      console.info('[ChatHistory] encrypted history loaded', {
+        userId: shortId(resolvedUserId),
+        hasDocument: Boolean(payload.document),
+      });
       return payload.document ?? null;
     },
     [buildSignedQueryUrl]
@@ -657,13 +677,18 @@ export function useChatHistory(
       if (!res.ok) {
         const transient = res.status === 429 || res.status >= 500;
         const errorMessage = `Failed to load legacy chat history (${res.status})`;
+        console.warn('[ChatHistory] legacy history read failed', {
+          userId: shortId(resolvedUserId),
+          status: res.status,
+          message: resolveApiErrorMessage(responseText, errorMessage),
+        });
         if (transient) {
           throw new Error(errorMessage);
         }
         return [];
       }
       const data = JSON.parse(responseText) as any[];
-      return (Array.isArray(data) ? data : []).map((chat: any) => {
+      const normalized = (Array.isArray(data) ? data : []).map((chat: any) => {
         const createdSource = pickTimestampValue(chat, ['createdAt', 'created_at', 'created']);
         const updatedSource = pickTimestampValue(chat, [
           'updatedAt',
@@ -694,6 +719,11 @@ export function useChatHistory(
           pinnedAt: isPinned && normalizedPinnedAt > 0 ? normalizedPinnedAt : null,
         } satisfies ChatSummary;
       });
+      console.info('[ChatHistory] legacy history loaded', {
+        userId: shortId(resolvedUserId),
+        count: normalized.length,
+      });
+      return normalized;
     },
     [buildSignedQueryUrl]
   );
@@ -745,14 +775,24 @@ export function useChatHistory(
       const promise = (async () => {
         const existingEncrypted = await fetchEncryptedHistoryDocument(resolvedUserId);
         if (existingEncrypted) {
+          console.info('[ChatHistory] migration skipped; encrypted history already exists', {
+            userId: shortId(resolvedUserId),
+          });
           setForceEncryptedMode(true);
           return true;
         }
 
         const legacyHistory = await fetchLegacyChatHistoryOnly(resolvedUserId);
         if (!legacyHistory.length) {
+          console.info('[ChatHistory] migration skipped; no legacy history', {
+            userId: shortId(resolvedUserId),
+          });
           return false;
         }
+        console.info('[ChatHistory] migrating legacy history to encrypted storage', {
+          userId: shortId(resolvedUserId),
+          count: legacyHistory.length,
+        });
 
         const wrapKey = await getWrapKey(resolvedUserId);
         const encryptedHistoryItems: PlainChatHistoryDocumentV2['items'] = [];
@@ -1076,6 +1116,12 @@ export function useChatHistory(
           const decryptedHistory = encryptedDocument
             ? decryptChatHistoryDocument(encryptedDocument, wrapKey)
             : { revision: 0, createdAt: now, updatedAt: now, items: [] };
+          console.info('[ChatHistory] fetch result', {
+            userId: shortId(uid),
+            encryptedChatV2Enabled,
+            migrated,
+            encryptedItems: decryptedHistory.items.length,
+          });
 
           if (!isActiveUser()) {
             return;
@@ -1133,6 +1179,7 @@ export function useChatHistory(
     historyRequestRef.current = requestPromise;
     return requestPromise;
   }, [
+    encryptedChatV2Enabled,
     fetchEncryptedHistoryDocument,
     fetchLegacyChatHistoryOnly,
     getWrapKey,

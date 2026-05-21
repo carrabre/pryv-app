@@ -2012,6 +2012,13 @@ export function useChat({
             requestId: resolvedRequestId,
             jobId,
           });
+          console.warn('[Prompt] request failed', {
+            requestId: promptFailure.requestId,
+            jobId: promptFailure.jobId,
+            statusCode: promptFailure.statusCode,
+            code: promptFailure.code,
+            message: promptFailure.rawMessage || promptFailure.userMessage,
+          });
           const normalizedError = isPromptFailureError(error)
             ? error
             : createPromptFailureError(promptFailure);

@@ -48,6 +48,11 @@ test('invalid GPT reasoning is rejected while non-GPT models ignore reasoning', 
   assert.equal(supported.modelId, 'gpt-5.4');
   assert.deepEqual(supported.reasoning, { effort: 'xhigh' });
 
+  const none = normalizeSupportedModelSelection('gpt-5.5', { effort: 'none' });
+  assert.equal(none.modelId, 'gpt-5.5');
+  assert.equal(none.invalidReasoning, false);
+  assert.equal(none.reasoning, undefined);
+
   const otherModel = normalizeSupportedModelSelection('claude-sonnet-4-6', { effort: 'high' });
   assert.equal(otherModel.modelId, 'claude-sonnet-4-6');
   assert.equal(otherModel.invalidReasoning, false);

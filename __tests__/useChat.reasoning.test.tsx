@@ -104,6 +104,7 @@ describe('useChat reasoning payloads', () => {
         content: 'Reason inside the TEE',
       },
     });
+    expect(prompt.promptPayload.reasoning).toBeUndefined();
   });
 
   it('drops reasoning from prompt payloads for non-GPT models', async () => {
