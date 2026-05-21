@@ -745,7 +745,12 @@ export function useChatHistory(
       }
       const raw = JSON.parse(responseText) as any;
       return {
-        messages: Array.isArray(raw?.messages) ? raw.messages : [],
+        messages: Array.isArray(raw?.messages)
+          ? raw.messages.map((message: any) => ({
+              ...message,
+              createdAt: normalizeTimestamp(message?.createdAt ?? message?.created_at),
+            }))
+          : [],
         piiParameters:
           raw?.piiParameters && typeof raw.piiParameters === 'object' && !Array.isArray(raw.piiParameters)
             ? raw.piiParameters
@@ -1110,6 +1115,25 @@ export function useChatHistory(
         }
 
         try {
+          if (!encryptedChatV2Enabled) {
+            const legacyHistory = await fetchLegacyChatHistoryOnly(uid);
+            console.info('[ChatHistory] fetch result', {
+              userId: shortId(uid),
+              encryptedChatV2Enabled,
+              legacyItems: legacyHistory.length,
+            });
+
+            if (!isActiveUser()) {
+              return;
+            }
+
+            setChatHistory((prev) => mergeServerHistoryWithOptimistic(legacyHistory, prev));
+            lastFetchedUserRef.current = uid;
+            lastFetchedAtRef.current = Date.now();
+            setError(null);
+            return;
+          }
+
           const migrated = await migrateLegacyChatsIfNeeded(uid);
           const wrapKey = await getWrapKey(uid);
           const encryptedDocument = await fetchEncryptedHistoryDocument(uid);
@@ -1200,6 +1224,14 @@ export function useChatHistory(
         return null;
       }
       try {
+        if (!encryptedChatV2Enabled) {
+          const legacyChat = await fetchLegacyChatOnly(uid, chatId);
+          if (legacyChat?.piiParameters) {
+            cacheChatPiiParameters(chatId, legacyChat.piiParameters);
+          }
+          return legacyChat;
+        }
+
         const wrapKey = await getWrapKey(uid);
         let encryptedDocument = await fetchEncryptedChatDocument(uid, chatId);
         if (!encryptedDocument) {
@@ -1247,7 +1279,15 @@ export function useChatHistory(
         return null;
       }
     },
-    [fetchEncryptedChatDocument, getWrapKey, migrateLegacyChatsIfNeeded, readAuthDecision]
+    [
+      cacheChatPiiParameters,
+      encryptedChatV2Enabled,
+      fetchEncryptedChatDocument,
+      fetchLegacyChatOnly,
+      getWrapKey,
+      migrateLegacyChatsIfNeeded,
+      readAuthDecision,
+    ]
   );
 
   const setChatPinned = useCallback(
