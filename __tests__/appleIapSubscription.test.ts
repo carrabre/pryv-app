@@ -1122,6 +1122,59 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it('runs a live refresh when cached Stripe entitlement is not active', async () => {
+    const cachedStripeEntitlement = {
+      ...baseEntitlement,
+      provider: 'stripe',
+      status: null,
+      tier: 'free',
+      subscription_id: 'sub_cached',
+      updated_at: 2,
+    };
+    const activeStripeEntitlement = {
+      ...baseEntitlement,
+      has_subscription: true,
+      access: true,
+      provider: 'stripe',
+      status: 'active',
+      tier: 'basic',
+      subscription_id: 'sub_cached',
+      updated_at: 3,
+    };
+
+    mockFetchSubscriptionStatus
+      .mockResolvedValueOnce(cachedStripeEntitlement as never)
+      .mockResolvedValueOnce(activeStripeEntitlement as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    expect(mockFetchSubscriptionStatus).toHaveBeenNthCalledWith(
+      1,
+      'user-hash',
+      '0x0000000000000000000000000000000000000002',
+      signMessageMock,
+      {}
+    );
+    expect(mockFetchSubscriptionStatus).toHaveBeenNthCalledWith(
+      2,
+      'user-hash',
+      '0x0000000000000000000000000000000000000002',
+      signMessageMock,
+      { live: true }
+    );
+    expect(latestHookState?.subscription?.hasSubscription).toBe(true);
+    expect(latestHookState?.subscription?.provider).toBe('stripe');
+    expect(latestHookState?.subscription?.tier).toBe('basic');
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('can force the Apple Sandbox purchase flow for debugging despite a Stripe entitlement', async () => {
     process.env.EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW = 'true';
     const stripeEntitlement = {

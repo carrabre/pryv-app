@@ -113,6 +113,39 @@ const FALLBACK_APPLE_PRODUCT_IDS = Object.values(TIER_TO_PRODUCT_ID);
 
 type ServerEntitlementPayload = SubscriptionStatusResponse | null;
 
+const formatDebugIdentifier = (value?: string | null) => {
+  const normalized = value?.trim();
+  if (!normalized) {
+    return null;
+  }
+
+  if (normalized.length <= 12) {
+    return `${normalized} (len:${normalized.length})`;
+  }
+
+  return `${normalized.slice(0, 6)}...${normalized.slice(-6)} (len:${normalized.length})`;
+};
+
+const shouldLiveRefreshStripeEntitlement = (
+  entitlement?: ServerEntitlementPayload,
+  options: FetchSubscriptionStatusOptions = {}
+) => {
+  if (options.live === true) {
+    return false;
+  }
+
+  const provider = String(entitlement?.provider ?? '').trim().toLowerCase();
+  if (provider !== 'stripe') {
+    return false;
+  }
+
+  const hasSubscription =
+    entitlement?.has_subscription ??
+    entitlement?.hasSubscription ??
+    entitlement?.access;
+  return hasSubscription !== true;
+};
+
 const resolveEffectiveEntitlementState = (entitlement?: ServerEntitlementPayload) => {
   const subscription = mapEntitlementToSubscriptionStatus(entitlement);
   return {
@@ -208,7 +241,7 @@ export function useAppleIapSubscription({
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [appAccountToken, setAppAccountToken] = useState<string | null>(null);
+  const [, setAppAccountToken] = useState<string | null>(null);
   const [approvedProductIds, setApprovedProductIds] = useState<readonly string[]>([]);
   const [productCatalog, setProductCatalog] = useState<readonly SubscriptionProduct[]>([]);
   const [hasResolvedAppleProductIds, setHasResolvedAppleProductIds] = useState(false);
@@ -460,6 +493,16 @@ export function useAppleIapSubscription({
       signMessage,
       options
     );
+
+    if (shouldLiveRefreshStripeEntitlement(entitlement, options)) {
+      return fetchSubscriptionStatus(
+        userId,
+        walletAddress,
+        signMessage,
+        { ...options, live: true }
+      );
+    }
+
     return entitlement;
   }, [
     appleBillingBackendError,
@@ -512,7 +555,7 @@ export function useAppleIapSubscription({
       }
       try {
         return await pollForUpdatedStatus();
-      } catch (pollError) {
+      } catch {
         return 'sync_pending';
       }
     },
@@ -609,8 +652,12 @@ export function useAppleIapSubscription({
     }
 
     setChecking(true);
+    const apiTarget = resolveSubscriptionApiTarget();
     traceAppleIapDebug(debugSessionId, 'subscription.refresh.start', {
       live: options.live === true,
+      apiTarget: apiTarget.target,
+      userRef: formatDebugIdentifier(userId),
+      accountRef: formatDebugIdentifier(walletAddress),
       hasWalletAddress: Boolean(walletAddress),
       hasSignMessage: Boolean(signMessage),
     });
@@ -621,6 +668,9 @@ export function useAppleIapSubscription({
         provider: entitlement?.provider,
         status: entitlement?.status,
         tier: entitlement?.tier,
+        subscriptionRef: formatDebugIdentifier(
+          entitlement?.subscription_id ?? entitlement?.subscriptionId
+        ),
         hasSubscription:
           entitlement?.has_subscription ?? entitlement?.hasSubscription,
         hasAppleContext: Boolean(entitlement?.appleIapContext),

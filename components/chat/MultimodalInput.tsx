@@ -123,8 +123,8 @@ function ComposerCornerButton({
           backgroundColor: active && !disabled ? 'transparent' : glass,
           borderColor: glassBorder,
           opacity: disabled ? 0.54 : 1,
-          transform: pressed && !disabled ? [{ scale: 0.97 }] : undefined,
         },
+        pressed && !disabled ? styles.composerCornerButtonPressed : null,
       ]}
     >
       {active && !disabled ? (
@@ -963,6 +963,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+  },
+  composerCornerButtonPressed: {
+    transform: [{ scale: 0.97 }],
   },
   composerCornerButtonFill: {
     ...StyleSheet.absoluteFillObject,
