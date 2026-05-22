@@ -113,6 +113,7 @@ const RETRY_DELAYS_MS = [0, 600, 1800];
 const MIN_FETCH_INTERVAL_MS = 4000;
 const ENCRYPTED_KEY_SIGNATURE_TIMEOUT_MS = 45_000;
 const AUTH_SIGNATURE_TIMEOUT_MS = 45_000;
+const ENCRYPTED_SAVE_VERIFY_DELAYS_MS = [0, 500, 1500, 3000, 6000];
 const encryptedMigrationPromisesByUser = new Map<string, Promise<boolean>>();
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1130,12 +1131,28 @@ export function useChatHistory(
         );
       }
 
-      const verifiedHistory = await fetchEncryptedHistoryDocument(resolvedUserId);
-      if (!verifiedHistory) {
-        throw new Error('Encrypted chat save verification failed: saved history was not found');
+      let verifiedHistoryItemFound = false;
+      let verifiedHistoryWasMissing = false;
+      for (const delay of ENCRYPTED_SAVE_VERIFY_DELAYS_MS) {
+        if (delay) {
+          await sleep(delay);
+        }
+        const verifiedHistory = await fetchEncryptedHistoryDocument(resolvedUserId);
+        if (!verifiedHistory) {
+          verifiedHistoryWasMissing = true;
+          continue;
+        }
+        verifiedHistoryWasMissing = false;
+        const verifiedPlainHistory = decryptChatHistoryDocument(verifiedHistory, wrapKey);
+        if (verifiedPlainHistory.items.some((item) => item.id === chatId)) {
+          verifiedHistoryItemFound = true;
+          break;
+        }
       }
-      const verifiedPlainHistory = decryptChatHistoryDocument(verifiedHistory, wrapKey);
-      if (!verifiedPlainHistory.items.some((item) => item.id === chatId)) {
+      if (!verifiedHistoryItemFound) {
+        if (verifiedHistoryWasMissing) {
+          throw new Error('Encrypted chat save verification failed: saved history was not found');
+        }
         throw new Error('Encrypted chat save verification failed: history item was not found');
       }
 
