@@ -126,6 +126,7 @@ const DEFAULT_PII_PREVIEW_KNOBS: PiiPreviewKnobs = {
 const CSV_PREVIEW_MAX_ROWS = 10;
 const CSV_PREVIEW_MAX_COLUMNS = 5;
 const DEBUG_PROMPT_TRIGGER_FILENAME = 'pryv-debug-prompt.json';
+const DEBUG_PROMPT_RESULT_FILENAME = 'pryv-debug-prompt-result.json';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -1544,8 +1545,24 @@ export default function ChatScreen() {
     }
 
     const triggerUri = `${documentDirectory}${DEBUG_PROMPT_TRIGGER_FILENAME}`;
+    const resultUri = `${documentDirectory}${DEBUG_PROMPT_RESULT_FILENAME}`;
     let cancelled = false;
     let isDispatching = false;
+
+    const writeDebugPromptResult = async (payload: Record<string, unknown>) => {
+      await FileSystem.writeAsStringAsync(
+        resultUri,
+        JSON.stringify(
+          {
+            ...payload,
+            writtenAt: new Date().toISOString(),
+          },
+          null,
+          2
+        ),
+        { encoding: FileSystem.EncodingType.UTF8 }
+      ).catch(() => null);
+    };
 
     const pollDebugPromptFile = async () => {
       if (
@@ -1611,6 +1628,12 @@ export default function ChatScreen() {
         chatId,
         promptLength: prompt.length,
       });
+      await writeDebugPromptResult({
+        status: 'submitting',
+        nonce,
+        chatId,
+        promptLength: prompt.length,
+      });
 
       try {
         const sent = await submitPromptDraft({
@@ -1624,8 +1647,20 @@ export default function ChatScreen() {
           chatId,
           sent,
         });
+        await writeDebugPromptResult({
+          status: sent ? 'sent' : 'not_sent',
+          nonce,
+          chatId,
+          sent,
+        });
       } catch (error) {
         console.warn('[PromptDebug] file prompt failed', {
+          nonce,
+          chatId,
+          message: error instanceof Error ? error.message : 'Unknown debug prompt error',
+        });
+        await writeDebugPromptResult({
+          status: 'failed',
           nonce,
           chatId,
           message: error instanceof Error ? error.message : 'Unknown debug prompt error',
