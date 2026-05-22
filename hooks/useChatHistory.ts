@@ -524,15 +524,19 @@ export function useChatHistory(
     if (!resolvedWalletAddress || !signMessage) {
       throw new Error('Wallet signing is not available');
     }
-    console.info('[ChatHistory] encrypted key signature requested', {
+    console.info('[ChatHistory] encrypted wrap key requested', {
       userId: shortId(resolvedUserId),
       walletAddress: shortId(resolvedWalletAddress),
     });
     try {
-      return await getUserWrapKey({
+      const wrapKey = await getUserWrapKey({
         walletAddress: resolvedWalletAddress,
         userHash: resolvedUserId,
         signMessage: async (message: string) => {
+          console.info('[ChatHistory] encrypted key signature requested', {
+            userId: shortId(resolvedUserId),
+            walletAddress: shortId(resolvedWalletAddress),
+          });
           const signature = await withTimeout(
             signMessage(message),
             ENCRYPTED_KEY_SIGNATURE_TIMEOUT_MS,
@@ -545,8 +549,13 @@ export function useChatHistory(
           return signature;
         },
       });
+      console.info('[ChatHistory] encrypted wrap key ready', {
+        userId: shortId(resolvedUserId),
+        walletAddress: shortId(resolvedWalletAddress),
+      });
+      return wrapKey;
     } catch (err: any) {
-      console.warn('[ChatHistory] encrypted key signature failed', {
+      console.warn('[ChatHistory] encrypted wrap key failed', {
         userId: shortId(resolvedUserId),
         walletAddress: shortId(resolvedWalletAddress),
         message: err instanceof Error ? err.message : 'Unknown encrypted key signature error',
@@ -865,9 +874,15 @@ export function useChatHistory(
         const wrapKey = await getWrapKey(resolvedUserId);
         const encryptedHistoryItems: PlainChatHistoryDocumentV2['items'] = [];
 
-        for (const legacySummary of legacyHistory) {
+        for (const [index, legacySummary] of legacyHistory.entries()) {
           const legacyChat = await fetchLegacyChatOnly(resolvedUserId, legacySummary.id);
           if (!legacyChat) {
+            console.warn('[ChatHistory] legacy chat missing during migration', {
+              userId: shortId(resolvedUserId),
+              chatId: shortId(legacySummary.id),
+              index: index + 1,
+              total: legacyHistory.length,
+            });
             continue;
           }
           const normalizedLegacyChat = normalizeLegacyChatDocument(legacyChat, legacySummary.id);
@@ -886,6 +901,12 @@ export function useChatHistory(
             isPinned: Boolean(legacySummary.isPinned),
             pinnedAt: legacySummary.isPinned ? legacySummary.pinnedAt ?? null : null,
           });
+          console.info('[ChatHistory] migrated legacy chat to encrypted storage', {
+            userId: shortId(resolvedUserId),
+            chatId: shortId(legacySummary.id),
+            index: index + 1,
+            total: legacyHistory.length,
+          });
         }
 
         if (encryptedHistoryItems.length === 0) {
@@ -893,6 +914,10 @@ export function useChatHistory(
         }
 
         const now = Date.now();
+        console.info('[ChatHistory] writing encrypted history index', {
+          userId: shortId(resolvedUserId),
+          count: encryptedHistoryItems.length,
+        });
         await putEncryptedHistoryDocument(
           resolvedUserId,
           encryptChatHistoryDocument({
@@ -904,6 +929,10 @@ export function useChatHistory(
           })
         );
 
+        console.info('[ChatHistory] verifying encrypted migration', {
+          userId: shortId(resolvedUserId),
+          count: encryptedHistoryItems.length,
+        });
         const verifiedHistory = await fetchEncryptedHistoryDocument(resolvedUserId);
         if (!verifiedHistory) {
           throw new Error('Encrypted chat history verification failed');
@@ -921,6 +950,10 @@ export function useChatHistory(
         setForceEncryptedMode(true);
         await activateEncryptedMode(resolvedUserId);
         await deleteLegacyOnlyHistory(resolvedUserId);
+        console.info('[ChatHistory] encrypted migration completed', {
+          userId: shortId(resolvedUserId),
+          count: encryptedHistoryItems.length,
+        });
         return true;
       })();
 
