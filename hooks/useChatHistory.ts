@@ -331,7 +331,15 @@ export function useChatHistory(
     userId: userId || null,
     encryptedChatV2Enabled: Boolean(user?.encryptedChatV2Enabled),
   });
-  const encryptedChatV2Enabled = forceEncryptedMode || Boolean(user?.encryptedChatV2Enabled);
+  const serverEncryptedChatV2Enabled = Boolean(user?.encryptedChatV2Enabled);
+  const canUseEncryptedChatV2 =
+    Boolean(userId) &&
+    Boolean(walletAddress?.trim()) &&
+    Boolean(signMessage) &&
+    Boolean(isEncryptedChatWalletSupported) &&
+    Boolean(canSignAuthenticatedRequests);
+  const encryptedChatV2Enabled =
+    forceEncryptedMode || serverEncryptedChatV2Enabled || canUseEncryptedChatV2;
   const readAuthDecision = useMemo(
     () =>
       resolveMobileChatReadAuthState({
@@ -366,7 +374,7 @@ export function useChatHistory(
   useEffect(() => {
     const nextContext = {
       userId: userId || null,
-      encryptedChatV2Enabled: Boolean(user?.encryptedChatV2Enabled),
+      encryptedChatV2Enabled,
     };
     if (
       lastResetContextRef.current.userId === nextContext.userId &&
@@ -382,10 +390,15 @@ export function useChatHistory(
     setChatHistory([]);
     setPiiParametersByChatId({});
     setPiiSegmentsByChatId({});
-    setForceEncryptedMode(Boolean(user?.encryptedChatV2Enabled));
+    setForceEncryptedMode(serverEncryptedChatV2Enabled || canUseEncryptedChatV2);
     setError(null);
     setIsLoading(false);
-  }, [user?.encryptedChatV2Enabled, userId]);
+  }, [
+    canUseEncryptedChatV2,
+    encryptedChatV2Enabled,
+    serverEncryptedChatV2Enabled,
+    userId,
+  ]);
 
   const cacheChatPiiParameters = useCallback((chatId: string, params?: Record<string, string>) => {
     if (!chatId || !params || Object.keys(params).length === 0) {
@@ -784,6 +797,9 @@ export function useChatHistory(
             userId: shortId(resolvedUserId),
           });
           setForceEncryptedMode(true);
+          if (!serverEncryptedChatV2Enabled) {
+            await activateEncryptedMode(resolvedUserId);
+          }
           return true;
         }
 
@@ -792,7 +808,11 @@ export function useChatHistory(
           console.info('[ChatHistory] migration skipped; no legacy history', {
             userId: shortId(resolvedUserId),
           });
-          return false;
+          setForceEncryptedMode(true);
+          if (!serverEncryptedChatV2Enabled) {
+            await activateEncryptedMode(resolvedUserId);
+          }
+          return true;
         }
         console.info('[ChatHistory] migrating legacy history to encrypted storage', {
           userId: shortId(resolvedUserId),
@@ -823,6 +843,10 @@ export function useChatHistory(
             isPinned: Boolean(legacySummary.isPinned),
             pinnedAt: legacySummary.isPinned ? legacySummary.pinnedAt ?? null : null,
           });
+        }
+
+        if (encryptedHistoryItems.length === 0) {
+          throw new Error('Encrypted chat migration failed: no legacy chats could be copied.');
         }
 
         const now = Date.now();
@@ -872,6 +896,7 @@ export function useChatHistory(
       getWrapKey,
       putEncryptedChatDocument,
       putEncryptedHistoryDocument,
+      serverEncryptedChatV2Enabled,
     ]
   );
 
@@ -970,7 +995,7 @@ export function useChatHistory(
       );
 
       setForceEncryptedMode(true);
-      if (!user?.encryptedChatV2Enabled) {
+      if (!serverEncryptedChatV2Enabled) {
         await activateEncryptedMode(resolvedUserId);
       }
 
@@ -1021,7 +1046,7 @@ export function useChatHistory(
       getWrapKey,
       putEncryptedChatDocument,
       putEncryptedHistoryDocument,
-      user?.encryptedChatV2Enabled,
+      serverEncryptedChatV2Enabled,
     ]
   );
 
