@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import * as FileSystem from 'expo-file-system';
 import {
   View,
   StyleSheet,
@@ -124,6 +125,7 @@ const DEFAULT_PII_PREVIEW_KNOBS: PiiPreviewKnobs = {
 };
 const CSV_PREVIEW_MAX_ROWS = 10;
 const CSV_PREVIEW_MAX_COLUMNS = 5;
+const DEBUG_PROMPT_TRIGGER_FILENAME = 'pryv-debug-prompt.json';
 
 export default function ChatScreen() {
   const router = useRouter();
@@ -1487,6 +1489,129 @@ export default function ChatScreen() {
     isWalletReadyForChat,
     normalizedDebugPrompt,
     normalizedDebugPromptNonce,
+    status,
+    submitPromptDraft,
+    userHash,
+  ]);
+
+  useEffect(() => {
+    if (!__DEV__) {
+      return;
+    }
+
+    const documentDirectory = FileSystem.documentDirectory;
+    if (!documentDirectory) {
+      return;
+    }
+
+    const triggerUri = `${documentDirectory}${DEBUG_PROMPT_TRIGGER_FILENAME}`;
+    let cancelled = false;
+    let isDispatching = false;
+
+    const pollDebugPromptFile = async () => {
+      if (
+        cancelled ||
+        isDispatching ||
+        !hasResolvedAuth ||
+        !isAuthenticated ||
+        !userHash ||
+        !isWalletReadyForChat ||
+        isSubscriptionGatePending ||
+        isSubscriptionBlocked ||
+        status === 'streaming' ||
+        status === 'submitted'
+      ) {
+        return;
+      }
+
+      const fileInfo = await FileSystem.getInfoAsync(triggerUri).catch(() => null);
+      if (!fileInfo?.exists) {
+        return;
+      }
+
+      let rawPayload = '';
+      try {
+        rawPayload = await FileSystem.readAsStringAsync(triggerUri, {
+          encoding: FileSystem.EncodingType.UTF8,
+        });
+      } catch (error) {
+        console.warn('[PromptDebug] failed to read debug prompt file', {
+          message: error instanceof Error ? error.message : 'Unknown file read error',
+        });
+        return;
+      }
+
+      await FileSystem.deleteAsync(triggerUri, { idempotent: true }).catch(() => null);
+
+      let parsed: { prompt?: unknown; nonce?: unknown } | null = null;
+      try {
+        parsed = JSON.parse(rawPayload);
+      } catch (error) {
+        console.warn('[PromptDebug] debug prompt file was not valid JSON', {
+          message: error instanceof Error ? error.message : 'Invalid JSON',
+        });
+        return;
+      }
+
+      const prompt = typeof parsed?.prompt === 'string' ? parsed.prompt.trim() : '';
+      if (!prompt) {
+        console.warn('[PromptDebug] debug prompt file did not include a prompt');
+        return;
+      }
+
+      const nonce = typeof parsed?.nonce === 'string' ? parsed.nonce.trim() : 'file';
+      const dispatchKey = `file:${nonce}:${prompt}`;
+      if (debugPromptDispatchKeyRef.current === dispatchKey) {
+        return;
+      }
+
+      debugPromptDispatchKeyRef.current = dispatchKey;
+      isDispatching = true;
+      console.info('[PromptDebug] submitting file prompt', {
+        nonce,
+        chatId,
+        promptLength: prompt.length,
+      });
+
+      try {
+        const sent = await submitPromptDraft({
+          prompt,
+          attachments: [],
+          webSearch: false,
+          clearComposer: true,
+        });
+        console.info('[PromptDebug] file prompt completed', {
+          nonce,
+          chatId,
+          sent,
+        });
+      } catch (error) {
+        console.warn('[PromptDebug] file prompt failed', {
+          nonce,
+          chatId,
+          message: error instanceof Error ? error.message : 'Unknown debug prompt error',
+        });
+      } finally {
+        isDispatching = false;
+      }
+    };
+
+    const intervalId = setInterval(() => {
+      void pollDebugPromptFile();
+    }, 1000);
+    void pollDebugPromptFile();
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [
+    chatId,
+    hasResolvedAuth,
+    isAuthenticated,
+    isSubscriptionBlocked,
+    isSubscriptionGatePending,
+    isWalletReadyForChat,
     status,
     submitPromptDraft,
     userHash,
