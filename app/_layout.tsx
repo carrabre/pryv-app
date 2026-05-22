@@ -56,10 +56,25 @@ export function RootLayoutNav() {
 			options?: {
 				panel?: "history" | "account" | "subscription";
 				overlay?: "auth";
+				debugPrompt?: string;
+				debugPromptNonce?: string;
 			}
 		) => {
+			const debugParams =
+				__DEV__ && options?.debugPrompt
+					? {
+							debugPrompt: options.debugPrompt,
+							...(options.debugPromptNonce
+								? { debugPromptNonce: options.debugPromptNonce }
+								: {}),
+						}
+					: {};
 			if (!options?.panel && !options?.overlay) {
-				router.replace("/chat");
+				router.replace(
+					Object.keys(debugParams).length > 0
+						? { pathname: "/chat", params: debugParams }
+						: "/chat"
+				);
 				return;
 			}
 
@@ -68,17 +83,26 @@ export function RootLayoutNav() {
 				params: {
 					...(options.panel ? { panel: options.panel } : {}),
 					...(options.overlay ? { overlay: options.overlay } : {}),
+					...debugParams,
 				},
 			});
 		};
 
 		const handleDeepLink = async (event: { url: string }) => {
-			const { hostname, path } = Linking.parse(event.url);
+			const { hostname, path, queryParams } = Linking.parse(event.url);
 			const normalizedPath = path
 				? path.startsWith("/")
 					? path
 					: `/${path}`
 				: "";
+			const debugPrompt =
+				__DEV__ && typeof queryParams?.debugPrompt === "string"
+					? queryParams.debugPrompt
+					: undefined;
+			const debugPromptNonce =
+				__DEV__ && typeof queryParams?.debugPromptNonce === "string"
+					? queryParams.debugPromptNonce
+					: undefined;
 
 			// Handle payment success (pryvapp://payment/success)
 			if (hostname === "payment" && normalizedPath === "/success") {
@@ -100,7 +124,7 @@ export function RootLayoutNav() {
 			}
 			// Handle direct navigation to chat
 			else if (hostname === "chat" || normalizedPath === "/chat") {
-				navigateToChatShell();
+				navigateToChatShell({ debugPrompt, debugPromptNonce });
 			}
 			// Handle manage/customer portal return
 			else if (hostname === "manage" || normalizedPath === "/manage") {

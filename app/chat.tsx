@@ -184,6 +184,7 @@ export default function ChatScreen() {
   } | null>(null);
   const isWalletReadyForChat = canSignAuthenticatedRequests;
   const queuedAutoDispatchKeyRef = useRef<string | null>(null);
+  const debugPromptDispatchKeyRef = useRef<string | null>(null);
 
   const buildPiiAuthPayload = useCallback(
     async (action: 'pii_preview' | 'pii_approve') => {
@@ -375,6 +376,36 @@ export default function ChatScreen() {
     const value = typeof rawOverlay === 'string' ? rawOverlay : Array.isArray(rawOverlay) ? rawOverlay[0] : undefined;
     return value;
   }, [params?.overlay]);
+
+  const normalizedDebugPrompt = useMemo(() => {
+    if (!__DEV__) {
+      return undefined;
+    }
+    const rawDebugPrompt = params?.debugPrompt;
+    const value =
+      typeof rawDebugPrompt === 'string'
+        ? rawDebugPrompt
+        : Array.isArray(rawDebugPrompt)
+          ? rawDebugPrompt[0]
+          : undefined;
+    const trimmed = value?.trim();
+    return trimmed || undefined;
+  }, [params?.debugPrompt]);
+
+  const normalizedDebugPromptNonce = useMemo(() => {
+    if (!__DEV__) {
+      return undefined;
+    }
+    const rawNonce = params?.debugPromptNonce;
+    const value =
+      typeof rawNonce === 'string'
+        ? rawNonce
+        : Array.isArray(rawNonce)
+          ? rawNonce[0]
+          : undefined;
+    const trimmed = value?.trim();
+    return trimmed || undefined;
+  }, [params?.debugPromptNonce]);
 
   const clearShellRouteParams = useCallback(() => {
     if (normalizedRouteChatId) {
@@ -1392,6 +1423,74 @@ export default function ChatScreen() {
 
     await submitPromptDraft();
   }, [queueCurrentDraft, status, submitPromptDraft]);
+
+  useEffect(() => {
+    if (!__DEV__ || !normalizedDebugPrompt) {
+      return;
+    }
+
+    const dispatchKey = `${normalizedDebugPromptNonce || 'default'}:${normalizedDebugPrompt}`;
+    if (debugPromptDispatchKeyRef.current === dispatchKey) {
+      return;
+    }
+
+    if (
+      !hasResolvedAuth ||
+      !isAuthenticated ||
+      !userHash ||
+      !isWalletReadyForChat ||
+      isSubscriptionGatePending ||
+      isSubscriptionBlocked ||
+      status === 'streaming' ||
+      status === 'submitted'
+    ) {
+      return;
+    }
+
+    debugPromptDispatchKeyRef.current = dispatchKey;
+    console.info('[PromptDebug] submitting debug prompt', {
+      nonce: normalizedDebugPromptNonce,
+      chatId,
+      promptLength: normalizedDebugPrompt.length,
+    });
+
+    void submitPromptDraft({
+      prompt: normalizedDebugPrompt,
+      attachments: [],
+      webSearch: false,
+      clearComposer: true,
+    })
+      .then((sent) => {
+        console.info('[PromptDebug] debug prompt completed', {
+          nonce: normalizedDebugPromptNonce,
+          chatId,
+          sent,
+        });
+        if (sent) {
+          clearShellRouteParams();
+        }
+      })
+      .catch((error) => {
+        console.warn('[PromptDebug] debug prompt failed', {
+          nonce: normalizedDebugPromptNonce,
+          chatId,
+          message: error instanceof Error ? error.message : 'Unknown debug prompt error',
+        });
+      });
+  }, [
+    chatId,
+    clearShellRouteParams,
+    hasResolvedAuth,
+    isAuthenticated,
+    isSubscriptionBlocked,
+    isSubscriptionGatePending,
+    isWalletReadyForChat,
+    normalizedDebugPrompt,
+    normalizedDebugPromptNonce,
+    status,
+    submitPromptDraft,
+    userHash,
+  ]);
 
   const handleSteer = useCallback(async () => {
     if (input.trim().length === 0 && draftAttachments.length === 0) {
