@@ -128,4 +128,31 @@ describe('encrypted chat v2 helpers', () => {
       }),
     ]);
   });
+
+  it('does not rely on Node-only base64url Buffer encoding', () => {
+    const bufferFromSpy = jest.spyOn(Buffer, 'from');
+    const bufferToStringSpy = jest.spyOn(Buffer.prototype, 'toString');
+    const wrapKey = deriveUserWrapKeyFromSignature(SIGNATURE_HEX);
+
+    const chatDocument = encryptChatDocument({
+      chatId: 'chat-1',
+      revision: 1,
+      createdAt: 100,
+      updatedAt: 200,
+      messages: [{ id: 'user-1', role: 'user', content: 'hello', createdAt: 100 }],
+      userWrapKey: wrapKey,
+    });
+    decryptChatDocument(chatDocument, wrapKey);
+
+    const usedBase64UrlFrom = bufferFromSpy.mock.calls.some((call) => call[1] === 'base64url');
+    const usedBase64UrlToString = bufferToStringSpy.mock.calls.some(
+      (call) => call[0] === 'base64url'
+    );
+
+    bufferFromSpy.mockRestore();
+    bufferToStringSpy.mockRestore();
+
+    expect(usedBase64UrlFrom).toBe(false);
+    expect(usedBase64UrlToString).toBe(false);
+  });
 });

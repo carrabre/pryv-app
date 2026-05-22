@@ -225,11 +225,20 @@ export function buildEncryptedChatKeyMessage(walletAddress: string, userHash: st
 }
 
 function bytesToBase64Url(bytes: Uint8Array) {
-  return Buffer.from(bytes).toString('base64url');
+  return Buffer.from(bytes)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
 }
 
 function base64UrlToBytes(value: string) {
-  return new Uint8Array(Buffer.from(normalizeBase64UrlPadding(String(value || '')), 'base64url'));
+  const normalized = normalizeBase64UrlPadding(
+    String(value || '')
+      .replace(/-/g, '+')
+      .replace(/_/g, '/')
+  );
+  return new Uint8Array(Buffer.from(normalized, 'base64'));
 }
 
 function ensureBytes(value: Uint8Array, label: string, expectedLength: number) {
@@ -541,7 +550,7 @@ export function decryptChatHistoryDocument(
   };
 }
 
-export function mergeChatPiiParameters(messages: Array<{ metadata?: Record<string, any> }>) {
+export function mergeChatPiiParameters(messages: { metadata?: Record<string, any> }[]) {
   return messages.reduce<Record<string, string>>((acc, message) => {
     const params = message?.metadata?.piiParameters;
     if (!params || typeof params !== 'object' || Array.isArray(params)) {
@@ -556,7 +565,7 @@ export function mergeChatPiiParameters(messages: Array<{ metadata?: Record<strin
   }, {});
 }
 
-export function createHistoryTitleFromMessages(messages: Array<{ role?: string; content?: string }>) {
+export function createHistoryTitleFromMessages(messages: { role?: string; content?: string }[]) {
   const firstUserMessage = messages.find(
     (message) => message.role === 'user' && String(message.content || '').trim()
   );
