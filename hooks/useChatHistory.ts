@@ -111,8 +111,27 @@ export interface UseChatHistoryReturn {
 
 const RETRY_DELAYS_MS = [0, 600, 1800];
 const MIN_FETCH_INTERVAL_MS = 4000;
+const ENCRYPTED_KEY_SIGNATURE_TIMEOUT_MS = 45_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const withTimeout = async <T,>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> => {
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new Error(message));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
+};
 
 const shortId = (value?: string | null): string | undefined => {
   if (!value) {
@@ -505,11 +524,35 @@ export function useChatHistory(
     if (!resolvedWalletAddress || !signMessage) {
       throw new Error('Wallet signing is not available');
     }
-    return getUserWrapKey({
-      walletAddress: resolvedWalletAddress,
-      userHash: resolvedUserId,
-      signMessage,
+    console.info('[ChatHistory] encrypted key signature requested', {
+      userId: shortId(resolvedUserId),
+      walletAddress: shortId(resolvedWalletAddress),
     });
+    try {
+      return await getUserWrapKey({
+        walletAddress: resolvedWalletAddress,
+        userHash: resolvedUserId,
+        signMessage: async (message: string) => {
+          const signature = await withTimeout(
+            signMessage(message),
+            ENCRYPTED_KEY_SIGNATURE_TIMEOUT_MS,
+            'Approve the encrypted chat key signature prompt to sync encrypted chats.'
+          );
+          console.info('[ChatHistory] encrypted key signature completed', {
+            userId: shortId(resolvedUserId),
+            walletAddress: shortId(resolvedWalletAddress),
+          });
+          return signature;
+        },
+      });
+    } catch (err: any) {
+      console.warn('[ChatHistory] encrypted key signature failed', {
+        userId: shortId(resolvedUserId),
+        walletAddress: shortId(resolvedWalletAddress),
+        message: err instanceof Error ? err.message : 'Unknown encrypted key signature error',
+      });
+      throw err;
+    }
   }, [ensureEncryptedChatWalletSupported, signMessage, walletAddress]);
 
   const fetchEncryptedHistoryDocument = useCallback(
