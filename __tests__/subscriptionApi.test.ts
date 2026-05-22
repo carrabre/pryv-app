@@ -20,6 +20,11 @@ const {
   verifyApplePurchase,
 } = require('@/subscriptions/api');
 
+const flushPromises = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+};
+
 describe('subscription api helpers', () => {
   it('normalizes backend appleIapContext metadata', () => {
     const payload: SubscriptionStatusResponse = {
@@ -171,9 +176,9 @@ describe('subscription api helpers', () => {
         jest.fn().mockResolvedValue('signature')
       );
 
-      await Promise.resolve();
+      await flushPromises();
       jest.advanceTimersByTime(SUBSCRIPTION_API_TIMEOUT_MS);
-      await Promise.resolve();
+      await flushPromises();
 
       await expect(promise).rejects.toMatchObject({
         message: 'Timed out while checking subscription status. Please try again.',
@@ -208,9 +213,9 @@ describe('subscription api helpers', () => {
         productId: 'pryv.basic',
       });
 
-      await Promise.resolve();
+      await flushPromises();
       jest.advanceTimersByTime(SUBSCRIPTION_API_TIMEOUT_MS);
-      await Promise.resolve();
+      await flushPromises();
 
       await expect(promise).rejects.toMatchObject({
         message:

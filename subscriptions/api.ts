@@ -18,6 +18,7 @@ const SUBSCRIPTION_STATUS_PATH = '/subscription-status';
 const APPLE_VERIFY_PATH = '/apple-iap/verify';
 const STRIPE_PORTAL_PATH = '/api/mobile/create-portal-session';
 export const SUBSCRIPTION_API_TIMEOUT_MS = 30000;
+const SUBSCRIPTION_AUTH_SIGNATURE_TIMEOUT_MS = 45000;
 
 const requireBaseUrl = () => {
   if (!SUBSCRIPTION_API_BASE) {
@@ -252,6 +253,37 @@ async function fetchJsonWithTimeout<TPayload>({
   }
 }
 
+async function signSubscriptionAuthMessage(
+  signMessage: (message: string) => Promise<string>,
+  authMessage: string
+) {
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      signMessage(authMessage),
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(
+            new BillingApiError(
+              'Approve the wallet signature prompt to check your subscription.',
+              408,
+              {
+                code: 'SIGNATURE_TIMEOUT',
+                error: 'Approve the wallet signature prompt to check your subscription.',
+                timeoutMs: SUBSCRIPTION_AUTH_SIGNATURE_TIMEOUT_MS,
+              }
+            )
+          );
+        }, SUBSCRIPTION_AUTH_SIGNATURE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
+}
+
 export interface VerifyApplePurchaseRequest {
   userId: string;
   walletAddress: string;
@@ -481,7 +513,7 @@ export async function fetchSubscriptionStatus(
   }
 
   const authMessage = buildAuthMessage('subscription_status');
-  const signature = await signMessage(authMessage);
+  const signature = await signSubscriptionAuthMessage(signMessage, authMessage);
   const url = new URL(buildUrl(SUBSCRIPTION_STATUS_PATH));
   url.searchParams.set('userId', userId);
   if (options.live) {
@@ -526,7 +558,7 @@ export async function createStripePortalSession(params: {
   }
 
   const authMessage = buildAuthMessage('stripe_create_portal_session');
-  const signature = await params.signMessage(authMessage);
+  const signature = await signSubscriptionAuthMessage(params.signMessage, authMessage);
 
   const response = await fetch(buildUrl(STRIPE_PORTAL_PATH), {
     method: 'POST',
@@ -579,7 +611,7 @@ export async function verifyApplePurchase(
 
   const normalizedWalletAddress = payload.walletAddress.trim().toLowerCase();
   const authMessage = buildAuthMessage('apple_iap_verify');
-  const signature = await payload.signMessage(authMessage);
+  const signature = await signSubscriptionAuthMessage(payload.signMessage, authMessage);
 
   const body = {
     platform: 'ios',
