@@ -20,6 +20,13 @@ const dedupeMessagesById = (messages: ChatMessage[]) => {
   return Array.from(map.values()).sort((a, b) => a.createdAt - b.createdAt);
 };
 
+const shortDebugId = (value?: string | null): string | undefined => {
+  if (!value) {
+    return undefined;
+  }
+  return value.length > 12 ? `${value.slice(0, 8)}...${value.slice(-4)}` : value;
+};
+
 export interface ChatContextValue extends UseChatReturn {
   /**
    * Convenience for showing a “streaming” indicator in chat lists.
@@ -283,6 +290,12 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => b.createdAt - a.createdAt)[0];
 
         try {
+          console.info('[ChatProvider] encrypted chat save started', {
+            requestId: shortDebugId(info?.requestId),
+            chatId: shortDebugId(finishedChatId),
+            userId: shortDebugId(userHash),
+            assistantMessageId: shortDebugId(assistantMessage?.id),
+          });
           if (submittedUserMessage) {
             await saveEncryptedChatSnapshot({
               userId: userHash,
@@ -301,11 +314,22 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
               title,
             });
           }
+          console.info('[ChatProvider] encrypted chat save completed', {
+            requestId: shortDebugId(info?.requestId),
+            chatId: shortDebugId(finishedChatId),
+            userId: shortDebugId(userHash),
+          });
         } catch (error) {
           const message =
             error instanceof Error
               ? error.message
               : 'Encrypted chat save verification failed.';
+          console.warn('[ChatProvider] encrypted chat save failed', {
+            requestId: shortDebugId(info?.requestId),
+            chatId: shortDebugId(finishedChatId),
+            userId: shortDebugId(userHash),
+            message,
+          });
           if (info?.requestId) {
             await markPendingRequestFailed(info.requestId, {
               userMessage: message,

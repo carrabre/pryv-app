@@ -80,6 +80,13 @@ const NO_SPACE_BEFORE_CHARS = new Set([',', '.', '!', '?', ':', ';', ')', ']', '
 const NO_SPACE_AFTER_CHARS = new Set(['(', '[', '{']);
 const CONTRACTION_PATTERN = /^['’](s|re|ve|d|ll|m|t)\b/i;
 
+const shortDebugId = (value?: string | null): string | undefined => {
+  if (!value) {
+    return undefined;
+  }
+  return value.length > 12 ? `${value.slice(0, 8)}...${value.slice(-4)}` : value;
+};
+
 /**
  * The backend streams NDJSON as `{ w: [...] }` where each entry is a text token.
  * Some providers include leading whitespace in tokens (e.g. `" world"`), others don't.
@@ -1328,6 +1335,12 @@ export function useChat({
         chatId: requestChatId,
         userId: resolvedUserId,
       };
+      console.info('[Prompt] request started', {
+        requestId: shortDebugId(resolvedRequestId),
+        chatId: shortDebugId(requestChatId),
+        userId: shortDebugId(resolvedUserId),
+        modelId: promptPayload.modelId,
+      });
       let loggedFirstToken = false;
       const setStatusIfActive = (nextStatus: ChatStatus) => {
         setStatus((current) => (isChatActive() && isRequestActive() ? nextStatus : current));
@@ -1497,11 +1510,21 @@ export function useChat({
 
         updateMessagesIfActive((prev) => dedupeMessagesById([...prev, finalMessage]));
         markRequestDone();
+        console.info('[Prompt] assistant completed', {
+          requestId: shortDebugId(resolvedRequestId),
+          chatId: shortDebugId(requestChatId),
+          assistantMessageId: shortDebugId(finalMessage.id),
+          contentLength: finalMessage.content.length,
+        });
         await onFinish?.(finalMessage, {
           chatId: requestChatId,
           requestId: resolvedRequestId,
           submittedUserMessage: userMessage,
           baseMessages: baseMessagesForSnapshot,
+        });
+        console.info('[Prompt] finish handlers completed', {
+          requestId: shortDebugId(resolvedRequestId),
+          chatId: shortDebugId(requestChatId),
         });
         return finalMessage;
       };
@@ -1690,6 +1713,13 @@ export function useChat({
         if (preferAsync) {
           headers['Prefer'] = 'respond-async';
         }
+        console.info('[Prompt] request signed; sending', {
+          requestId: shortDebugId(resolvedRequestId),
+          chatId: shortDebugId(requestChatId),
+          userId: shortDebugId(resolvedUserId),
+          walletAddress: shortDebugId(resolvedWalletAddress),
+          modelId: promptPayload.modelId,
+        });
 
         const videoAttachments = userMessage.attachments?.filter((a) => a.type === 'video') || [];
         if (videoAttachments.length > MAX_VIDEO_FILES) {
@@ -1739,7 +1769,15 @@ export function useChat({
             }
 
             if (obj?.jobId && typeof obj.jobId === 'string') {
+              const previousJobId = jobId;
               jobId = obj.jobId;
+              if (previousJobId !== jobId) {
+                console.info('[Prompt] job accepted', {
+                  requestId: shortDebugId(resolvedRequestId),
+                  chatId: shortDebugId(requestChatId),
+                  jobId: shortDebugId(jobId),
+                });
+              }
               if (activePromptRef.current?.requestId === resolvedRequestId) {
                 activePromptRef.current = {
                   requestId: resolvedRequestId,
