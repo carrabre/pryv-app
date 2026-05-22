@@ -1,6 +1,7 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { useChat, type UseChatReturn } from '@/hooks/useChat';
+import { buildAuthMessage } from '@/utils/api';
 
 const mockStreamNdjson = jest.fn();
 let mockGeneratedIdCounter = 0;
@@ -387,6 +388,7 @@ describe('useChat stop behavior', () => {
 
   it('resumePendingRequest resumes a running job stream without adding a second user message', async () => {
     let releaseCompletion: (() => void) | null = null;
+    const signMessage = jest.fn(async () => 'sig');
 
     mockStreamNdjson.mockImplementation((url: string) => {
       if (url === 'https://tee.test/prompt/jobs/job-1/stream?userId=' + 'a'.repeat(64)) {
@@ -433,7 +435,7 @@ describe('useChat stop behavior', () => {
       latest = useChat({
         userId: 'a'.repeat(64),
         walletAddress: '0xabc',
-        signMessage: async () => 'sig',
+        signMessage,
       });
       return null;
     }
@@ -456,6 +458,9 @@ describe('useChat stop behavior', () => {
       expect.stringContaining('/prompt/requests/req-1'),
       expect.objectContaining({ method: 'GET' })
     );
+    expect(buildAuthMessage).toHaveBeenCalledWith('prompt');
+    expect(buildAuthMessage).not.toHaveBeenCalledWith('prompt_job_read');
+    expect(signMessage).toHaveBeenCalledWith('auth:prompt');
     expect(latest!.status).toBe('streaming');
     expect(latest!.dataStream?.content).toBe('Hello');
     expect(latest!.messages).toHaveLength(0);

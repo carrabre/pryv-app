@@ -676,7 +676,7 @@ export function useChat({
         }
       });
 
-      const readAuthMessage = buildAuthMessage('prompt_job_read');
+      const readAuthMessage = buildAuthMessage('prompt');
       const readSignature = await signMessage(readAuthMessage);
       attachWalletQueryAuth(
         requestUrl,
