@@ -913,31 +913,70 @@ export default function ChatScreen() {
         message: 'Generating…',
       });
 
-      if (appStateRef.current !== 'active') {
-        return;
-      }
-
-      const resumeResult = await resumePendingRequest({
+      console.info('[Prompt] async accepted; resume requested', {
         requestId: request.requestId,
         chatId: request.chatId,
         jobId: request.jobId,
-        assistantMessageId: request.assistantMessageId,
-        userMessageId: request.userMessageId,
-        startedAt: request.startedAt,
-        resultEncryptionKey: request.resultEncryptionKey,
       });
 
-      if (resumeResult.kind === 'completed' || resumeResult.kind === 'resumed_stream') {
-        await clearPendingRequest(request.requestId);
-        setAsyncPending(false);
-        setPromptStatus(null);
+      if (appStateRef.current !== 'active') {
+        console.info('[Prompt] async resume deferred; app inactive', {
+          requestId: request.requestId,
+          chatId: request.chatId,
+          jobId: request.jobId,
+        });
         return;
       }
 
-      if (resumeResult.kind === 'failed') {
-        await markPendingRequestFailed(request.requestId, resumeResult.failure);
-        presentPromptFailure(resumeResult.failure);
+      autoRecoveredRequestIdRef.current = request.requestId;
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const startedAt = Date.now();
+      const maxWaitMs = 240000;
+      let resumeJobId = request.jobId;
+
+      while (Date.now() - startedAt < maxWaitMs && appStateRef.current === 'active') {
+        const resumeResult = await resumePendingRequest({
+          requestId: request.requestId,
+          chatId: request.chatId,
+          jobId: resumeJobId,
+          assistantMessageId: request.assistantMessageId,
+          userMessageId: request.userMessageId,
+          startedAt: request.startedAt,
+          resultEncryptionKey: request.resultEncryptionKey,
+        });
+
+        resumeJobId = resumeResult.jobId || resumeJobId;
+        console.info('[Prompt] async resume result', {
+          requestId: request.requestId,
+          chatId: request.chatId,
+          jobId: resumeJobId,
+          kind: resumeResult.kind,
+        });
+
+        if (resumeResult.kind === 'completed' || resumeResult.kind === 'resumed_stream') {
+          await clearPendingRequest(request.requestId);
+          setAsyncPending(false);
+          setPromptStatus(null);
+          return;
+        }
+
+        if (resumeResult.kind === 'failed') {
+          await markPendingRequestFailed(request.requestId, resumeResult.failure);
+          presentPromptFailure(resumeResult.failure);
+          return;
+        }
+
+        await patchPendingRequest(request.requestId, {
+          status: 'reconnecting',
+          jobId: resumeJobId,
+        });
+        await sleep(2500);
       }
+
+      await patchPendingRequest(request.requestId, {
+        status: 'accepted',
+        jobId: resumeJobId,
+      });
     },
     [
       clearPendingRequest,
@@ -2577,12 +2616,29 @@ export default function ChatScreen() {
       options?: { silent?: boolean }
     ) => {
       if (!pendingRequest || pendingRecoveryInProgressRef.current) {
+        if (pendingRequest && pendingRecoveryInProgressRef.current) {
+          console.info('[Prompt] recovery skipped; already running', {
+            requestId: pendingRequest.requestId,
+            chatId: pendingRequest.chatId,
+            jobId: pendingRequest.jobId,
+          });
+        }
         return;
       }
       if (pendingRequest.chatId !== chatId) {
+        console.info('[Prompt] recovery skipped; chat mismatch', {
+          requestId: pendingRequest.requestId,
+          pendingChatId: pendingRequest.chatId,
+          activeChatId: chatId,
+        });
         return;
       }
       if (chatReadAuthDecision.status === 'pending') {
+        console.info('[Prompt] recovery deferred; auth pending', {
+          requestId: pendingRequest.requestId,
+          chatId: pendingRequest.chatId,
+          jobId: pendingRequest.jobId,
+        });
         return;
       }
       if (chatReadAuthDecision.status === 'blocked') {
@@ -2597,6 +2653,13 @@ export default function ChatScreen() {
       }
 
       pendingRecoveryInProgressRef.current = true;
+      console.info('[Prompt] recovery started', {
+        requestId: pendingRequest.requestId,
+        chatId: pendingRequest.chatId,
+        jobId: pendingRequest.jobId,
+        status: pendingRequest.status,
+        trigger,
+      });
       try {
         if (
           pendingRequest.status === 'failed' &&
@@ -2644,6 +2707,11 @@ export default function ChatScreen() {
         });
 
         if (resumeResult.kind === 'completed') {
+          console.info('[Prompt] recovery completed from snapshot', {
+            requestId: pendingRequest.requestId,
+            chatId: pendingRequest.chatId,
+            jobId: resumeResult.jobId || pendingRequest.jobId,
+          });
           await clearPendingRequest(pendingRequest.requestId);
           setAsyncPending(false);
           setPromptStatus(null);
@@ -2651,12 +2719,22 @@ export default function ChatScreen() {
         }
 
         if (resumeResult.kind === 'resumed_stream') {
+          console.info('[Prompt] recovery completed from stream', {
+            requestId: pendingRequest.requestId,
+            chatId: pendingRequest.chatId,
+            jobId: resumeResult.jobId || pendingRequest.jobId,
+          });
           setAsyncPending(false);
           setPromptStatus(null);
           return;
         }
 
         if (resumeResult.kind === 'failed') {
+          console.warn('[Prompt] recovery failed from job', {
+            requestId: pendingRequest.requestId,
+            chatId: pendingRequest.chatId,
+            jobId: resumeResult.jobId || pendingRequest.jobId,
+          });
           await markPendingRequestFailed(
             pendingRequest.requestId,
             resumeResult.failure
@@ -2666,6 +2744,12 @@ export default function ChatScreen() {
         }
 
         if (replay && (pendingRequest.retryCount || 0) < 2) {
+          console.info('[Prompt] recovery replaying request', {
+            requestId: pendingRequest.requestId,
+            chatId: pendingRequest.chatId,
+            jobId: pendingRequest.jobId,
+            retryCount: pendingRequest.retryCount || 0,
+          });
           await patchPendingRequest(pendingRequest.requestId, {
             status: 'reconnecting',
             retryCount: (pendingRequest.retryCount || 0) + 1,
@@ -2688,6 +2772,12 @@ export default function ChatScreen() {
           }
 
           if (replayResult?.mode === 'async' || replayResult?.mode === 'pending_recovery') {
+            console.info('[Prompt] recovery replay accepted', {
+              requestId: pendingRequest.requestId,
+              chatId: pendingRequest.chatId,
+              jobId: replayResult.jobId || pendingRequest.jobId,
+              mode: replayResult.mode,
+            });
             await handleAsyncAcceptedPrompt({
               requestId: pendingRequest.requestId,
               chatId: pendingRequest.chatId,
@@ -2701,6 +2791,11 @@ export default function ChatScreen() {
           }
 
           if (replayResult?.mode === 'stream') {
+            console.info('[Prompt] recovery replay completed as stream', {
+              requestId: pendingRequest.requestId,
+              chatId: pendingRequest.chatId,
+              jobId: replayResult.jobId || pendingRequest.jobId,
+            });
             await clearPendingRequest(pendingRequest.requestId);
             setAsyncPending(false);
             setPromptStatus(null);
@@ -2708,8 +2803,18 @@ export default function ChatScreen() {
           }
         }
 
+        console.info('[Prompt] recovery falling back to chat reconcile', {
+          requestId: pendingRequest.requestId,
+          chatId: pendingRequest.chatId,
+          jobId: pendingRequest.jobId,
+        });
         await reconcileChatAfterResume(trigger, options);
       } finally {
+        console.info('[Prompt] recovery finished', {
+          requestId: pendingRequest.requestId,
+          chatId: pendingRequest.chatId,
+          jobId: pendingRequest.jobId,
+        });
         pendingRecoveryInProgressRef.current = false;
       }
     },

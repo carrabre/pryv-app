@@ -815,6 +815,12 @@ export function useChat({
       const lookupDelayMs = [150, 250, 500, 750, 1000, 1500, 2000, 2500];
       let snapshot: PromptJobSnapshot | null = null;
 
+      console.info('[Prompt] resume lookup started', {
+        requestId: shortDebugId(resolvedRequestId),
+        chatId: shortDebugId(requestChatId),
+        jobId: shortDebugId(resumedJobId),
+      });
+
       for (const delayMs of lookupDelayMs) {
         if (
           !runtime.isChatActive() ||
@@ -865,6 +871,13 @@ export function useChat({
         }
 
         if (snapshot) {
+          console.info('[Prompt] resume snapshot loaded', {
+            requestId: shortDebugId(resolvedRequestId),
+            chatId: shortDebugId(requestChatId),
+            jobId: shortDebugId(snapshot.jobId || resumedJobId),
+            status: snapshot.status,
+            encryptedResult: Boolean(snapshot.encryptedResult),
+          });
           break;
         }
 
@@ -872,6 +885,11 @@ export function useChat({
       }
 
       if (!snapshot) {
+        console.info('[Prompt] resume snapshot missing', {
+          requestId: shortDebugId(resolvedRequestId),
+          chatId: shortDebugId(requestChatId),
+          jobId: shortDebugId(resumedJobId),
+        });
         return {
           kind: 'needs_reconcile',
           requestId: resolvedRequestId,
@@ -890,6 +908,11 @@ export function useChat({
 
 
       if (snapshot.status === 'failed') {
+        console.warn('[Prompt] resume snapshot failed', {
+          requestId: shortDebugId(resolvedRequestId),
+          chatId: shortDebugId(requestChatId),
+          jobId: shortDebugId(resumedJobId),
+        });
         return {
           kind: 'failed',
           requestId: resolvedRequestId,
@@ -904,6 +927,12 @@ export function useChat({
       }
 
       if (snapshot.status === 'completed') {
+        console.info('[Prompt] resume snapshot completed', {
+          requestId: shortDebugId(resolvedRequestId),
+          chatId: shortDebugId(requestChatId),
+          jobId: shortDebugId(resumedJobId),
+          encryptedResult: Boolean(snapshot.encryptedResult),
+        });
         const completedSnapshot = mergeEncryptedResultIntoSnapshot(
           snapshot,
           options.resultEncryptionKey
@@ -920,6 +949,11 @@ export function useChat({
       }
 
       if (snapshot.status === 'canceled') {
+        console.info('[Prompt] resume snapshot canceled', {
+          requestId: shortDebugId(resolvedRequestId),
+          chatId: shortDebugId(requestChatId),
+          jobId: shortDebugId(resumedJobId),
+        });
         const canceledMessage =
           (await runtime.onSnapshotCompleted(
             mergeEncryptedResultIntoSnapshot(snapshot, options.resultEncryptionKey),
@@ -941,6 +975,11 @@ export function useChat({
           { userId: resolvedUserId }
         );
       } catch {
+        console.info('[Prompt] resume stream auth unavailable', {
+          requestId: shortDebugId(resolvedRequestId),
+          chatId: shortDebugId(requestChatId),
+          jobId: shortDebugId(resumedJobId),
+        });
         return {
           kind: 'needs_reconcile',
           requestId: resolvedRequestId,
@@ -950,6 +989,11 @@ export function useChat({
       }
 
       runtime.setStatusIfActive('streaming');
+      console.info('[Prompt] resume stream started', {
+        requestId: shortDebugId(resolvedRequestId),
+        chatId: shortDebugId(requestChatId),
+        jobId: shortDebugId(resumedJobId),
+      });
 
       try {
         await runtime.consumeNdjsonStream(
@@ -969,6 +1013,12 @@ export function useChat({
           typeof error === 'object' &&
           String((error as { name?: string }).name || '') === 'AbortError';
         if (aborted || isRecoverableNdjsonTransportError(error)) {
+          console.info('[Prompt] resume stream needs reconcile', {
+            requestId: shortDebugId(resolvedRequestId),
+            chatId: shortDebugId(requestChatId),
+            jobId: shortDebugId(resumedJobId),
+            reason: aborted ? 'aborted' : 'recoverable_transport',
+          });
           return {
             kind: 'needs_reconcile',
             requestId: resolvedRequestId,
@@ -977,6 +1027,12 @@ export function useChat({
           };
         }
 
+        console.warn('[Prompt] resume stream failed', {
+          requestId: shortDebugId(resolvedRequestId),
+          chatId: shortDebugId(requestChatId),
+          jobId: shortDebugId(resumedJobId),
+          message: error instanceof Error ? error.message : 'Unknown resume stream error',
+        });
         return {
           kind: 'failed',
           requestId: resolvedRequestId,
@@ -990,6 +1046,11 @@ export function useChat({
         };
       }
 
+      console.info('[Prompt] resume stream completed', {
+        requestId: shortDebugId(resolvedRequestId),
+        chatId: shortDebugId(requestChatId),
+        jobId: shortDebugId(resumedJobId),
+      });
       return {
         kind: 'resumed_stream',
         requestId: resolvedRequestId,
