@@ -112,6 +112,8 @@ export interface UseChatHistoryReturn {
 const RETRY_DELAYS_MS = [0, 600, 1800];
 const MIN_FETCH_INTERVAL_MS = 4000;
 const ENCRYPTED_KEY_SIGNATURE_TIMEOUT_MS = 45_000;
+const AUTH_SIGNATURE_TIMEOUT_MS = 45_000;
+const encryptedMigrationPromisesByUser = new Map<string, Promise<boolean>>();
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -475,7 +477,11 @@ export function useChatHistory(
         throw new Error('Wallet signing is not available');
       }
       const authMessage = buildAuthMessage(action);
-      const signature = await signMessage(authMessage);
+      const signature = await withTimeout(
+        signMessage(authMessage),
+        AUTH_SIGNATURE_TIMEOUT_MS,
+        'Approve the wallet signature prompt to continue secured chat sync.'
+      );
       return {
         walletAddress: resolvedWalletAddress,
         authMessage,
@@ -838,11 +844,16 @@ export function useChatHistory(
 
   const migrateLegacyChatsIfNeeded = useCallback(
     async (resolvedUserId: string): Promise<boolean> => {
-      if (migrationPromiseRef.current) {
-        return migrationPromiseRef.current;
+      const existingPromise =
+        migrationPromiseRef.current ?? encryptedMigrationPromisesByUser.get(resolvedUserId);
+      if (existingPromise) {
+        console.info('[ChatHistory] migration already running; waiting for existing migration', {
+          userId: shortId(resolvedUserId),
+        });
+        return existingPromise;
       }
 
-      const promise = (async () => {
+      const basePromise = (async () => {
         const existingEncrypted = await fetchEncryptedHistoryDocument(resolvedUserId);
         if (existingEncrypted) {
           console.info('[ChatHistory] migration skipped; encrypted history already exists', {
@@ -875,38 +886,61 @@ export function useChatHistory(
         const encryptedHistoryItems: PlainChatHistoryDocumentV2['items'] = [];
 
         for (const [index, legacySummary] of legacyHistory.entries()) {
-          const legacyChat = await fetchLegacyChatOnly(resolvedUserId, legacySummary.id);
-          if (!legacyChat) {
-            console.warn('[ChatHistory] legacy chat missing during migration', {
+          try {
+            console.info('[ChatHistory] loading legacy chat for encrypted migration', {
               userId: shortId(resolvedUserId),
               chatId: shortId(legacySummary.id),
               index: index + 1,
               total: legacyHistory.length,
             });
-            continue;
+            const legacyChat = await fetchLegacyChatOnly(resolvedUserId, legacySummary.id);
+            if (!legacyChat) {
+              console.warn('[ChatHistory] legacy chat missing during migration', {
+                userId: shortId(resolvedUserId),
+                chatId: shortId(legacySummary.id),
+                index: index + 1,
+                total: legacyHistory.length,
+              });
+              continue;
+            }
+            const normalizedLegacyChat = normalizeLegacyChatDocument(legacyChat, legacySummary.id);
+            const encryptedChat = encryptChatDocument({
+              ...normalizedLegacyChat,
+              userWrapKey: wrapKey,
+            });
+            console.info('[ChatHistory] writing encrypted migrated chat', {
+              userId: shortId(resolvedUserId),
+              chatId: shortId(legacySummary.id),
+              index: index + 1,
+              total: legacyHistory.length,
+            });
+            await putEncryptedChatDocument(resolvedUserId, legacySummary.id, encryptedChat);
+            encryptedHistoryItems.push({
+              id: legacySummary.id,
+              title: legacySummary.title || DEFAULT_CHAT_HISTORY_TITLE,
+              createdAt: normalizedLegacyChat.createdAt,
+              updatedAt: normalizedLegacyChat.updatedAt,
+              parentChatId: normalizedLegacyChat.parentChatId ?? null,
+              branchedFromMessageId: normalizedLegacyChat.branchedFromMessageId ?? null,
+              isPinned: Boolean(legacySummary.isPinned),
+              pinnedAt: legacySummary.isPinned ? legacySummary.pinnedAt ?? null : null,
+            });
+            console.info('[ChatHistory] migrated legacy chat to encrypted storage', {
+              userId: shortId(resolvedUserId),
+              chatId: shortId(legacySummary.id),
+              index: index + 1,
+              total: legacyHistory.length,
+            });
+          } catch (err: any) {
+            console.warn('[ChatHistory] encrypted migration chat copy failed', {
+              userId: shortId(resolvedUserId),
+              chatId: shortId(legacySummary.id),
+              index: index + 1,
+              total: legacyHistory.length,
+              message: err instanceof Error ? err.message : 'Unknown encrypted migration error',
+            });
+            throw err;
           }
-          const normalizedLegacyChat = normalizeLegacyChatDocument(legacyChat, legacySummary.id);
-          const encryptedChat = encryptChatDocument({
-            ...normalizedLegacyChat,
-            userWrapKey: wrapKey,
-          });
-          await putEncryptedChatDocument(resolvedUserId, legacySummary.id, encryptedChat);
-          encryptedHistoryItems.push({
-            id: legacySummary.id,
-            title: legacySummary.title || DEFAULT_CHAT_HISTORY_TITLE,
-            createdAt: normalizedLegacyChat.createdAt,
-            updatedAt: normalizedLegacyChat.updatedAt,
-            parentChatId: normalizedLegacyChat.parentChatId ?? null,
-            branchedFromMessageId: normalizedLegacyChat.branchedFromMessageId ?? null,
-            isPinned: Boolean(legacySummary.isPinned),
-            pinnedAt: legacySummary.isPinned ? legacySummary.pinnedAt ?? null : null,
-          });
-          console.info('[ChatHistory] migrated legacy chat to encrypted storage', {
-            userId: shortId(resolvedUserId),
-            chatId: shortId(legacySummary.id),
-            index: index + 1,
-            total: legacyHistory.length,
-          });
         }
 
         if (encryptedHistoryItems.length === 0) {
@@ -957,10 +991,18 @@ export function useChatHistory(
         return true;
       })();
 
-      migrationPromiseRef.current = promise.finally(() => {
-        migrationPromiseRef.current = null;
+      let trackedPromise: Promise<boolean>;
+      trackedPromise = basePromise.finally(() => {
+        if (migrationPromiseRef.current === trackedPromise) {
+          migrationPromiseRef.current = null;
+        }
+        if (encryptedMigrationPromisesByUser.get(resolvedUserId) === trackedPromise) {
+          encryptedMigrationPromisesByUser.delete(resolvedUserId);
+        }
       });
-      return migrationPromiseRef.current;
+      migrationPromiseRef.current = trackedPromise;
+      encryptedMigrationPromisesByUser.set(resolvedUserId, trackedPromise);
+      return trackedPromise;
     },
     [
       activateEncryptedMode,
