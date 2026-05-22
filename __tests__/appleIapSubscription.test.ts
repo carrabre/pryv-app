@@ -635,7 +635,7 @@ describe('apple IAP subscription helpers', () => {
       'user-hash',
       '0x0000000000000000000000000000000000000002',
       signMessageMock,
-      { live: true }
+      { appleEnvironment: 'Sandbox', live: true }
     );
     expect(latestHookState?.error).toBeNull();
 
@@ -1057,7 +1057,7 @@ describe('apple IAP subscription helpers', () => {
       'user-hash',
       '0x0000000000000000000000000000000000000002',
       signMessageMock,
-      { live: true }
+      { appleEnvironment: 'Sandbox', live: true }
     );
     expect(latestHookState?.subscription?.cancel_at_period_end).toBe(true);
     expect(latestHookState?.subscription?.will_auto_renew).toBe(false);
@@ -1114,7 +1114,7 @@ describe('apple IAP subscription helpers', () => {
       'user-hash',
       '0x0000000000000000000000000000000000000002',
       signMessageMock,
-      { live: true }
+      { appleEnvironment: 'Sandbox', live: true }
     );
 
     act(() => {
@@ -1157,14 +1157,14 @@ describe('apple IAP subscription helpers', () => {
       'user-hash',
       '0x0000000000000000000000000000000000000002',
       signMessageMock,
-      {}
+      { appleEnvironment: 'Sandbox' }
     );
     expect(mockFetchSubscriptionStatus).toHaveBeenNthCalledWith(
       2,
       'user-hash',
       '0x0000000000000000000000000000000000000002',
       signMessageMock,
-      { live: true }
+      { appleEnvironment: 'Sandbox', live: true }
     );
     expect(latestHookState?.subscription?.hasSubscription).toBe(true);
     expect(latestHookState?.subscription?.provider).toBe('stripe');

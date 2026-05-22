@@ -491,7 +491,10 @@ export function useAppleIapSubscription({
       userId,
       walletAddress,
       signMessage,
-      options
+      {
+        ...options,
+        appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
+      }
     );
 
     if (shouldLiveRefreshStripeEntitlement(entitlement, options)) {
@@ -499,7 +502,7 @@ export function useAppleIapSubscription({
         userId,
         walletAddress,
         signMessage,
-        { ...options, live: true }
+        { ...options, appleEnvironment: DEFAULT_APPLE_ENVIRONMENT, live: true }
       );
     }
 
@@ -655,6 +658,7 @@ export function useAppleIapSubscription({
     const apiTarget = resolveSubscriptionApiTarget();
     traceAppleIapDebug(debugSessionId, 'subscription.refresh.start', {
       live: options.live === true,
+      appleEnvironment: DEFAULT_APPLE_ENVIRONMENT,
       apiTarget: apiTarget.target,
       userRef: formatDebugIdentifier(userId),
       accountRef: formatDebugIdentifier(walletAddress),

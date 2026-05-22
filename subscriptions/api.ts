@@ -150,6 +150,7 @@ export interface SubscriptionStatusResponse {
 }
 
 export interface FetchSubscriptionStatusOptions {
+  appleEnvironment?: AppleEnvironment;
   live?: boolean;
 }
 
@@ -516,6 +517,9 @@ export async function fetchSubscriptionStatus(
   const signature = await signSubscriptionAuthMessage(signMessage, authMessage);
   const url = new URL(buildUrl(SUBSCRIPTION_STATUS_PATH));
   url.searchParams.set('userId', userId);
+  if (options.appleEnvironment) {
+    url.searchParams.set('appleEnvironment', options.appleEnvironment);
+  }
   if (options.live) {
     url.searchParams.set('refresh', 'live');
   }

@@ -256,6 +256,7 @@ describe('subscription api helpers', () => {
 
       expect(parsedUrl.searchParams.get('userId')).toBe('user-hash');
       expect(parsedUrl.searchParams.get('refresh')).toBeNull();
+      expect(parsedUrl.searchParams.get('appleEnvironment')).toBeNull();
       expect(parsedUrl.searchParams.get('walletAddress')).toBe(
         '0x0000000000000000000000000000000000000009'
       );
@@ -286,7 +287,7 @@ describe('subscription api helpers', () => {
         'user-hash',
         '0x0000000000000000000000000000000000000009',
         signMessage,
-        { live: true }
+        { appleEnvironment: 'Production', live: true }
       );
 
       expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -294,6 +295,7 @@ describe('subscription api helpers', () => {
       const parsedUrl = new URL(String(requestUrl));
 
       expect(parsedUrl.searchParams.get('refresh')).toBe('live');
+      expect(parsedUrl.searchParams.get('appleEnvironment')).toBe('Production');
     } finally {
       global.fetch = originalFetch;
     }
