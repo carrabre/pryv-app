@@ -220,6 +220,52 @@ const summarizeEntitlementPayload = (entitlement?: ServerEntitlementPayload) => 
   };
 };
 
+const decodeJwsSegment = (segment?: string): Record<string, unknown> | null => {
+  if (!segment) {
+    return null;
+  }
+
+  try {
+    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.padEnd(
+      normalized.length + ((4 - (normalized.length % 4)) % 4),
+      '='
+    );
+    return JSON.parse(globalThis.atob(padded)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+};
+
+const summarizeSignedTransactionJws = (signedTransaction?: string | null) => {
+  const parts = signedTransaction?.split('.') ?? [];
+  const header = decodeJwsSegment(parts[0]);
+  const payload = decodeJwsSegment(parts[1]);
+  const x5c = Array.isArray(header?.x5c) ? header.x5c : [];
+
+  return {
+    jwsPartCount: parts.length,
+    headerAlg: typeof header?.alg === 'string' ? header.alg : undefined,
+    x5cCount: x5c.length,
+    x5cLengths: x5c.map((item) =>
+      typeof item === 'string' ? item.length : null
+    ),
+    x5cFirstPrefix:
+      typeof x5c[0] === 'string' ? `${x5c[0].slice(0, 12)}...` : undefined,
+    payloadEnvironment:
+      typeof payload?.environment === 'string' ? payload.environment : undefined,
+    payloadBundleId:
+      typeof payload?.bundleId === 'string' ? payload.bundleId : undefined,
+    payloadProductId:
+      typeof payload?.productId === 'string' ? payload.productId : undefined,
+    hasPayloadTransactionId: typeof payload?.transactionId === 'string',
+    payloadSignedDate:
+      typeof payload?.signedDate === 'number' ? payload.signedDate : undefined,
+    payloadExpiresDate:
+      typeof payload?.expiresDate === 'number' ? payload.expiresDate : undefined,
+  };
+};
+
 const shouldLiveRefreshStripeEntitlement = (
   entitlement?: ServerEntitlementPayload,
   options: FetchSubscriptionStatusOptions = {}
@@ -1184,7 +1230,7 @@ export function useAppleIapSubscription({
         traceAppleIapDebug(debugSessionId, 'purchase.verify.jws_loaded', {
           productId: storeKitSku,
           hasSignedTransaction: Boolean(signedTransaction),
-          jwsPartCount: signedTransaction?.split('.').length ?? 0,
+          ...summarizeSignedTransactionJws(signedTransaction),
         });
 
         if (!signedTransaction || signedTransaction.split('.').length !== 3) {
