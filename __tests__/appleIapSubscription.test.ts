@@ -9,6 +9,7 @@ let mockPurchaseUpdatedListenerRegistrationStates: boolean[] = [];
 let mockPurchaseErrorListenerRegistrationStates: boolean[] = [];
 
 jest.mock('react-native-iap', () => ({
+  currentEntitlementIOS: jest.fn(),
   deepLinkToSubscriptions: jest.fn(),
   endConnection: jest.fn(),
   fetchProducts: jest.fn(),
@@ -17,6 +18,7 @@ jest.mock('react-native-iap', () => ({
   getTransactionJwsIOS: jest.fn(),
   initConnection: jest.fn(),
   isUserCancelledError: jest.fn(),
+  latestTransactionIOS: jest.fn(),
   purchaseErrorListener: jest.fn((callback) => {
     mockPurchaseErrorListenerRegistrationStates.push(mockIapConnectionReady);
     if (mockIapConnectionReady) {
@@ -74,6 +76,7 @@ jest.mock('@/subscriptions/api', () => {
 });
 
 import {
+  currentEntitlementIOS,
   deepLinkToSubscriptions,
   endConnection,
   fetchProducts,
@@ -81,6 +84,7 @@ import {
   getAvailablePurchases,
   getTransactionJwsIOS,
   initConnection,
+  latestTransactionIOS,
   requestPurchase,
 } from 'react-native-iap';
 import {
@@ -108,6 +112,10 @@ const mockGetAvailablePurchases =
   getAvailablePurchases as jest.MockedFunction<typeof getAvailablePurchases>;
 const mockGetTransactionJwsIOS =
   getTransactionJwsIOS as jest.MockedFunction<typeof getTransactionJwsIOS>;
+const mockCurrentEntitlementIOS =
+  currentEntitlementIOS as jest.MockedFunction<typeof currentEntitlementIOS>;
+const mockLatestTransactionIOS =
+  latestTransactionIOS as jest.MockedFunction<typeof latestTransactionIOS>;
 const mockRequestPurchase = requestPurchase as jest.MockedFunction<typeof requestPurchase>;
 const mockDeepLinkToSubscriptions =
   deepLinkToSubscriptions as jest.MockedFunction<typeof deepLinkToSubscriptions>;
@@ -211,6 +219,8 @@ describe('apple IAP subscription helpers', () => {
       return undefined as never;
     });
     mockGetAvailablePurchases.mockResolvedValue([] as never);
+    mockCurrentEntitlementIOS.mockResolvedValue(null as never);
+    mockLatestTransactionIOS.mockResolvedValue(null as never);
     mockFetchSubscriptionStatus.mockResolvedValue(baseEntitlement as never);
     mockFetchProducts.mockResolvedValue([storeProduct] as never);
     mockGetTransactionJwsIOS.mockResolvedValue('a.b.c' as never);
@@ -671,7 +681,7 @@ describe('apple IAP subscription helpers', () => {
     });
 
     expect(result).toBe('success');
-    expect(mockGetAvailablePurchases).toHaveBeenCalledTimes(1);
+    expect(mockGetAvailablePurchases).toHaveBeenCalledTimes(2);
     expect(mockVerifyApplePurchase).not.toHaveBeenCalled();
     expect(mockFetchSubscriptionStatus).toHaveBeenLastCalledWith(
       'user-hash',
@@ -762,6 +772,44 @@ describe('apple IAP subscription helpers', () => {
       purchase,
       isConsumable: false,
     });
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it('verifies the signed StoreKit transaction from the purchase payload before fetching by SKU', async () => {
+    const purchaseSignedTransaction = 'purchase.header.payload';
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    await act(async () => {
+      subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await mockPurchaseUpdatedCallback!({
+        ...purchase,
+        purchaseToken: purchaseSignedTransaction,
+      } as any);
+      await subscribePromise;
+    });
+
+    await expect(subscribePromise).resolves.toBe('success');
+    expect(mockVerifyApplePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: 'Sandbox',
+        productId: 'pryv.basic',
+        signedTransaction: purchaseSignedTransaction,
+      })
+    );
+    expect(mockGetTransactionJwsIOS).not.toHaveBeenCalled();
 
     act(() => {
       tree!.unmount();

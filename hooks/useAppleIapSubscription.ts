@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Linking } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import {
+  currentEntitlementIOS,
   deepLinkToSubscriptions,
   endConnection,
   fetchProducts,
@@ -10,6 +11,7 @@ import {
   getTransactionJwsIOS,
   initConnection,
   isUserCancelledError,
+  latestTransactionIOS,
   purchaseErrorListener,
   purchaseUpdatedListener,
   requestPurchase,
@@ -156,6 +158,28 @@ const summarizePurchaseValue = (value: unknown): Record<string, unknown> => {
 
 const isEmptyPurchaseRequestResult = (value: unknown) =>
   Array.isArray(value) && value.length === 0;
+
+const isSignedTransactionJws = (value: unknown): value is string =>
+  typeof value === 'string' && value.split('.').length === 3;
+
+const summarizePurchaseForDebug = (purchase: Partial<Purchase> | null | undefined) => {
+  if (!purchase) {
+    return null;
+  }
+
+  return {
+    productId: purchase.productId,
+    transactionDate: purchase.transactionDate,
+    transactionId:
+      typeof purchase.transactionId === 'string'
+        ? `${purchase.transactionId.slice(0, 6)}...`
+        : undefined,
+    environment: getRawApplePurchaseEnvironment(purchase as Purchase),
+    hasPurchaseToken: isSignedTransactionJws(purchase.purchaseToken),
+    expirationDateIOS:
+      'expirationDateIOS' in purchase ? purchase.expirationDateIOS : undefined,
+  };
+};
 
 const getPurchaseErrorDebugDetails = (err: unknown) => {
   if (!err || typeof err !== 'object') {
@@ -1215,12 +1239,9 @@ export function useAppleIapSubscription({
           productId: purchase.productId,
           verificationEnvironment,
           hasAppAccountToken: Boolean(token),
+          purchase: summarizePurchaseForDebug(purchase),
         });
 
-        // The backend validates StoreKit 2 JWS blobs; `purchaseToken` on iOS is
-        // the legacy Base64 receipt, so we always fetch the signed transaction by ID.
-        // `getTransactionJwsIOS` expects the StoreKit SKU (product identifier), not the
-        // numeric transaction id returned by StoreKit events.
         const storeKitSku = purchase.productId;
 
         if (!storeKitSku) {
@@ -1229,9 +1250,72 @@ export function useAppleIapSubscription({
           );
         }
 
-        const signedTransaction = await getTransactionJwsIOS(storeKitSku);
+        let signedTransaction: string | null | undefined;
+        let signedTransactionSource = 'none';
+
+        if (isSignedTransactionJws(purchase.purchaseToken)) {
+          signedTransaction = purchase.purchaseToken;
+          signedTransactionSource = 'purchase_token';
+        }
+
+        if (!signedTransaction) {
+          try {
+            const currentEntitlement = await currentEntitlementIOS(storeKitSku);
+            traceAppleIapDebug(
+              debugSessionId,
+              'purchase.verify.current_entitlement',
+              {
+                productId: storeKitSku,
+                purchase: summarizePurchaseForDebug(currentEntitlement),
+              }
+            );
+            if (isSignedTransactionJws(currentEntitlement?.purchaseToken)) {
+              signedTransaction = currentEntitlement.purchaseToken;
+              signedTransactionSource = 'current_entitlement';
+            }
+          } catch (currentEntitlementError: any) {
+            traceAppleIapDebug(
+              debugSessionId,
+              'purchase.verify.current_entitlement_error',
+              getPurchaseErrorDebugDetails(currentEntitlementError),
+              'warning'
+            );
+          }
+        }
+
+        if (!signedTransaction) {
+          try {
+            const latestTransaction = await latestTransactionIOS(storeKitSku);
+            traceAppleIapDebug(
+              debugSessionId,
+              'purchase.verify.latest_transaction',
+              {
+                productId: storeKitSku,
+                purchase: summarizePurchaseForDebug(latestTransaction),
+              }
+            );
+            if (isSignedTransactionJws(latestTransaction?.purchaseToken)) {
+              signedTransaction = latestTransaction.purchaseToken;
+              signedTransactionSource = 'latest_transaction';
+            }
+          } catch (latestTransactionError: any) {
+            traceAppleIapDebug(
+              debugSessionId,
+              'purchase.verify.latest_transaction_error',
+              getPurchaseErrorDebugDetails(latestTransactionError),
+              'warning'
+            );
+          }
+        }
+
+        if (!signedTransaction) {
+          signedTransaction = await getTransactionJwsIOS(storeKitSku);
+          signedTransactionSource = 'product_latest_jws';
+        }
+
         traceAppleIapDebug(debugSessionId, 'purchase.verify.jws_loaded', {
           productId: storeKitSku,
+          source: signedTransactionSource,
           hasSignedTransaction: Boolean(signedTransaction),
           ...summarizeSignedTransactionJws(signedTransaction),
         });
@@ -1434,16 +1518,31 @@ export function useAppleIapSubscription({
     const debugSessionId = getActiveAppleIapDebugSession(
       'restore.replay.start'
     );
-    const purchases = await getAvailablePurchases();
     const approvedProductIdSet = new Set(approvedProductIds);
-    const matching = purchases.filter((purchase) =>
-      approvedProductIdSet.has(purchase.productId)
-    );
-    traceAppleIapDebug(debugSessionId, 'restore.replay.available_purchases', {
-      purchaseCount: purchases.length,
-      matchingCount: matching.length,
-      approvedProductIds,
+    const findMatchingPurchases = async (
+      options?: Parameters<typeof getAvailablePurchases>[0]
+    ) => {
+      const purchases = await getAvailablePurchases(options);
+      const matching = purchases.filter((purchase) =>
+        approvedProductIdSet.has(purchase.productId)
+      );
+      traceAppleIapDebug(debugSessionId, 'restore.replay.available_purchases', {
+        purchaseCount: purchases.length,
+        matchingCount: matching.length,
+        approvedProductIds,
+        onlyActive: Boolean(options?.onlyIncludeActiveItemsIOS),
+        purchases: matching.slice(0, 3).map(summarizePurchaseForDebug),
+      });
+      return matching;
+    };
+
+    let matching = await findMatchingPurchases({
+      onlyIncludeActiveItemsIOS: true,
     });
+
+    if (!matching.length) {
+      matching = await findMatchingPurchases();
+    }
 
     if (!matching.length) {
       return false;
@@ -1466,12 +1565,10 @@ export function useAppleIapSubscription({
 
     const purchasesToReplay = [...matching].sort(
       (left, right) =>
-        Number(left.transactionDate ?? 0) - Number(right.transactionDate ?? 0)
+        Number(right.transactionDate ?? 0) - Number(left.transactionDate ?? 0)
     );
 
-    for (const purchase of purchasesToReplay) {
-      await handlePurchaseVerification(purchase as Purchase);
-    }
+    await handlePurchaseVerification(purchasesToReplay[0] as Purchase);
 
     return true;
   }, [
