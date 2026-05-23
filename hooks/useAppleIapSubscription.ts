@@ -154,6 +154,9 @@ const summarizePurchaseValue = (value: unknown): Record<string, unknown> => {
   };
 };
 
+const isEmptyPurchaseRequestResult = (value: unknown) =>
+  Array.isArray(value) && value.length === 0;
+
 const getPurchaseErrorDebugDetails = (err: unknown) => {
   if (!err || typeof err !== 'object') {
     return {
@@ -1701,6 +1704,17 @@ export function useAppleIapSubscription({
           productId,
           requestResult: summarizePurchaseValue(requestResult),
         });
+
+        if (isEmptyPurchaseRequestResult(requestResult)) {
+          traceAppleIapDebug(
+            debugSessionId,
+            'purchase.request.empty_result_recovery.start',
+            { productId },
+            'warning'
+          );
+          return await recoverAlreadyOwnedPurchase(purchaseResultPromise);
+        }
+
         const outcome = await purchaseResultPromise;
         traceAppleIapDebug(
           debugSessionId,

@@ -551,6 +551,48 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it('restores and verifies an Apple subscription when StoreKit returns an empty purchase result', async () => {
+    mockRequestPurchase.mockResolvedValueOnce([] as never);
+    mockGetAvailablePurchases.mockResolvedValueOnce([
+      {
+        ...purchase,
+        transactionDate: 3,
+      },
+    ] as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let result: 'cancelled' | 'error' | 'success' = 'error';
+    await act(async () => {
+      result = await latestHookState!.subscribe({ tier: 'basic' });
+    });
+
+    expect(result).toBe('success');
+    expect(mockGetAvailablePurchases).toHaveBeenCalledTimes(1);
+    expect(mockVerifyApplePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: 'Sandbox',
+        productId: 'pryv.basic',
+        signedTransaction: 'a.b.c',
+      })
+    );
+    expect(mockFinishTransaction).toHaveBeenCalledWith({
+      purchase: expect.objectContaining({
+        productId: 'pryv.basic',
+      }),
+      isConsumable: false,
+    });
+    expect(latestHookState?.error).toBeNull();
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('restores and verifies an owned Apple subscription when the purchase listener reports item already owned', async () => {
     mockRequestPurchase.mockImplementationOnce(async () => {
       mockPurchaseErrorCallback?.({
