@@ -98,6 +98,7 @@ const APPLE_PURCHASE_LISTENERS_NOT_READY_MESSAGE =
   'App Store purchase updates are not ready yet. Please try again in a moment.';
 const APPLE_PURCHASE_UPDATE_MISSING_MESSAGE =
   'We did not receive a purchase update from the App Store. Please try again.';
+const APPLE_PURCHASE_UPDATE_TIMEOUT_MS = 25000;
 const APPLE_RESTORE_EXISTING_PURCHASE_MESSAGE =
   'Restoring your existing Apple subscription...';
 const APPLE_ALREADY_OWNED_NO_RESTORE_MESSAGE =
@@ -113,6 +114,66 @@ const FALLBACK_APPLE_PRODUCT_IDS = Object.values(TIER_TO_PRODUCT_ID);
 
 type ServerEntitlementPayload = SubscriptionStatusResponse | null;
 
+const summarizePurchaseValue = (value: unknown): Record<string, unknown> => {
+  if (Array.isArray(value)) {
+    return {
+      kind: 'array',
+      count: value.length,
+      productIds: value
+        .map((item) =>
+          item && typeof item === 'object'
+            ? (item as { productId?: unknown }).productId
+            : undefined
+        )
+        .filter((productId): productId is string => typeof productId === 'string'),
+    };
+  }
+
+  if (value && typeof value === 'object') {
+    const purchase = value as {
+      productId?: unknown;
+      transactionId?: unknown;
+      transactionDate?: unknown;
+    };
+    return {
+      kind: 'object',
+      productId: purchase.productId,
+      hasTransactionId: typeof purchase.transactionId === 'string',
+      hasTransactionDate:
+        typeof purchase.transactionDate === 'string' ||
+        typeof purchase.transactionDate === 'number',
+    };
+  }
+
+  return {
+    kind: value === null ? 'null' : typeof value,
+    value:
+      value == null || typeof value === 'boolean' || typeof value === 'number'
+        ? value
+        : String(value),
+  };
+};
+
+const getPurchaseErrorDebugDetails = (err: unknown) => {
+  if (!err || typeof err !== 'object') {
+    return {
+      message: err == null ? undefined : String(err),
+    };
+  }
+
+  const purchaseError = err as Partial<PurchaseError> & {
+    responseCode?: unknown;
+    debugMessage?: unknown;
+  };
+  return {
+    code: purchaseError.code,
+    message: purchaseError.message,
+    responseCode: purchaseError.responseCode,
+    debugMessage: purchaseError.debugMessage,
+    productId: purchaseError.productId,
+  };
+};
+
 const formatDebugIdentifier = (value?: string | null) => {
   const normalized = value?.trim();
   if (!normalized) {
@@ -124,6 +185,39 @@ const formatDebugIdentifier = (value?: string | null) => {
   }
 
   return `${normalized.slice(0, 6)}...${normalized.slice(-6)} (len:${normalized.length})`;
+};
+
+const summarizeEntitlementPayload = (entitlement?: ServerEntitlementPayload) => {
+  const appleContext = resolveAppleIapContext(entitlement);
+  return {
+    provider: entitlement?.provider,
+    status: entitlement?.status,
+    lifecycleStatus:
+      entitlement?.lifecycle_status ?? entitlement?.lifecycleStatus,
+    tier: entitlement?.tier,
+    uiState: entitlement?.ui_state ?? entitlement?.uiState,
+    hasSubscription:
+      entitlement?.has_subscription ?? entitlement?.hasSubscription,
+    access: entitlement?.access,
+    subscriptionRef: formatDebugIdentifier(
+      entitlement?.subscription_id ?? entitlement?.subscriptionId
+    ),
+    productId: entitlement?.product_id ?? entitlement?.productId,
+    currentPeriodEnd:
+      entitlement?.current_period_end ?? entitlement?.currentPeriodEnd,
+    expiresAt: entitlement?.expires_at ?? entitlement?.expiresAt,
+    updatedAt: entitlement?.updated_at ?? entitlement?.updatedAt,
+    appleEnvironmentMismatch: entitlement?.apple_environment_mismatch,
+    requestedAppleEnvironment: entitlement?.requested_apple_environment,
+    storedAppleEnvironment: entitlement?.stored_apple_environment,
+    hasAppleContext: Boolean(appleContext),
+    appleProductIds: appleContext?.productIds,
+    hasAppleAppAccountToken: Boolean(appleContext?.appAccountToken),
+    keys:
+      entitlement && typeof entitlement === 'object'
+        ? Object.keys(entitlement).sort()
+        : [],
+  };
 };
 
 const shouldLiveRefreshStripeEntitlement = (
@@ -339,13 +433,13 @@ export function useAppleIapSubscription({
         lastPurchaseErrorRef.current = err;
         const debugSessionId = getActiveAppleIapDebugSession(
           'purchase.listener.error',
-          { code: err.code, message: err.message }
+          getPurchaseErrorDebugDetails(err)
         );
         if (isUserCancelledError(err)) {
           traceAppleIapDebug(
             debugSessionId,
             'purchase.listener.cancelled',
-            { code: err.code },
+            getPurchaseErrorDebugDetails(err),
             'warning'
           );
           settlePendingPurchaseRef.current('cancelled');
@@ -354,7 +448,7 @@ export function useAppleIapSubscription({
         traceAppleIapDebug(
           debugSessionId,
           'purchase.listener.error',
-          { code: err.code, message: err.message },
+          getPurchaseErrorDebugDetails(err),
           'error'
         );
         setError(
@@ -609,12 +703,27 @@ export function useAppleIapSubscription({
           pendingPurchaseRef.current?.resolve === resolve &&
           pendingPurchaseRef.current.phase === 'waiting_for_storekit'
         ) {
+          const debugSessionId = getActiveAppleIapDebugSession(
+            'purchase.request.timeout'
+          );
+          traceAppleIapDebug(
+            debugSessionId,
+            'purchase.request.timeout',
+            {
+              timeoutMs: APPLE_PURCHASE_UPDATE_TIMEOUT_MS,
+              phase: pendingPurchaseRef.current.phase,
+              lastPurchaseError: getPurchaseErrorDebugDetails(
+                lastPurchaseErrorRef.current
+              ),
+            },
+            'error'
+          );
           pendingPurchaseRef.current = null;
           setPurchasePhase('idle');
           setError((prev) => prev ?? APPLE_PURCHASE_UPDATE_MISSING_MESSAGE);
           resolve('error');
         }
-      }, 60000);
+      }, APPLE_PURCHASE_UPDATE_TIMEOUT_MS);
 
       pendingPurchaseRef.current = {
         resolve,
@@ -622,7 +731,7 @@ export function useAppleIapSubscription({
         phase: 'waiting_for_storekit',
       };
     });
-  }, [settlePendingPurchase]);
+  }, [getActiveAppleIapDebugSession, settlePendingPurchase, traceAppleIapDebug]);
 
   useEffect(() => {
     return () => {
@@ -669,15 +778,9 @@ export function useAppleIapSubscription({
       const entitlement = await fetchBestServerEntitlement(options);
       applyEntitlementResponse(entitlement);
       traceAppleIapDebug(debugSessionId, 'subscription.refresh.ok', {
-        provider: entitlement?.provider,
-        status: entitlement?.status,
-        tier: entitlement?.tier,
-        subscriptionRef: formatDebugIdentifier(
-          entitlement?.subscription_id ?? entitlement?.subscriptionId
-        ),
-        hasSubscription:
-          entitlement?.has_subscription ?? entitlement?.hasSubscription,
-        hasAppleContext: Boolean(entitlement?.appleIapContext),
+        ...summarizeEntitlementPayload(entitlement),
+        normalizedHasSubscription:
+          mapEntitlementToSubscriptionStatus(entitlement).hasSubscription,
       });
       setError(null);
     } catch (err: any) {
@@ -1528,7 +1631,7 @@ export function useAppleIapSubscription({
       const purchaseResultPromise = waitForPurchaseResult();
 
       try {
-        await requestPurchase({
+        const requestResult = await requestPurchase({
           type: 'subs',
           request: {
             apple: {
@@ -1540,12 +1643,18 @@ export function useAppleIapSubscription({
         });
         traceAppleIapDebug(debugSessionId, 'purchase.request.dispatched', {
           productId,
+          requestResult: summarizePurchaseValue(requestResult),
         });
         const outcome = await purchaseResultPromise;
         traceAppleIapDebug(
           debugSessionId,
           'purchase.request.outcome',
-          { outcome },
+          {
+            outcome,
+            lastPurchaseError: getPurchaseErrorDebugDetails(
+              lastPurchaseErrorRef.current
+            ),
+          },
           outcome === 'success' ? 'info' : 'warning'
         );
         if (
@@ -1560,7 +1669,7 @@ export function useAppleIapSubscription({
           traceAppleIapDebug(
             debugSessionId,
             'purchase.request.cancelled',
-            { code: err.code },
+            getPurchaseErrorDebugDetails(err),
             'warning'
           );
           settlePendingPurchase('cancelled');
@@ -1571,7 +1680,7 @@ export function useAppleIapSubscription({
           traceAppleIapDebug(
             debugSessionId,
             'purchase.request.already_owned',
-            { code: err?.code, message: err?.message },
+            getPurchaseErrorDebugDetails(err),
             'warning'
           );
           return await recoverAlreadyOwnedPurchase(purchaseResultPromise);
@@ -1580,7 +1689,7 @@ export function useAppleIapSubscription({
         traceAppleIapDebug(
           debugSessionId,
           'purchase.request.error',
-          { code: err?.code, message: err?.message },
+          getPurchaseErrorDebugDetails(err),
           'error'
         );
         setError(err?.message || 'Unable to start purchase');

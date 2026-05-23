@@ -161,16 +161,16 @@ export function AccountPanel({
   const isApplePurchasePlatform = purchasePlatform === 'apple';
   const forceSandboxApplePurchaseFlow =
     isApplePurchasePlatform && APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW;
+  const shouldOverrideNonAppleEntitlementForSandboxPurchase =
+    forceSandboxApplePurchaseFlow && provider !== 'apple';
   const hasManagedSubscription =
-    hasSubscription && !forceSandboxApplePurchaseFlow;
+    hasSubscription && !shouldOverrideNonAppleEntitlementForSandboxPurchase;
   const hasVisibleAppleLifecycle =
     provider === 'apple' &&
-    !forceSandboxApplePurchaseFlow &&
     hasVisibleAppleEntitlementState(subscriptionStatus);
   const entitlementManagement = getEntitlementManagement(subscriptionStatus);
   const canManageAppleSubscription =
     provider === 'apple' &&
-    !forceSandboxApplePurchaseFlow &&
     Boolean(entitlementManagement?.canManage);
   const appleLifecycleNotice = getAppleLifecycleNotice(subscriptionStatus);
   const pendingChange = getPendingEntitlementChange(subscriptionStatus);
@@ -781,7 +781,7 @@ export function AccountPanel({
               </View>
             ) : null}
 
-            {forceSandboxApplePurchaseFlow ? (
+            {shouldOverrideNonAppleEntitlementForSandboxPurchase ? (
               <View
                 style={[
                   styles.providerNoticeCard,
@@ -792,7 +792,7 @@ export function AccountPanel({
                   Sandbox Apple IAP testing
                 </Text>
                 <Text style={[styles.providerNoticeText, { color: textSecondary }]}>
-                  This debug build ignores existing paid entitlements for Apple purchase buttons.
+                  This debug build ignores non-Apple paid entitlements for Apple purchase buttons.
                 </Text>
               </View>
             ) : null}
