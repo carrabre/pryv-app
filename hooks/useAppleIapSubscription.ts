@@ -1316,6 +1316,11 @@ export function useAppleIapSubscription({
                 message: appleBillingErrorMessage ?? err?.message,
                 code: parsedError.code,
                 verificationStatus: parsedError.verificationStatus,
+                environment: parsedError.environment,
+                requestedEnvironment: parsedError.requestedEnvironment,
+                detectedEnvironment: parsedError.detectedEnvironment,
+                attemptedEnvironments: parsedError.attemptedEnvironments,
+                retriedEnvironment: parsedError.retriedEnvironment,
                 status: err.status,
               },
               'error'
@@ -1335,6 +1340,11 @@ export function useAppleIapSubscription({
             message: appleBillingErrorMessage ?? err?.message,
             code: parsedError?.code,
             verificationStatus: parsedError?.verificationStatus,
+            environment: parsedError?.environment,
+            requestedEnvironment: parsedError?.requestedEnvironment,
+            detectedEnvironment: parsedError?.detectedEnvironment,
+            attemptedEnvironments: parsedError?.attemptedEnvironments,
+            retriedEnvironment: parsedError?.retriedEnvironment,
             status: err?.status,
           },
           'error'
