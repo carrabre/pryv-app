@@ -603,6 +603,45 @@ describe('apple IAP subscription helpers', () => {
     });
   });
 
+  it('restores and verifies the current StoreKit entitlement before historical purchases', async () => {
+    mockRequestPurchase.mockRejectedValueOnce({
+      code: 'E_ALREADY_OWNED',
+      message: 'Item already owned',
+    } as never);
+    mockCurrentEntitlementIOS.mockResolvedValueOnce({
+      ...purchase,
+      purchaseToken: 'current.header.payload',
+      transactionDate: 5,
+    } as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    let result: 'cancelled' | 'error' | 'success' = 'error';
+    await act(async () => {
+      result = await latestHookState!.subscribe({ tier: 'basic' });
+    });
+
+    expect(result).toBe('success');
+    expect(mockCurrentEntitlementIOS).toHaveBeenCalledWith('pryv.basic');
+    expect(mockGetAvailablePurchases).not.toHaveBeenCalled();
+    expect(mockVerifyApplePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environment: 'Sandbox',
+        productId: 'pryv.basic',
+        signedTransaction: 'current.header.payload',
+      })
+    );
+    expect(latestHookState?.error).toBeNull();
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
   it('restores and verifies an owned Apple subscription when the purchase listener reports item already owned', async () => {
     mockRequestPurchase.mockImplementationOnce(async () => {
       mockPurchaseErrorCallback?.({

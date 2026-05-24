@@ -1519,6 +1519,43 @@ export function useAppleIapSubscription({
       'restore.replay.start'
     );
     const approvedProductIdSet = new Set(approvedProductIds);
+
+    const currentEntitlements: Purchase[] = [];
+    for (const productId of approvedProductIds) {
+      try {
+        const currentEntitlement = await currentEntitlementIOS(productId);
+        traceAppleIapDebug(debugSessionId, 'restore.replay.current_entitlement', {
+          productId,
+          purchase: summarizePurchaseForDebug(currentEntitlement),
+        });
+        if (
+          currentEntitlement &&
+          approvedProductIdSet.has(currentEntitlement.productId)
+        ) {
+          currentEntitlements.push(currentEntitlement as Purchase);
+        }
+      } catch (currentEntitlementError: any) {
+        traceAppleIapDebug(
+          debugSessionId,
+          'restore.replay.current_entitlement_error',
+          {
+            productId,
+            ...getPurchaseErrorDebugDetails(currentEntitlementError),
+          },
+          'warning'
+        );
+      }
+    }
+
+    if (currentEntitlements.length) {
+      const entitlementsToReplay = [...currentEntitlements].sort(
+        (left, right) =>
+          Number(right.transactionDate ?? 0) - Number(left.transactionDate ?? 0)
+      );
+      await handlePurchaseVerification(entitlementsToReplay[0] as Purchase);
+      return true;
+    }
+
     const findMatchingPurchases = async (
       options?: Parameters<typeof getAvailablePurchases>[0]
     ) => {
