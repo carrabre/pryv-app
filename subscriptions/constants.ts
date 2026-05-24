@@ -97,6 +97,10 @@ export const APPLE_IAP_ENVIRONMENT_IS_EXPLICIT =
 
 export const APPLE_IAP_ENABLED =
   process.env.EXPO_PUBLIC_APPLE_IAP_ENABLED !== 'false';
+const isPublicEnvFlagEnabled = (value?: string | null) =>
+  ['1', 'true', 'yes', 'on'].includes(String(value ?? '').trim().toLowerCase());
+export const APPLE_IAP_DEBUG_PANEL_ENABLED =
+  isPublicEnvFlagEnabled(process.env.EXPO_PUBLIC_APPLE_IAP_DEBUG_PANEL);
 
 const isDevelopmentRuntime = () =>
   typeof __DEV__ !== 'undefined' && __DEV__ === true;

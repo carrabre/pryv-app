@@ -22,6 +22,7 @@ import { useAccount } from '@/providers/AccountProvider';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { LottieLoading } from '@/components/LottieLoading';
 import { LoadingScreen } from '@/components/LoadingScreen';
+import { AppleIapDebugPanel } from '@/components/subscriptions/AppleIapDebugPanel';
 import { formatHumanDate } from '@/utils/time';
 import {
   APPLE_IAP_ENABLED,
@@ -92,6 +93,8 @@ export function SubscriptionScreen() {
     loading,
     checking,
     error,
+    appleIapDebugLabel,
+    appleIapDebugState,
     subscribe,
     manageSubscription,
     refresh,
@@ -615,6 +618,22 @@ export function SubscriptionScreen() {
             <Text style={styles.errorText}>{error}</Text>
           </View>
         )}
+
+        <AppleIapDebugPanel
+          accountAddress={account?.address}
+          billingError={error}
+          canSignAuthenticatedRequests={canSignAuthenticatedRequests}
+          checking={checking}
+          debugLabel={appleIapDebugLabel}
+          debugState={appleIapDebugState}
+          isAuthenticated={isAuthenticated}
+          loading={loading}
+          onRefresh={handleExplicitRefresh}
+          onRestore={canRestorePurchases ? restorePurchases : undefined}
+          productCatalog={productCatalog}
+          subscription={subscription}
+          userId={userHash}
+        />
 
         {/* Pricing Plans */}
         {showPricingPlans && (

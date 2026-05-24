@@ -31,6 +31,7 @@ import {
 import {
   mapEntitlementToSubscriptionStatus,
 } from '@/subscriptions/normalize';
+import type { AppleIapDebugState } from '@/subscriptions/appleIapDebug';
 
 const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
 
@@ -63,6 +64,7 @@ export interface UseSubscriptionReturn {
   checking: boolean;
   error: string | null;
   appleIapDebugLabel?: string | null;
+  appleIapDebugState?: AppleIapDebugState | null;
   provider: 'stripe' | 'apple' | 'unknown';
   productCatalog: readonly SubscriptionProduct[];
   
@@ -406,6 +408,7 @@ export function useStripeSubscription({
     checking,
     error,
     appleIapDebugLabel: null,
+    appleIapDebugState: null,
     provider: resolvedProvider,
     productCatalog: SUBSCRIPTION_PRODUCTS,
     

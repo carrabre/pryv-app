@@ -18,6 +18,7 @@ export interface AppleIapDebugState {
   sessionId: string;
   step: string;
   level: AppleIapDebugLevel;
+  entries?: AppleIapDebugEntry[];
 }
 
 const SENSITIVE_KEY_PATTERN =
@@ -127,6 +128,28 @@ export async function recordAppleIapDebugEvent(
   }
 
   return entry;
+}
+
+export async function readAppleIapDebugEvents(): Promise<AppleIapDebugEntry[]> {
+  try {
+    const raw = await AsyncStorage.getItem(APPLE_IAP_DEBUG_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed
+      .filter(
+        (entry): entry is AppleIapDebugEntry =>
+          Boolean(entry) &&
+          typeof entry === 'object' &&
+          typeof entry.sessionId === 'string' &&
+          typeof entry.step === 'string' &&
+          typeof entry.timestamp === 'string'
+      )
+      .slice(-MAX_APPLE_IAP_DEBUG_EVENTS);
+  } catch {
+    return [];
+  }
 }
 
 export function formatAppleIapDebugLabel(

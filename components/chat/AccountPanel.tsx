@@ -14,6 +14,7 @@ import {
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppleIapDebugPanel } from '@/components/subscriptions/AppleIapDebugPanel';
 import {
   ArrowUpRightIcon,
   CheckIcon,
@@ -118,7 +119,9 @@ export function AccountPanel({
   const { themeMode, setThemeMode } = useTheme();
   const {
     appleIapDebugLabel,
+    appleIapDebugState,
     error: billingError,
+    subscription,
     status: subscriptionStatus,
     checking,
     manageSubscription,
@@ -796,6 +799,22 @@ export function AccountPanel({
                 </Text>
               </View>
             ) : null}
+
+            <AppleIapDebugPanel
+              accountAddress={account?.address}
+              billingError={billingError}
+              canSignAuthenticatedRequests={canSignAuthenticatedRequests}
+              checking={checking}
+              debugLabel={appleIapDebugLabel}
+              debugState={appleIapDebugState}
+              isAuthenticated={isAuthenticated}
+              loading={Boolean(billingActionInFlight)}
+              onRefresh={handleRefresh}
+              onRestore={canRestorePurchases ? restorePurchases : undefined}
+              productCatalog={productCatalog}
+              subscription={subscription ?? subscriptionStatus}
+              userId={userHash}
+            />
 
             {(provider === 'apple' ? canManageAppleSubscription : showManagedBillingState) ||
             shouldShowAppleManageRecovery ? (

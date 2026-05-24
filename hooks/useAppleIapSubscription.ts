@@ -23,6 +23,7 @@ import { type SubscriptionStatus } from '@/services/stripeService';
 import {
   APPLE_IAP_ENVIRONMENT_IS_EXPLICIT,
   APPLE_IAP_ENABLED,
+  APPLE_IAP_DEBUG_PANEL_ENABLED,
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   DEFAULT_APPLE_ENVIRONMENT,
   getExistingSubscriptionMessage,
@@ -54,6 +55,7 @@ import {
 import {
   createAppleIapDebugSession,
   formatAppleIapDebugLabel,
+  readAppleIapDebugEvents,
   recordAppleIapDebugEvent,
   type AppleIapDebugLevel,
   type AppleIapDebugState,
@@ -443,11 +445,48 @@ export function useAppleIapSubscription({
       details?: Record<string, unknown> | null,
       level: AppleIapDebugLevel = 'info'
     ) => {
-      setAppleIapDebugState({ sessionId, step, level });
-      void recordAppleIapDebugEvent(sessionId, step, details, level);
+      setAppleIapDebugState((current) => ({
+        sessionId,
+        step,
+        level,
+        entries: current?.entries,
+      }));
+      void recordAppleIapDebugEvent(sessionId, step, details, level).then(
+        (entry) => {
+          setAppleIapDebugState((current) => ({
+            sessionId: entry.sessionId,
+            step: entry.step,
+            level: entry.level,
+            entries: [...(current?.entries ?? []), entry].slice(-30),
+          }));
+        }
+      );
     },
     []
   );
+  useEffect(() => {
+    if (!APPLE_IAP_DEBUG_PANEL_ENABLED) {
+      return;
+    }
+
+    let isMounted = true;
+    void readAppleIapDebugEvents().then((entries) => {
+      if (!isMounted || !entries.length) {
+        return;
+      }
+      const latest = entries[entries.length - 1];
+      setAppleIapDebugState((current) => ({
+        sessionId: current?.sessionId ?? latest.sessionId,
+        step: current?.step ?? latest.step,
+        level: current?.level ?? latest.level,
+        entries,
+      }));
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
   const getStartupAppleIapDebugSession = useCallback(() => {
     if (!startupAppleIapDebugSessionRef.current) {
       startupAppleIapDebugSessionRef.current =
@@ -2029,6 +2068,7 @@ export function useAppleIapSubscription({
       checking: false,
       error: null,
       appleIapDebugLabel: formatAppleIapDebugLabel(appleIapDebugState),
+      appleIapDebugState,
       provider: 'unknown',
       status: defaultStatus,
       isLoading: false,
@@ -2047,6 +2087,7 @@ export function useAppleIapSubscription({
     checking,
     error,
     appleIapDebugLabel: formatAppleIapDebugLabel(appleIapDebugState),
+    appleIapDebugState,
     provider: hasStripeEntitlement
       ? 'stripe'
       : subscription?.hasSubscription

@@ -43,6 +43,14 @@
 				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Production",
 				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
 			}
+		},
+		"production-debug": {
+			"extends": "production",
+			"env": {
+				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Production",
+				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai",
+				"EXPO_PUBLIC_APPLE_IAP_DEBUG_PANEL": "true"
+			}
 		}
 	},
 	"submit": {
