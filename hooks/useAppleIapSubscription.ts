@@ -203,6 +203,56 @@ const getPurchaseErrorDebugDetails = (err: unknown) => {
   };
 };
 
+const getPurchaseTimestampMs = (value: unknown): number => {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) {
+      return numeric;
+    }
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+  return 0;
+};
+
+export const getApplePurchaseExpirationMs = (
+  purchase: Partial<Purchase> | null | undefined
+) =>
+  getPurchaseTimestampMs(
+    purchase && 'expirationDateIOS' in purchase
+      ? purchase.expirationDateIOS
+      : undefined
+  );
+
+export const sortApplePurchaseReplayCandidates = <TPurchase extends Partial<Purchase>>(
+  purchases: readonly TPurchase[],
+  nowMs = Date.now()
+) =>
+  [...purchases].sort((left, right) => {
+    const leftExpiration = getApplePurchaseExpirationMs(left);
+    const rightExpiration = getApplePurchaseExpirationMs(right);
+    const leftActive = leftExpiration > nowMs ? 1 : 0;
+    const rightActive = rightExpiration > nowMs ? 1 : 0;
+
+    if (leftActive !== rightActive) {
+      return rightActive - leftActive;
+    }
+
+    if (leftExpiration !== rightExpiration) {
+      return rightExpiration - leftExpiration;
+    }
+
+    return (
+      getPurchaseTimestampMs(right.transactionDate) -
+      getPurchaseTimestampMs(left.transactionDate)
+    );
+  });
+
 const formatDebugIdentifier = (value?: string | null) => {
   const normalized = value?.trim();
   if (!normalized) {
@@ -1587,10 +1637,12 @@ export function useAppleIapSubscription({
     }
 
     if (currentEntitlements.length) {
-      const entitlementsToReplay = [...currentEntitlements].sort(
-        (left, right) =>
-          Number(right.transactionDate ?? 0) - Number(left.transactionDate ?? 0)
-      );
+      const entitlementsToReplay =
+        sortApplePurchaseReplayCandidates(currentEntitlements);
+      traceAppleIapDebug(debugSessionId, 'restore.replay.selected_entitlement', {
+        purchase: summarizePurchaseForDebug(entitlementsToReplay[0]),
+        candidates: entitlementsToReplay.slice(0, 4).map(summarizePurchaseForDebug),
+      });
       await handlePurchaseVerification(entitlementsToReplay[0] as Purchase);
       return true;
     }
@@ -1639,10 +1691,11 @@ export function useAppleIapSubscription({
       return true;
     }
 
-    const purchasesToReplay = [...matching].sort(
-      (left, right) =>
-        Number(right.transactionDate ?? 0) - Number(left.transactionDate ?? 0)
-    );
+    const purchasesToReplay = sortApplePurchaseReplayCandidates(matching);
+    traceAppleIapDebug(debugSessionId, 'restore.replay.selected_purchase', {
+      purchase: summarizePurchaseForDebug(purchasesToReplay[0]),
+      candidates: purchasesToReplay.slice(0, 4).map(summarizePurchaseForDebug),
+    });
 
     await handlePurchaseVerification(purchasesToReplay[0] as Purchase);
 

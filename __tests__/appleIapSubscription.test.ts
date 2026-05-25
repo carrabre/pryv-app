@@ -99,6 +99,7 @@ import {
   getApprovedAppleProductIds,
   getApplePurchaseProductId,
   resolveApplePurchaseVerificationEnvironment,
+  sortApplePurchaseReplayCandidates,
   useAppleIapSubscription,
 } from '@/hooks/useAppleIapSubscription';
 import { STRIPE_PORTAL_RETURN_URL } from '@/subscriptions/constants';
@@ -293,6 +294,28 @@ describe('apple IAP subscription helpers', () => {
         tier: 'pro',
       })
     ).toBe('pryv.pro');
+  });
+
+  it('prefers active StoreKit replay candidates over newer expired transactions', () => {
+    const nowMs = 1_800_000_000_000;
+
+    expect(
+      sortApplePurchaseReplayCandidates(
+        [
+          {
+            productId: 'pryv.pro',
+            transactionDate: nowMs + 50_000,
+            expirationDateIOS: nowMs - 1_000,
+          },
+          {
+            productId: 'pryv.basic',
+            transactionDate: nowMs - 100_000,
+            expirationDateIOS: nowMs + 2_000_000,
+          },
+        ] as any[],
+        nowMs
+      ).map((candidate) => candidate.productId)
+    ).toEqual(['pryv.basic', 'pryv.pro']);
   });
 
   it('blocks purchase when the selected plan is missing or not backend-approved', () => {
