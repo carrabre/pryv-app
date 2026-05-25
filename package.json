@@ -8,6 +8,7 @@
 		"dev:iap": "EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW=true EXPO_PUBLIC_TEE_ENCLAVE_URL=https://dev.pryv.ai expo start --dev-client --lan --clear",
 		"dev:iap:tunnel": "EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT=Sandbox EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW=true EXPO_PUBLIC_TEE_ENCLAVE_URL=https://dev.pryv.ai expo start --dev-client --tunnel --clear",
 		"build:dev": "expo run:ios --configuration Debug",
+		"bump": "node ./scripts/bump-version.js",
 		"reset-project": "node ./scripts/reset-project.js",
 		"android": "expo run:android",
 		"android:dev": "expo run:android --variant debug",
