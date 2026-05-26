@@ -105,6 +105,7 @@ export function SubscriptionScreen() {
   const latestBillingErrorRef = useRef(error);
   latestBillingErrorRef.current = error;
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
+  const [isRestoringPurchases, setIsRestoringPurchases] = useState(false);
 
   const hasPaidSubscription = hasPaidEntitlement(subscription);
   const subscriptionProvider =
@@ -329,6 +330,47 @@ export function SubscriptionScreen() {
       setIsPullRefreshing(false);
     }
   }, [canRestorePurchases, refresh, refreshUser, restorePurchases]);
+
+  const handleRestorePurchases = useCallback(async () => {
+    if (!canRestorePurchases || !restorePurchases) {
+      return;
+    }
+
+    if (!isAuthenticated) {
+      router.replace('/login');
+      return;
+    }
+
+    if (!isWalletReadyForSubscription) {
+      Alert.alert(
+        'Wallet reconnecting',
+        'Reconnect your wallet before restoring purchases.'
+      );
+      return;
+    }
+
+    setIsRestoringPurchases(true);
+    try {
+      await restorePurchases();
+      await Promise.allSettled([refresh({ live: true }), refreshUser()]);
+    } catch (err: any) {
+      await Promise.allSettled([refresh({ live: true }), refreshUser()]);
+      Alert.alert(
+        'Restore failed',
+        err?.message || 'Apple could not restore purchases right now. Please try again.'
+      );
+    } finally {
+      setIsRestoringPurchases(false);
+    }
+  }, [
+    canRestorePurchases,
+    isAuthenticated,
+    isWalletReadyForSubscription,
+    refresh,
+    refreshUser,
+    restorePurchases,
+    router,
+  ]);
 
   const manageLabel = shouldUseStripePortal
     ? 'Manage on Stripe'
@@ -618,6 +660,29 @@ export function SubscriptionScreen() {
             <Text style={styles.errorText}>{error}</Text>
           </View>
         )}
+
+        {canRestorePurchases ? (
+          <View style={styles.appleRecoveryActions}>
+            <TouchableOpacity
+              style={[
+                styles.restoreButton,
+                { borderColor: brandBlue, backgroundColor: card },
+                (isRestoringPurchases || loading || checking) && styles.actionButtonDisabled,
+              ]}
+              onPress={() => {
+                void handleRestorePurchases();
+              }}
+              disabled={isRestoringPurchases || loading || checking}
+            >
+              {isRestoringPurchases ? (
+                <LottieLoading size={24} />
+              ) : null}
+              <Text style={[styles.restoreButtonText, { color: brandBlue }]}>
+                {isRestoringPurchases ? 'Restoring purchases...' : 'Restore Purchases'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         <AppleIapDebugPanel
           accountAddress={account?.address}
@@ -985,6 +1050,11 @@ const styles = StyleSheet.create({
   recoveryActions: {
     marginTop: 8,
   },
+  appleRecoveryActions: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
   manageButtonText: {
     color: '#ffffff',
     fontSize: 14,
@@ -1095,6 +1165,20 @@ const styles = StyleSheet.create({
   },
   actionButtonDisabled: {
     opacity: 0.6,
+  },
+  restoreButton: {
+    minHeight: 52,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  restoreButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
   },
   subscribeButtonText: {
     color: '#ffffff',

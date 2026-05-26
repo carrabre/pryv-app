@@ -328,7 +328,7 @@ describe('subscription purchase error UI', () => {
       tree = renderer.create(<SubscriptionScreen />);
     });
 
-    expect(renderText(tree!.root)).not.toContain('Restore Purchases');
+    expect(renderText(tree!.root)).toContain('Restore Purchases');
 
     const manageButton = findTouchableByText(tree!.root, 'Manage on Apple');
     await act(async () => {
@@ -460,7 +460,7 @@ describe('subscription purchase error UI', () => {
     expect(renderText(tree!.root)).not.toContain('Apple plans unavailable');
   });
 
-  it('keeps manage subscription directly below refresh in the account panel', async () => {
+  it('keeps Apple billing recovery actions grouped before manage in the account panel', async () => {
     const activeAppleStatus = {
       hasSubscription: true,
       provider: 'apple' as const,
@@ -508,10 +508,59 @@ describe('subscription purchase error UI', () => {
 
     const actionTexts = tree!.root.findAllByType(TouchableOpacity).map((node) => renderText(node));
     const refreshIndex = actionTexts.findIndex((text) => text.includes('Refresh'));
+    const restoreIndex = actionTexts.findIndex((text) => text.includes('Restore Purchases'));
     const manageIndex = actionTexts.findIndex((text) => text.includes('Manage on Apple'));
 
     expect(refreshIndex).toBeGreaterThanOrEqual(0);
-    expect(manageIndex).toBe(refreshIndex + 1);
+    expect(restoreIndex).toBe(refreshIndex + 1);
+    expect(manageIndex).toBe(restoreIndex + 1);
+  });
+
+  it('runs Apple restore from the visible account panel restore button', async () => {
+    const refresh = jest.fn().mockResolvedValue(undefined);
+    const restorePurchases = jest.fn().mockResolvedValue(undefined);
+    const refreshUser = jest.fn().mockResolvedValue(undefined);
+
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser,
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(
+      createSubscriptionContext(
+        jest.fn().mockResolvedValue('error'),
+        null as unknown as string,
+        jest.fn(),
+        refresh,
+        restorePurchases
+      )
+    );
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+      );
+    });
+
+    const restoreButton = findTouchableByText(tree!.root, 'Restore Purchases');
+    await act(async () => {
+      restoreButton.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(restorePurchases).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledWith({ live: true });
+    expect(refreshUser).toHaveBeenCalledTimes(1);
   });
 
   it('pull-to-refresh on the subscription screen runs Apple recovery and a live refresh', async () => {

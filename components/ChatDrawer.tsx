@@ -26,6 +26,7 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { ChatHistoryItem } from '@/components/chat/ChatHistoryItem';
 import { AccountPanel } from '@/components/chat/AccountPanel';
+import { LottieLoading } from '@/components/LottieLoading';
 import { PryvBrandBall } from '@/components/chat/PryvBrandBall';
 import { PlusIcon, SearchIcon, SettingsIcon, XIcon } from '@/components/icons';
 import type { ChatSummary } from '@/hooks/useChatHistory';
@@ -377,6 +378,11 @@ export function ChatDrawer({
 
                 <View style={styles.listHeader}>
                   <Text style={[styles.listHeaderText, { color: textSecondary }]}>My chats</Text>
+                  {isLoading ? (
+                    <View style={styles.listHeaderLoader}>
+                      <LottieLoading size={22} />
+                    </View>
+                  ) : null}
                 </View>
 
                 <FlatList
@@ -398,6 +404,11 @@ export function ChatDrawer({
                   showsVerticalScrollIndicator={false}
                   ListEmptyComponent={
                     <View style={styles.emptyContainer}>
+                      {isLoading ? (
+                        <View style={styles.emptyLoader}>
+                          <LottieLoading size={32} />
+                        </View>
+                      ) : null}
                       <Text style={[styles.emptyText, { color: textSecondary }]}>
                         {isLoading
                           ? 'Loading chats...'
@@ -540,17 +551,35 @@ const styles = StyleSheet.create({
   listHeader: {
     paddingTop: 24,
     paddingBottom: 12,
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
   listHeaderText: {
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: -0.2,
   },
+  listHeaderLoader: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   listContent: {
     paddingBottom: 20,
   },
   emptyContainer: {
     paddingVertical: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyLoader: {
+    width: 40,
+    height: 40,
+    marginBottom: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },

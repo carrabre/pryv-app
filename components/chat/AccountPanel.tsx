@@ -31,6 +31,7 @@ import { useAccount } from '@/providers/AccountProvider';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
 import { useTheme, type ThemeMode } from '@/providers/ThemeProvider';
+import { LottieLoading } from '@/components/LottieLoading';
 import {
   APPLE_IAP_ENABLED,
   APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW,
@@ -370,6 +371,48 @@ export function AccountPanel({
 
     void runRefresh();
   }, [canRestorePurchases, refresh, refreshUser, restorePurchases]);
+
+  const handleRestorePurchases = useCallback(() => {
+    const runRestore = async () => {
+      if (!canRestorePurchases || !restorePurchases) {
+        return;
+      }
+
+      if (!isAuthenticated) {
+        onRequireAuth?.();
+        return;
+      }
+
+      if (!canSignAuthenticatedRequests) {
+        Alert.alert('Authentication required', 'Reconnect your account before restoring purchases.');
+        return;
+      }
+
+      setBillingActionInFlight('restore');
+      try {
+        await restorePurchases();
+        await Promise.allSettled([refresh({ live: true }), refreshUser()]);
+      } catch (error: any) {
+        await Promise.allSettled([refresh({ live: true }), refreshUser()]);
+        Alert.alert(
+          'Restore failed',
+          error?.message || 'Apple could not restore purchases right now. Please try again.'
+        );
+      } finally {
+        setBillingActionInFlight(null);
+      }
+    };
+
+    void runRestore();
+  }, [
+    canRestorePurchases,
+    canSignAuthenticatedRequests,
+    isAuthenticated,
+    onRequireAuth,
+    refresh,
+    refreshUser,
+    restorePurchases,
+  ]);
 
   const handlePurchasePlan = useCallback(async (tier: Tier) => {
     if (!isAuthenticated) {
@@ -752,15 +795,45 @@ export function AccountPanel({
                   hapticLight();
                   handleRefresh();
                 }}
+                disabled={Boolean(billingActionInFlight)}
                 style={[styles.refreshButton, { backgroundColor: surfaceElevated }]}
               >
-                <RefreshIcon size={16} color={iconStrong} />
+                {billingActionInFlight === 'refresh' ? (
+                  <LottieLoading size={24} />
+                ) : (
+                  <RefreshIcon size={16} color={iconStrong} />
+                )}
                 <Text style={[styles.refreshButtonText, { color: text }]}>
                   {checking || billingActionInFlight === 'refresh'
                     ? 'Refreshing…'
                     : 'Refresh'}
                 </Text>
               </TouchableOpacity>
+              {canRestorePurchases ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    hapticLight();
+                    handleRestorePurchases();
+                  }}
+                  disabled={Boolean(billingActionInFlight)}
+                  style={[
+                    styles.restoreButton,
+                    { backgroundColor: background, borderColor: border },
+                    Boolean(billingActionInFlight) && styles.planActionButtonDisabled,
+                  ]}
+                >
+                  {billingActionInFlight === 'restore' ? (
+                    <LottieLoading size={24} />
+                  ) : (
+                    <RefreshIcon size={16} color={iconStrong} />
+                  )}
+                  <Text style={[styles.restoreButtonText, { color: text }]}>
+                    {billingActionInFlight === 'restore'
+                      ? 'Restoring…'
+                      : 'Restore Purchases'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
 
             {billingError ? (
@@ -1268,6 +1341,20 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     letterSpacing: -0.5,
+  },
+  restoreButton: {
+    minHeight: 52,
+    borderRadius: 20,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  restoreButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.3,
   },
   cardTitle: {
     fontSize: 17,
