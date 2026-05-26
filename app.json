@@ -2,7 +2,7 @@
   "expo": {
     "name": "Pryv AI Chat",
     "slug": "pryv",
-    "version": "1.12.0",
+    "version": "1.13.0",
     "orientation": "portrait",
     "icon": "./assets/images/appLogo.png",
     "scheme": "pryvapp",
@@ -17,7 +17,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.pryv.xyz",
       "icon": "./assets/images/appLogo.png",
-      "buildNumber": "306",
+      "buildNumber": "307",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "We use photo access so you can upload images while chatting with Pryv.",
         "NSCameraUsageDescription": "We use the camera so you can take a photo to upload while chatting with Pryv.",
@@ -33,7 +33,7 @@
         "RECORD_AUDIO"
       ],
       "package": "com.pryv.xyz",
-      "versionCode": 15
+      "versionCode": 16
     },
     "web": {
       "bundler": "metro",
