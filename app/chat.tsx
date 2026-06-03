@@ -305,10 +305,12 @@ export default function ChatScreen() {
   const backgroundAbortedRef = useRef(false);
 
   const [promptStatus, setPromptStatus] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+  const hasSubscriptionSnapshot = subscriptionAccess !== null && subscriptionAccess !== undefined;
   const hasActiveSubscription = hasPaidEntitlement(subscriptionAccess);
   const isSubscriptionGatePending =
     isAuthenticated &&
     isWalletReadyForChat &&
+    !hasSubscriptionSnapshot &&
     (isSubscriptionChecking || isSubscriptionLoading);
   const requiresPaidPlanToSend =
     isAuthenticated &&

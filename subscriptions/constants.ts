@@ -194,6 +194,7 @@ export function resolveSubscriptionApiTarget(
 export const SUBSCRIPTION_API_BASE = resolveSubscriptionApiTarget().baseUrl;
 
 export const APP_ACCOUNT_TOKEN_PREFIX = 'pryv_app_account_token_';
+export const STRIPE_SUBSCRIPTION_CACHE_PREFIX = 'pryv_stripe_subscription_';
 
 export const isIos = Platform.OS === 'ios';
 

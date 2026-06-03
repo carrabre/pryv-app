@@ -272,6 +272,43 @@ describe('ChatScreen wallet readiness', () => {
     expect(JSON.stringify(tree!.toJSON())).not.toContain('Wallet reconnecting');
   });
 
+  it('keeps paid Stripe users send-enabled while subscription status refreshes', () => {
+    mockUseAccount.mockReturnValue({
+      account: {
+        address: '0xabc',
+        signMessage: jest.fn(),
+      },
+      isAuthenticated: true,
+      isWalletAutoConnecting: false,
+      userHash: 'a'.repeat(64),
+      canSignAuthenticatedRequests: true,
+    });
+    mockUseSubscriptionContext.mockReturnValue({
+      subscription: {
+        hasSubscription: true,
+        provider: 'stripe',
+        tier: 'pro',
+        status: 'active',
+      },
+      checking: true,
+      isLoading: true,
+    });
+
+    let tree: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(<ChatScreen />);
+    });
+
+    expect(mockMultimodalInput).toHaveBeenCalled();
+    expect(mockMultimodalInput.mock.lastCall?.[0]).toMatchObject({
+      disabled: false,
+      sendDisabled: false,
+    });
+    expect(JSON.stringify(tree!.toJSON())).not.toContain(
+      'Checking your subscription status'
+    );
+  });
+
   it('keeps recoverable transport interruptions pending instead of failing immediately', async () => {
     const transportError: NdjsonTransportError = {
       name: 'NdjsonTransportError',

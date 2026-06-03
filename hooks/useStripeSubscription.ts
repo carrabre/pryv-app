@@ -5,6 +5,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Linking, Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import {
@@ -31,9 +32,15 @@ import {
 import {
   mapEntitlementToSubscriptionStatus,
 } from '@/subscriptions/normalize';
+import {
+  getEntitlementPeriodEnd,
+  hasPaidEntitlement,
+} from '@/subscriptions/entitlement';
+import { STRIPE_SUBSCRIPTION_CACHE_PREFIX } from '@/subscriptions/constants';
 import type { AppleIapDebugState } from '@/subscriptions/appleIapDebug';
 
 const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
+const STRIPE_SUBSCRIPTION_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 type ServerEntitlementPayload =
   | SubscriptionStatusResponse
@@ -48,6 +55,91 @@ const defaultStatus: SubscriptionStatus = {
   maxUsdSpent: 0,
   updatedAt: undefined,
 };
+
+const normalizeCacheWallet = (walletAddress?: string) =>
+  walletAddress?.trim().toLowerCase() || '';
+
+const getStripeSubscriptionCacheKey = (userId: string | undefined, walletAddress: string) =>
+  `${STRIPE_SUBSCRIPTION_CACHE_PREFIX}${userId || walletAddress}`;
+
+const toTimestampMs = (value: unknown): number | null => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  return value < 100_000_000_000 ? value * 1000 : value;
+};
+
+async function readCachedStripeSubscription(
+  userId: string | undefined,
+  walletAddress: string
+): Promise<SubscriptionStatus | null> {
+  const normalizedWallet = normalizeCacheWallet(walletAddress);
+  if (!normalizedWallet) {
+    return null;
+  }
+
+  const raw = await AsyncStorage.getItem(
+    getStripeSubscriptionCacheKey(userId, normalizedWallet)
+  ).catch(() => null);
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as {
+      walletAddress?: string;
+      cachedAt?: number;
+      subscription?: SubscriptionStatus;
+    };
+    if (normalizeCacheWallet(parsed.walletAddress) !== normalizedWallet) {
+      return null;
+    }
+    if (
+      typeof parsed.cachedAt !== 'number' ||
+      Date.now() - parsed.cachedAt > STRIPE_SUBSCRIPTION_CACHE_MAX_AGE_MS
+    ) {
+      return null;
+    }
+    if (!parsed.subscription || !hasPaidEntitlement(parsed.subscription)) {
+      return null;
+    }
+
+    const expiryMs = toTimestampMs(getEntitlementPeriodEnd(parsed.subscription));
+    if (expiryMs !== null && expiryMs <= Date.now()) {
+      return null;
+    }
+
+    return parsed.subscription;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCachedStripeSubscription(
+  userId: string | undefined,
+  walletAddress: string,
+  status: SubscriptionStatus
+) {
+  const normalizedWallet = normalizeCacheWallet(walletAddress);
+  if (!normalizedWallet) {
+    return;
+  }
+
+  const key = getStripeSubscriptionCacheKey(userId, normalizedWallet);
+  if (!hasPaidEntitlement(status)) {
+    await AsyncStorage.removeItem(key).catch(() => null);
+    return;
+  }
+
+  await AsyncStorage.setItem(
+    key,
+    JSON.stringify({
+      walletAddress: normalizedWallet,
+      cachedAt: Date.now(),
+      subscription: status,
+    })
+  ).catch(() => null);
+}
 
 export interface UseSubscriptionOptions {
   walletAddress?: string;
@@ -119,6 +211,19 @@ export function useStripeSubscription({
     return fetchSubscriptionStatus(userId, walletAddress, signMessage, options);
   }, [enabled, signMessage, userId, walletAddress]);
 
+  const hydrateCachedSubscription = useCallback(async () => {
+    if (!enabled || !walletAddress) {
+      return;
+    }
+
+    const cached = await readCachedStripeSubscription(userId, walletAddress);
+    if (!cached) {
+      return;
+    }
+
+    setSubscription((current) => current ?? cached);
+  }, [enabled, userId, walletAddress]);
+
   const pollForActivatedSubscription = useCallback(async () => {
     if (!enabled || !walletAddress || !signMessage) {
       return false;
@@ -152,7 +257,7 @@ export function useStripeSubscription({
     } finally {
       setChecking(false);
     }
-  }, [enabled, fetchBestServerEntitlement, signMessage, walletAddress]);
+  }, [enabled, fetchBestServerEntitlement, signMessage, userId, walletAddress]);
 
   // Check subscription status with deduplication
   const checkSubscription = useCallback(async (
@@ -176,10 +281,10 @@ export function useStripeSubscription({
       const status = mapEntitlementToSubscriptionStatus(entitlement);
 
       setSubscription(status);
+      void writeCachedStripeSubscription(userId, walletAddress, status);
       setPendingActivation(false);
     } catch (err: any) {
       setError(err.message || 'Failed to check subscription');
-      setSubscription(null);
     } finally {
       setChecking(false);
       requestInFlightRef.current = false;
@@ -197,12 +302,15 @@ export function useStripeSubscription({
     
     if (walletChanged) {
       lastWalletRef.current = walletAddress;
+      setSubscription(null);
+      setPendingActivation(false);
+      void hydrateCachedSubscription();
       checkSubscription();
     } else if (!subscription && !requestInFlightRef.current) {
       // Also fetch if we don't have subscription data yet (initial load)
       checkSubscription();
     }
-  }, [checkSubscription, enabled, signMessage, subscription, walletAddress]); // Check when these change
+  }, [checkSubscription, enabled, hydrateCachedSubscription, signMessage, subscription, walletAddress]); // Check when these change
 
   // Handle deep links back into the app after checkout
   useEffect(() => {
