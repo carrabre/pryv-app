@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { useAccount } from '@/providers/AccountProvider';
 import { useChat, type ChatMessage, type UseChatReturn } from '@/hooks/useChat';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
@@ -7,8 +8,9 @@ import {
   getLatestPendingPromptRequest,
   getPendingPromptRequestForChat,
   loadPendingPromptRequests,
-  mergePendingPromptRequest,
-  savePendingPromptRequests,
+  patchPendingPromptRequest,
+  removePendingPromptRequest,
+  upsertPendingPromptRequest,
   type PendingPromptRequest,
 } from '@/utils/pendingPromptRequests';
 
@@ -45,6 +47,7 @@ export interface ChatContextValue extends UseChatReturn {
   inFlightJobId: string | null;
   pendingRequests: PendingPromptRequest[];
   pendingRequestsReady: boolean;
+  pendingStorageError: string | null;
   latestPendingRequest: PendingPromptRequest | null;
   trackPendingRequest: (
     request: Omit<PendingPromptRequest, 'updatedAt'>
@@ -68,7 +71,7 @@ export interface ChatContextValue extends UseChatReturn {
 const ChatContext = createContext<ChatContextValue | null>(null);
 
 export function ChatProvider({ children }: { children: React.ReactNode }) {
-  const { account, userHash } = useAccount();
+  const { account, userHash, canSignAuthenticatedRequests } = useAccount();
   const {
     upsertLocalChat,
     cacheChatPiiParameters,
@@ -83,118 +86,109 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const [inFlightJobId, setInFlightJobId] = useState<string | null>(null);
   const [pendingRequests, setPendingRequests] = useState<PendingPromptRequest[]>([]);
   const [pendingRequestsReady, setPendingRequestsReady] = useState(false);
+  const [pendingStorageError, setPendingStorageError] = useState<string | null>(null);
+  const storageFailure = 'Retry storage is unavailable. Unlock your device and reopen the chat to retry.';
   const identityKey = `${userHash || ''}:${account?.address?.toLowerCase() || ''}`;
   const identityKeyRef = useRef(identityKey);
   const chatRef = useRef<UseChatReturn | null>(null);
 
-  const writePendingRequests = useCallback(async (next: PendingPromptRequest[]) => {
+  const publish = useCallback((next: PendingPromptRequest[]) => {
+    if (identityKey !== identityKeyRef.current) return false;
     pendingRequestsRef.current = next;
     setPendingRequests(next);
-    await savePendingPromptRequests(next);
-  }, []);
+    setPendingStorageError(null);
+    setPendingRequestsReady(true);
+    return true;
+  }, [identityKey]);
 
-  useEffect(() => {
-    pendingRequestsRef.current = pendingRequests;
-  }, [pendingRequests]);
-
-  useEffect(() => {
-    if (identityKeyRef.current === identityKey) {
-      return;
-    }
-
+  useLayoutEffect(() => {
     identityKeyRef.current = identityKey;
     pendingTitlesRef.current = {};
     setInFlightRequestId(null);
     setInFlightJobId(null);
     pendingRequestsRef.current = [];
     setPendingRequests([]);
+    setPendingStorageError(null);
     setPendingRequestsReady(false);
-  }, [identityKey]);
-
-  useEffect(() => {
     let cancelled = false;
 
-    const hydratePendingRequests = async () => {
-      if (!userHash) {
-        pendingRequestsRef.current = [];
-        setPendingRequests([]);
-        setPendingRequestsReady(true);
+    async function hydrate() {
+      if (!userHash || !canSignAuthenticatedRequests) {
+        setPendingRequestsReady(!userHash);
         return;
       }
-
-      setPendingRequestsReady(false);
-      const stored = await loadPendingPromptRequests();
-      if (cancelled) {
-        return;
+      try {
+        const stored = await loadPendingPromptRequests(userHash);
+        if (!cancelled) publish(stored);
+      } catch {
+        if (!cancelled) {
+          setPendingStorageError(storageFailure);
+          setPendingRequestsReady(false);
+        }
       }
-
-      const scoped = stored.filter((request) => request.userId === userHash);
-      pendingRequestsRef.current = scoped;
-      setPendingRequests(scoped);
-      setPendingRequestsReady(true);
-    };
-
-    void hydratePendingRequests();
-
+    }
+    void hydrate();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void hydrate();
+    });
     return () => {
       cancelled = true;
+      subscription.remove();
     };
-  }, [identityKey, userHash]);
+  }, [canSignAuthenticatedRequests, identityKey, publish, userHash]);
 
   const trackPendingRequest = useCallback(
     async (request: Omit<PendingPromptRequest, 'updatedAt'>) => {
-      const nextRequest = mergePendingPromptRequest(undefined, request);
-      const next = pendingRequestsRef.current.filter(
-        (entry) => entry.requestId !== nextRequest.requestId
-      );
-      next.push(nextRequest);
-      await writePendingRequests(next);
-      setInFlightRequestId(nextRequest.requestId);
-      setInFlightJobId(nextRequest.jobId || null);
-      return nextRequest;
-    },
-    [writePendingRequests]
+      if (!canSignAuthenticatedRequests || request.userId !== userHash || identityKey !== identityKeyRef.current) {
+        throw new Error('Account changed. Reopen the chat before sending.');
+      }
+      let next: PendingPromptRequest[];
+      try {
+        next = await upsertPendingPromptRequest(request);
+      } catch {
+        if (identityKey === identityKeyRef.current) setPendingStorageError(storageFailure);
+        throw new Error(storageFailure);
+      }
+      if (!publish(next)) throw new Error('Account changed before submission.');
+      const saved = next.find((entry) => entry.requestId === request.requestId);
+      if (!saved) throw new Error('Unable to save the pending request.');
+      setInFlightRequestId(saved.requestId);
+      setInFlightJobId(saved.jobId || null);
+      return saved;
+    }, [canSignAuthenticatedRequests, identityKey, publish, userHash]
   );
 
   const patchPendingRequest = useCallback(
     async (requestId: string, patch: Partial<PendingPromptRequest>) => {
-      const existing = pendingRequestsRef.current.find(
-        (request) => request.requestId === requestId
-      );
-      if (!existing) {
+      if (!userHash || identityKey !== identityKeyRef.current) return null;
+      try {
+        const next = await patchPendingPromptRequest(userHash, requestId, patch);
+        if (!publish(next)) return null;
+        const saved = next.find((entry) => entry.requestId === requestId);
+        if (saved && (requestId === inFlightRequestId || !inFlightRequestId)) {
+          setInFlightRequestId(requestId);
+          setInFlightJobId(saved.jobId || null);
+        }
+        return saved ?? null;
+      } catch {
+        if (identityKey === identityKeyRef.current) setPendingStorageError(storageFailure);
         return null;
       }
-
-      const nextRequest = mergePendingPromptRequest(existing, {
-        ...existing,
-        ...patch,
-      });
-      const next = pendingRequestsRef.current.map((request) =>
-        request.requestId === requestId ? nextRequest : request
-      );
-      await writePendingRequests(next);
-      if (requestId === inFlightRequestId || !inFlightRequestId) {
-        setInFlightRequestId(nextRequest.requestId);
-        setInFlightJobId(nextRequest.jobId || null);
-      }
-      return nextRequest;
-    },
-    [inFlightRequestId, writePendingRequests]
+    }, [userHash, identityKey, publish, inFlightRequestId]
   );
 
-  const clearPendingRequest = useCallback(
-    async (requestId: string) => {
-      const next = pendingRequestsRef.current.filter(
-        (request) => request.requestId !== requestId
-      );
-      await writePendingRequests(next);
-      if (inFlightRequestId === requestId) {
+  const clearPendingRequest = useCallback(async (requestId: string) => {
+    if (!userHash || identityKey !== identityKeyRef.current) return;
+    try {
+      const next = await removePendingPromptRequest(userHash, requestId);
+      if (publish(next) && inFlightRequestId === requestId) {
         setInFlightRequestId(null);
         setInFlightJobId(null);
       }
-    },
-    [inFlightRequestId, writePendingRequests]
-  );
+    } catch {
+      if (identityKey === identityKeyRef.current) setPendingStorageError(storageFailure);
+    }
+  }, [userHash, identityKey, publish, inFlightRequestId]);
 
   const clearPendingRequestForChat = useCallback(
     async (chatId: string) => {
@@ -387,7 +381,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           chatId,
           startedAt: Date.now(),
           status: 'submitted',
-        });
+        }).catch(() => {});
       }
     },
     onJobMeta: ({ requestId, jobId, assistantMessageId }) => {
@@ -428,6 +422,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       inFlightJobId,
       pendingRequests,
       pendingRequestsReady,
+      pendingStorageError,
       latestPendingRequest,
       trackPendingRequest,
       patchPendingRequest,
@@ -448,6 +443,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       patchPendingRequest,
       pendingRequests,
       pendingRequestsReady,
+      pendingStorageError,
       registerPendingTitle,
       streamingChatId,
       trackPendingRequest,

@@ -277,6 +277,7 @@ export default function ChatScreen() {
     streamingChatId,
     registerPendingTitle,
     pendingRequestsReady,
+    pendingStorageError,
     latestPendingRequest,
     trackPendingRequest,
     patchPendingRequest,
@@ -573,6 +574,10 @@ export default function ChatScreen() {
     },
     [patchPendingRequest]
   );
+
+  useEffect(() => {
+    if (pendingStorageError) setPromptStatus({ type: 'error', message: pendingStorageError });
+  }, [pendingStorageError]);
 
   const presentPromptFailure = useCallback(
     (failure: PromptFailureInfo) => {
@@ -1322,10 +1327,6 @@ export default function ChatScreen() {
         setEditingMessageId(null);
         setEditingMessagePreview(null);
       }
-      if (shouldClearComposer) {
-        setInput('');
-        setDraftAttachments([]);
-      }
 
       let submittedRequestId: string | null = null;
 
@@ -1366,6 +1367,10 @@ export default function ChatScreen() {
           ...replay,
           title: optimisticTitle,
         });
+        if (shouldClearComposer) {
+          setInput('');
+          setDraftAttachments([]);
+        }
         inFlightChatIdRef.current = submittedChatId;
         inFlightUserMessageIdRef.current = userMessage.id;
         inFlightStartedAtRef.current = userMessage.createdAt;
@@ -2644,13 +2649,16 @@ export default function ChatScreen() {
     userHash,
   ]);
 
+  const recoveryOwnerRef = useRef(userHash);
+  recoveryOwnerRef.current = userHash;
+
   const recoverPendingRequest = useCallback(
     async (
       pendingRequest: PendingPromptRequest | null | undefined,
       trigger: 'resume' | 'async_accept' = 'resume',
       options?: { silent?: boolean }
     ) => {
-      if (!pendingRequest || pendingRecoveryInProgressRef.current) {
+      if (!pendingRequest || pendingRequest.userId !== recoveryOwnerRef.current || pendingRecoveryInProgressRef.current) {
         if (pendingRequest && pendingRecoveryInProgressRef.current) {
           console.info('[Prompt] recovery skipped; already running', {
             requestId: pendingRequest.requestId,
@@ -2726,10 +2734,16 @@ export default function ChatScreen() {
         }
 
         const replay = readPendingReplay(pendingRequest);
+        if (replay && (replay.promptPayload.userId !== pendingRequest.userId ||
+            replay.promptPayload.chatId !== pendingRequest.chatId ||
+            replay.userMessage.id !== pendingRequest.userMessageId)) {
+          throw new Error('Saved replay does not match this account and request.');
+        }
         const submittedUserMessage =
           replay?.userMessage ||
           messages.find((message) => message.id === pendingRequest.userMessageId);
 
+        if (pendingRequest.userId !== recoveryOwnerRef.current) return;
         const resumeResult = await resumePendingRequest({
           requestId: pendingRequest.requestId,
           chatId: pendingRequest.chatId,
@@ -2778,17 +2792,18 @@ export default function ChatScreen() {
           return;
         }
 
-        if (replay && (pendingRequest.retryCount || 0) < 2) {
+        if (resumeResult.kind === 'needs_reconcile' && resumeResult.confirmedMissing && replay && (pendingRequest.retryCount || 0) < 2) {
           console.info('[Prompt] recovery replaying request', {
             requestId: pendingRequest.requestId,
             chatId: pendingRequest.chatId,
             jobId: pendingRequest.jobId,
             retryCount: pendingRequest.retryCount || 0,
           });
-          await patchPendingRequest(pendingRequest.requestId, {
+          const saved = await patchPendingRequest(pendingRequest.requestId, {
             status: 'reconnecting',
             retryCount: (pendingRequest.retryCount || 0) + 1,
           });
+          if (!saved || pendingRequest.userId !== recoveryOwnerRef.current) return;
           let replayResult: Awaited<ReturnType<typeof sendPromptRequest>>;
           try {
             replayResult = await sendPromptRequest({
@@ -2844,6 +2859,10 @@ export default function ChatScreen() {
           jobId: pendingRequest.jobId,
         });
         await reconcileChatAfterResume(trigger, options);
+      } catch (error) {
+        if (pendingRequest.userId === recoveryOwnerRef.current) {
+          await failPendingPrompt(pendingRequest.requestId, { error });
+        }
       } finally {
         console.info('[Prompt] recovery finished', {
           requestId: pendingRequest.requestId,
@@ -2943,7 +2962,7 @@ export default function ChatScreen() {
       }
       return;
     }
-    if (queuedPrompt.chatId !== chatId) {
+    if (queuedPrompt.userId !== userHash || queuedPrompt.chatId !== chatId) {
       return;
     }
     if (status !== 'ready') {

@@ -156,3 +156,15 @@ describe('encrypted chat v2 helpers', () => {
     expect(usedBase64UrlToString).toBe(false);
   });
 });
+
+it('rejects V2 field purpose substitution and unsupported archive versions', () => {
+  const key = deriveUserWrapKeyFromSignature(SIGNATURE_HEX);
+  const now = 123;
+  const doc = encryptChatDocument({ userWrapKey: key, chatId: 'one', revision: 1, updatedAt: now, createdAt: now,
+    messages: [{ role: 'user', id: 'message', content: 'secret', createdAt: now }] });
+  expect(() => decryptChatDocument({ ...doc, version: 3 as 2 }, key)).toThrow();
+  const message = doc.messages[0];
+  expect(() => decryptChatDocument({ ...doc, messages: [{ ...message, content: {
+    ...message.content, aad: doc.encryption.aad,
+  } }] }, key)).toThrow();
+});

@@ -45,6 +45,7 @@ import { buildPiiTextConfig } from '@/lib/pii/textEngine';
 import { dedupeMessagesById } from '@/utils/chatHydration';
 import {
   decryptPromptResultEnvelope,
+  PROMPT_RESULT_AAD_PREFIX,
   mergeChatPiiParameters,
   type EncryptedPromptResultEnvelope,
 } from '@/lib/chat/encryptedV2';
@@ -264,43 +265,43 @@ type PromptEncryptedResultPayload = {
   piiParameters?: Record<string, string>;
 };
 
-const decryptPromptCompletionPayload = (
-  encryptedResult: EncryptedPromptResultEnvelope | undefined,
-  key: string | undefined
-): PromptEncryptedResultPayload | null => {
-  if (!encryptedResult || !key) {
+function decryptPromptCompletionPayload(
+  envelope: EncryptedPromptResultEnvelope | undefined,
+  key: string | undefined,
+  requestId: string,
+  jobId: string | undefined,
+): PromptEncryptedResultPayload | null {
+  if (!envelope) {
+    if (key) throw new Error('Encrypted prompt result is missing.');
     return null;
   }
-
-  try {
-    return decryptPromptResultEnvelope<PromptEncryptedResultPayload>(encryptedResult, key);
-  } catch {
-    return null;
-  }
-};
+  if (!key || !jobId) throw new Error('Encrypted result key or job identity is missing.');
+  const aad = `${PROMPT_RESULT_AAD_PREFIX}|requestId=${requestId}|jobId=${jobId}`;
+  const decoded = decryptPromptResultEnvelope<PromptEncryptedResultPayload>(envelope, key, aad);
+  if (typeof decoded?.assistantMessage?.content !== 'string') throw new Error('Invalid encrypted prompt result.');
+  return decoded;
+}
 
 const mergeEncryptedResultIntoSnapshot = (
   snapshot: PromptJobSnapshot,
   key?: string
 ): PromptJobSnapshot => {
-  const decrypted = decryptPromptCompletionPayload(snapshot.encryptedResult, key);
-  if (!decrypted?.assistantMessage) {
-    return snapshot;
-  }
+  if (!snapshot.encryptedResult && !key) return snapshot;
+  if (!snapshot.encryptedResult && snapshot.status === 'canceled' && !snapshot.output) return snapshot;
+  if (!snapshot.encryptedResult || !key) throw new Error('Encrypted result or recovery key is missing.');
+  const decrypted = decryptPromptCompletionPayload(snapshot.encryptedResult, key, snapshot.requestId, snapshot.jobId);
+  if (!decrypted?.assistantMessage) throw new Error('Invalid encrypted prompt result.');
 
   return {
     ...snapshot,
     assistantMessageId:
       decrypted.assistantMessage.id || snapshot.assistantMessageId,
-    output:
-      typeof decrypted.assistantMessage.content === 'string'
-        ? decrypted.assistantMessage.content
-        : snapshot.output,
+    output: decrypted.assistantMessage.content,
     updatedAt:
       typeof decrypted.assistantMessage.createdAt === 'number'
         ? decrypted.assistantMessage.createdAt
         : snapshot.updatedAt,
-    piiParameters: decrypted.piiParameters || snapshot.piiParameters,
+    piiParameters: decrypted.piiParameters ?? {},
   };
 };
 
@@ -389,6 +390,7 @@ export type ResumePendingRequestResult =
     }
   | {
       kind: 'needs_reconcile';
+      confirmedMissing?: boolean;
       requestId: string;
       chatId: string;
       jobId?: string;
@@ -783,7 +785,8 @@ export function useChat({
     isRequestActive: () => boolean;
     setStatusIfActive: (nextStatus: ChatStatus) => void;
     consumeNdjsonStream: (
-      ndjsonStream: AsyncGenerator<{ [key: string]: any }>
+      ndjsonStream: AsyncGenerator<{ [key: string]: any }>,
+      expectedJobId: string
     ) => Promise<void>;
     onSnapshotCompleted: (
       snapshot: PromptJobSnapshot,
@@ -892,10 +895,17 @@ export function useChat({
         });
         return {
           kind: 'needs_reconcile',
+          confirmedMissing: !resumedJobId,
           requestId: resolvedRequestId,
           chatId: requestChatId,
           jobId: resumedJobId,
         };
+      }
+
+      if (snapshot.userId !== resolvedUserId || snapshot.chatId !== requestChatId ||
+          snapshot.requestId !== resolvedRequestId || !snapshot.jobId ||
+          (resumedJobId && snapshot.jobId !== resumedJobId)) {
+        throw new Error('The pending result does not match this account and request.');
       }
 
       resumedJobId = snapshot.jobId || resumedJobId;
@@ -1005,7 +1015,8 @@ export function useChat({
               signal: runtime.controller.signal,
             },
             { requestId: resolvedRequestId }
-          )
+          ),
+          snapshot.jobId
         );
       } catch (error) {
         const aborted =
@@ -1234,7 +1245,8 @@ export function useChat({
           isChatActive,
           isRequestActive,
           setStatusIfActive,
-          consumeNdjsonStream: async (ndjsonStream) => {
+          consumeNdjsonStream: async (ndjsonStream, expectedJobId) => {
+            resumedJobId = expectedJobId;
             for await (const obj of ndjsonStream) {
               if (!isChatActive() || !isRequestActive()) {
                 if (!controller.signal.aborted) {
@@ -1244,7 +1256,7 @@ export function useChat({
               }
 
               if (obj?.jobId && typeof obj.jobId === 'string') {
-                resumedJobId = obj.jobId;
+                if (obj.jobId !== expectedJobId) throw new Error('Unexpected job on resumed stream.');
                 if (activePromptRef.current?.requestId === resolvedRequestId) {
                   activePromptRef.current = {
                     requestId: resolvedRequestId,
@@ -1276,7 +1288,7 @@ export function useChat({
               if (obj?.complete) {
                 const decrypted = decryptPromptCompletionPayload(
                   obj.encryptedResult,
-                  options.resultEncryptionKey
+                  options.resultEncryptionKey, resolvedRequestId, resumedJobId
                 );
                 await finalizeAssistantMessage(
                   decrypted?.assistantMessage || obj.assistantMessage,
@@ -1288,7 +1300,7 @@ export function useChat({
               if (obj?.canceled) {
                 const decrypted = decryptPromptCompletionPayload(
                   obj.encryptedResult,
-                  options.resultEncryptionKey
+                  obj.encryptedResult || obj.assistantMessage ? options.resultEncryptionKey : undefined, resolvedRequestId, resumedJobId
                 );
                 const finalMessage = await finalizeAssistantMessage(
                   decrypted?.assistantMessage || obj.assistantMessage,
@@ -1688,7 +1700,8 @@ export function useChat({
             isRequestActive,
             setStatusIfActive: (nextStatus) =>
               setStatusIfActive(streamContent ? 'streaming' : nextStatus),
-            consumeNdjsonStream: async (ndjsonStream) => {
+            consumeNdjsonStream: async (ndjsonStream, expectedJobId) => {
+              jobId = expectedJobId;
               const result = await consumeNdjsonStream?.(ndjsonStream);
               if (result?.jobId) {
                 jobId = result.jobId;
@@ -1830,6 +1843,7 @@ export function useChat({
             }
 
             if (obj?.jobId && typeof obj.jobId === 'string') {
+              if (jobId && obj.jobId !== jobId) throw new Error('Stream job identity changed.');
               const previousJobId = jobId;
               jobId = obj.jobId;
               if (previousJobId !== jobId) {
@@ -1917,7 +1931,7 @@ export function useChat({
             if (obj.complete) {
               const decrypted = decryptPromptCompletionPayload(
                 obj.encryptedResult,
-                resultEncryptionKey
+                resultEncryptionKey, resolvedRequestId, jobId
               );
               if (decrypted?.piiParameters) {
                 const targetId =
@@ -1934,7 +1948,7 @@ export function useChat({
             if (obj.canceled) {
               const decrypted = decryptPromptCompletionPayload(
                 obj.encryptedResult,
-                resultEncryptionKey
+                obj.encryptedResult || obj.assistantMessage ? resultEncryptionKey : undefined, resolvedRequestId, jobId
               );
               if (decrypted?.piiParameters) {
                 const targetId =

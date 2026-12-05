@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { forgetSnapshot, readSnapshot, writeSnapshot } from '@/lib/outbox/snapshot';
 import type { PromptFailureInfo } from '@/utils/promptFailure';
 import type { EncryptedPromptResultEnvelope } from '@/lib/chat/encryptedV2';
 
@@ -221,89 +222,103 @@ export const getLatestPendingPromptRequest = (
   );
 };
 
-export async function loadPendingPromptRequests(): Promise<PendingPromptRequest[]> {
-  try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return [];
-    }
+// All read/modify/write operations share one queue, including first-launch migration.
+let previous: Promise<unknown> = Promise.resolve();
+function serialized<T>(work: () => Promise<T>): Promise<T> {
+  const next = previous.then(work);
+  previous = next.then(() => undefined, () => undefined);
+  return next;
+}
 
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
+const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
-    return sortPendingPromptRequests(
-      parsed
-        .map((entry) => normalizePendingPromptRequest(entry))
-        .filter((entry): entry is PendingPromptRequest => Boolean(entry))
-    );
-  } catch {
-    return [];
+async function readAccount(userId: string): Promise<PendingPromptRequest[]> {
+  const raw = await readSnapshot(userId);
+  if (raw === null) return [];
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('Invalid retry snapshot.');
+  return parsed.map((item) => {
+    const entry = normalizePendingPromptRequest(item);
+    if (!entry || entry.userId !== userId) throw new Error('Invalid retry record identity.');
+    return entry;
+  });
+}
+
+async function migrateLegacyQueue() {
+  const raw = await AsyncStorage.getItem(STORAGE_KEY);
+  if (raw === null) return;
+  const legacy = JSON.parse(raw);
+  if (!Array.isArray(legacy)) throw new Error('Invalid legacy retry queue.');
+  const byUser = new Map<string, PendingPromptRequest[]>();
+  for (const item of legacy) {
+    const record = normalizePendingPromptRequest(item);
+    if (!record) throw new Error('Invalid legacy retry record.');
+    if (record.startedAt < Date.now() - RETENTION_MS) continue;
+    const entries = byUser.get(record.userId) ?? [];
+    entries.push(record);
+    byUser.set(record.userId, entries);
   }
+  for (const [userId, entries] of byUser) {
+    const current = await readAccount(userId);
+    const merged = new Map([...entries, ...current].map((item) => [item.requestId, item]));
+    const serialized = JSON.stringify(sortPendingPromptRequests([...merged.values()]));
+    await writeSnapshot(userId, serialized);
+    if (await readSnapshot(userId) !== serialized) throw new Error('Retry migration verification failed.');
+  }
+  await AsyncStorage.removeItem(STORAGE_KEY);
 }
 
-export async function savePendingPromptRequests(
-  requests: PendingPromptRequest[]
-): Promise<void> {
-  await AsyncStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(sortPendingPromptRequests(requests))
-  );
-}
-
-export async function upsertPendingPromptRequest(
-  incoming: Omit<PendingPromptRequest, 'updatedAt'> & { updatedAt?: number }
+async function updateAccount(
+  userId: string,
+  update?: (entries: PendingPromptRequest[]) => PendingPromptRequest[]
 ): Promise<PendingPromptRequest[]> {
-  const current = await loadPendingPromptRequests();
-  const next = current.filter((request) => request.requestId !== incoming.requestId);
-  next.push(mergePendingPromptRequest(undefined, incoming));
-  await savePendingPromptRequests(next);
-  return sortPendingPromptRequests(next);
+  if (!userId.trim()) throw new Error('Sign in before accessing pending requests.');
+  return serialized(async () => {
+    await migrateLegacyQueue();
+    const stored = await readAccount(userId);
+    const fresh = stored.filter((entry) => entry.startedAt >= Date.now() - RETENTION_MS);
+    const updated = update ? update(fresh) : fresh;
+    const changed = updated.length !== stored.length || updated.some((entry, i) => entry !== stored[i]);
+    const next = sortPendingPromptRequests(updated);
+    if (changed) {
+      await writeSnapshot(userId, JSON.stringify(next));
+    }
+    return next;
+  });
 }
 
-export async function patchPendingPromptRequest(
+export const loadPendingPromptRequests = (userId: string) => updateAccount(userId);
+
+export const upsertPendingPromptRequest = (incoming: Omit<PendingPromptRequest, 'updatedAt'>) =>
+  updateAccount(incoming.userId, (entries) => {
+    const existing = entries.find((entry) => entry.requestId === incoming.requestId);
+    return [...entries.filter((entry) => entry !== existing), mergePendingPromptRequest(existing, incoming)];
+  });
+
+export const patchPendingPromptRequest = (
+  userId: string,
   requestId: string,
   patch: Partial<PendingPromptRequest>
-): Promise<PendingPromptRequest[]> {
-  const normalizedRequestId = String(requestId || '').trim();
-  if (!normalizedRequestId) {
-    return loadPendingPromptRequests();
+) => updateAccount(userId, (entries) => entries.map((entry) =>
+  entry.requestId === requestId ? mergePendingPromptRequest(entry, {
+    ...entry, ...patch, requestId, userId, chatId: entry.chatId, startedAt: entry.startedAt,
+  }) : entry
+));
+
+export const removePendingPromptRequest = (userId: string, requestId: string) =>
+  updateAccount(userId, (entries) => entries.filter((entry) => entry.requestId !== requestId));
+
+export const clearPendingPromptRequestsForUser = (userId: string) => serialized(async () => {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    if (raw !== null) {
+      const legacy = JSON.parse(raw);
+      if (!Array.isArray(legacy)) throw new Error('Invalid legacy retry queue.');
+      const remaining = legacy.filter((record) => record?.userId?.trim() !== userId);
+      if (!remaining.length) await AsyncStorage.removeItem(STORAGE_KEY);
+      else if (remaining.length !== legacy.length) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+    }
+  } finally {
+    await forgetSnapshot(userId);
   }
-
-  const current = await loadPendingPromptRequests();
-  const next = current.map((request) =>
-    request.requestId === normalizedRequestId
-      ? mergePendingPromptRequest(request, {
-          ...request,
-          ...patch,
-          requestId: request.requestId,
-          userId: request.userId,
-          chatId: request.chatId,
-          startedAt: request.startedAt,
-        })
-      : request
-  );
-  await savePendingPromptRequests(next);
-  return sortPendingPromptRequests(next);
-}
-
-export async function removePendingPromptRequest(
-  requestId: string
-): Promise<PendingPromptRequest[]> {
-  const normalizedRequestId = String(requestId || '').trim();
-  const current = await loadPendingPromptRequests();
-  const next = current.filter((request) => request.requestId !== normalizedRequestId);
-  await savePendingPromptRequests(next);
-  return sortPendingPromptRequests(next);
-}
-
-export async function clearPendingPromptRequestsForUser(
-  userId: string
-): Promise<PendingPromptRequest[]> {
-  const normalizedUserId = String(userId || '').trim();
-  const current = await loadPendingPromptRequests();
-  const next = current.filter((request) => request.userId !== normalizedUserId);
-  await savePendingPromptRequests(next);
-  return sortPendingPromptRequests(next);
-}
+});

@@ -1,6 +1,7 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   Linking,
   Platform,
   Pressable,
@@ -11,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { saveBackup } from '@/lib/chat/saveBackup';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -116,7 +118,7 @@ export function AccountPanel({
     user,
     userHash,
   } = useAccount();
-  const { deleteAllChats, exportEncryptedChatArchive } = useChatHistoryContext();
+  const { deleteAllChats, exportEncryptedChatArchive, createRecoveryBackup } = useChatHistoryContext();
   const { themeMode, setThemeMode } = useTheme();
   const {
     appleIapDebugLabel,
@@ -301,6 +303,35 @@ export function AccountPanel({
       setIsExportingChats(false);
     }
   }, [canSignAuthenticatedRequests, exportEncryptedChatArchive, userHash]);
+
+  const [backup, setBackup] = useState<{ token: string; recoveryKey: string; owner: string } | null>(null);
+  const backupGeneration = useRef(0);
+  useEffect(() => {
+    setBackup(null);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background') setBackup(null);
+    });
+    return () => {
+      backupGeneration.current += 1;
+      sub.remove();
+    };
+  }, [userHash]);
+
+  async function prepareRecoveryBackup() {
+    if (!userHash || !canSignAuthenticatedRequests) return;
+    const generation = ++backupGeneration.current;
+    setIsExportingChats(true);
+    try {
+      const result = await createRecoveryBackup(userHash);
+      if (generation === backupGeneration.current && AppState.currentState !== 'background') {
+        setBackup({ ...result, owner: userHash });
+      }
+    } catch (error) {
+      Alert.alert('Backup failed', error instanceof Error ? error.message : 'Unable to prepare archive.');
+    } finally {
+      setIsExportingChats(false);
+    }
+  }
 
   const handleDeleteAllChats = useCallback(() => {
     if (!userHash) {
@@ -1116,6 +1147,38 @@ export function AccountPanel({
                 </Text>
               </TouchableOpacity>
 
+              {backup && backup.owner === userHash ? (
+                <View style={[styles.actionCopy, { padding: 16 }]}>
+                  <Text style={[styles.actionTitle, { color: text }]}>Save your recovery key separately</Text>
+                  <Text style={[styles.actionBody, { color: textTertiary }]}>
+                    Anyone with this key and the backup can read your chats. A lost key cannot be recovered.
+                  </Text>
+                  <Text selectable style={{ color: text, marginVertical: 12 }}>{backup.recoveryKey}</Text>
+                  <TouchableOpacity onPress={async () => {
+                    try {
+                      await saveBackup(backup.token);
+                      setBackup(null);
+                    } catch {
+                      Alert.alert('Backup not saved', 'Prepare the backup again or choose another destination.');
+                    }
+                  }}>
+                    <Text style={{ color: brandBlue }}>I saved the key · Save encrypted file</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setBackup(null)}><Text style={{ color: text }}>Cancel</Text></TouchableOpacity>
+                </View>
+              ) : (
+                <TouchableOpacity onPress={prepareRecoveryBackup} disabled={isExportingChats || !canSignAuthenticatedRequests}
+                  style={[styles.actionRow, { backgroundColor: surfaceElevated }]}>
+                  <View style={styles.actionCopy}>
+                    <Text style={[styles.actionTitle, { color: text }]}>Create offline recovery backup</Text>
+                    <Text style={[styles.actionBody, { color: textTertiary }]}>Open this copy with a recovery key, even without your wallet.</Text>
+                  </View>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity onPress={() => router.push('/recovery')} style={styles.actionRow}>
+                <Text style={[styles.actionTitle, { color: text }]}>Open offline backup</Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 onPress={handleDeleteAllChats}
                 style={[styles.actionRow, { backgroundColor: surfaceElevated }]}

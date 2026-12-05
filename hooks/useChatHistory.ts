@@ -12,12 +12,14 @@ import {
 } from '@/utils/api';
 import type { PiiSegment } from '@/utils/piiSegments';
 import { useAccount } from '@/providers/AccountProvider';
+import { createOfflineBackup } from '@/lib/chat/recoveryBackup';
 import { resolveMobileChatReadAuthState } from '@/lib/chat/authReadiness';
 import {
   buildEncryptedChatSnapshotMessages,
   computeNextRevision,
   createHistoryTitleFromMessages,
   decryptChatDocument,
+  isChatDocumentVersionV2,
   decryptChatHistoryDocument,
   encryptChatDocument,
   encryptChatHistoryDocument,
@@ -70,6 +72,7 @@ export interface EncryptedChatExportPayload {
   format: string;
   exportedAt?: number;
   exported_at?: number;
+  userId?: string;
   history?: unknown;
   chats: unknown[];
   missingChatIds?: string[];
@@ -105,6 +108,7 @@ export interface UseChatHistoryReturn {
   cacheMessagePiiSegments: (chatId: string, messageId: string, segments?: PiiSegment[]) => void;
   getCachedChatPiiParameters: (chatId: string) => Record<string, string> | undefined;
   getCachedMessagePiiSegments: (chatId: string, messageId: string) => PiiSegment[] | undefined;
+  createRecoveryBackup: (userId: string) => Promise<ReturnType<typeof createOfflineBackup>>;
   exportEncryptedChatArchive: (userId: string, chatId?: string) => Promise<EncryptedChatExportPayload>;
   saveEncryptedChatSnapshot: (input: SaveEncryptedChatSnapshotInput) => Promise<void>;
 }
@@ -342,7 +346,6 @@ export function useChatHistory(
     Record<string, Record<string, PiiSegment[]>>
   >({});
   const historyRequestRef = useRef<Promise<void> | null>(null);
-  const migrationPromiseRef = useRef<Promise<boolean> | null>(null);
   const lastFetchedUserRef = useRef<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
   const activeUserRef = useRef<string | null>(userId || null);
@@ -406,7 +409,6 @@ export function useChatHistory(
     }
     lastResetContextRef.current = nextContext;
     historyRequestRef.current = null;
-    migrationPromiseRef.current = null;
     lastFetchedUserRef.current = null;
     lastFetchedAtRef.current = 0;
     setChatHistory([]);
@@ -603,7 +605,10 @@ export function useChatHistory(
         userId: shortId(resolvedUserId),
         hasDocument: Boolean(payload.document),
       });
-      return payload.document ?? null;
+      if (!payload.document || !isChatDocumentVersionV2(payload.document.version) || !Array.isArray(payload.document.items)) {
+        throw new Error('Invalid encrypted history response.');
+      }
+      return payload.document;
     },
     [buildSignedQueryUrl]
   );
@@ -627,7 +632,10 @@ export function useChatHistory(
         throw new Error(resolveApiErrorMessage(responseText, `Failed to load encrypted chat (${res.status})`));
       }
       const payload = JSON.parse(responseText) as { document?: EncryptedChatDocumentV2 };
-      return payload.document ?? null;
+      if (!payload.document || !isChatDocumentVersionV2(payload.document.version) || payload.document.chatId !== chatId || !Array.isArray(payload.document.messages)) {
+        throw new Error('Invalid encrypted chat response.');
+      }
+      return payload.document;
     },
     [buildSignedQueryUrl]
   );
@@ -712,28 +720,6 @@ export function useChatHistory(
     [buildSignedHeaders, refreshUser]
   );
 
-  const deleteLegacyOnlyHistory = useCallback(
-    async (resolvedUserId: string) => {
-      const url = buildTeeEnclaveUrl('/chats');
-      if (!url) {
-        return;
-      }
-      const signed = await buildSignedHeaders('chat_history_delete');
-      await fetch(url, {
-        method: 'DELETE',
-        headers: signed.headers,
-        body: JSON.stringify({
-          userId: resolvedUserId,
-          storage: 'legacy',
-          walletAddress: signed.walletAddress,
-          authMessage: signed.authMessage,
-          signature: signed.signature,
-        }),
-      }).catch(() => null);
-    },
-    [buildSignedHeaders]
-  );
-
   const fetchLegacyChatHistoryOnly = useCallback(
     async (resolvedUserId: string): Promise<ChatSummary[]> => {
       const { url, headers } = await buildSignedQueryUrl(
@@ -747,20 +733,20 @@ export function useChatHistory(
       });
       const responseText = await res.text();
       if (!res.ok) {
-        const transient = res.status === 429 || res.status >= 500;
         const errorMessage = `Failed to load legacy chat history (${res.status})`;
         console.warn('[ChatHistory] legacy history read failed', {
           userId: shortId(resolvedUserId),
           status: res.status,
           message: resolveApiErrorMessage(responseText, errorMessage),
         });
-        if (transient) {
-          throw new Error(errorMessage);
-        }
-        return [];
+        throw new Error(errorMessage);
       }
       const data = JSON.parse(responseText) as any[];
-      const normalized = (Array.isArray(data) ? data : []).map((chat: any) => {
+      if (!Array.isArray(data) || data.some((item) => typeof item?.id !== 'string' || !item.id) ||
+          new Set(data.map((item) => item.id)).size !== data.length) {
+        throw new Error('Invalid legacy history inventory.');
+      }
+      const normalized = data.map((chat: any) => {
         const createdSource = pickTimestampValue(chat, ['createdAt', 'created_at', 'created']);
         const updatedSource = pickTimestampValue(chat, [
           'updatedAt',
@@ -816,6 +802,10 @@ export function useChatHistory(
         return null;
       }
       const raw = JSON.parse(responseText) as any;
+      if (!Array.isArray(raw?.messages) || raw.messages.some((message: any) =>
+        typeof message?.id !== 'string' || !message.id || typeof message.role !== 'string' || !message.role ||
+        typeof message.content !== 'string'
+      ) || new Set(raw.messages.map((message: { id: string }) => message.id)).size !== raw.messages.length) throw new Error('Invalid legacy chat. Migration paused.');
       return {
         messages: Array.isArray(raw?.messages)
           ? raw.messages.map((message: any) => ({
@@ -845,8 +835,7 @@ export function useChatHistory(
 
   const migrateLegacyChatsIfNeeded = useCallback(
     async (resolvedUserId: string): Promise<boolean> => {
-      const existingPromise =
-        migrationPromiseRef.current ?? encryptedMigrationPromisesByUser.get(resolvedUserId);
+      const existingPromise = encryptedMigrationPromisesByUser.get(resolvedUserId);
       if (existingPromise) {
         console.info('[ChatHistory] migration already running; waiting for existing migration', {
           userId: shortId(resolvedUserId),
@@ -856,18 +845,37 @@ export function useChatHistory(
 
       const basePromise = (async () => {
         const existingEncrypted = await fetchEncryptedHistoryDocument(resolvedUserId);
+        if (existingEncrypted && serverEncryptedChatV2Enabled) return true;
+        const legacyHistory = await fetchLegacyChatHistoryOnly(resolvedUserId);
         if (existingEncrypted) {
-          console.info('[ChatHistory] migration skipped; encrypted history already exists', {
-            userId: shortId(resolvedUserId),
-          });
-          setForceEncryptedMode(true);
-          if (!serverEncryptedChatV2Enabled) {
-            await activateEncryptedMode(resolvedUserId);
+          const wrapKey = await getWrapKey(resolvedUserId);
+          const verified = decryptChatHistoryDocument(existingEncrypted, wrapKey);
+          const ids = new Set(verified.items.map((item) => item.id));
+          if (ids.size !== verified.items.length || legacyHistory.some((item) => !ids.has(item.id))) {
+            throw new Error('Encrypted history is incomplete. Migration paused.');
           }
+          for (const chatId of ids) {
+            const chat = await fetchEncryptedChatDocument(resolvedUserId, chatId);
+            if (!chat || chat.chatId !== chatId) throw new Error('Encrypted chat is missing.');
+            const copy = decryptChatDocument(chat, wrapKey);
+            if (legacyHistory.some((item) => item.id === chatId)) {
+              const raw = await fetchLegacyChatOnly(resolvedUserId, chatId);
+              if (!raw) throw new Error('Cannot verify legacy chat.');
+              const original = normalizeLegacyChatDocument(raw, chatId);
+              const messages = new Map(copy.messages.map((message) => [message.id, message]));
+              const missing = original.messages.some((message) => {
+                const saved = messages.get(message.id);
+                return !saved || message.content !== saved.content || message.role !== saved.role ||
+                  message.summary !== saved.summary;
+              });
+              if (missing || Object.entries(original.piiParameters).some(([k, v]) => copy.piiParameters[k] !== v)) {
+                throw new Error('Encrypted copy differs from legacy chat. Migration paused.');
+              }
+            }
+          }
+          await activateEncryptedMode(resolvedUserId);
           return true;
         }
-
-        const legacyHistory = await fetchLegacyChatHistoryOnly(resolvedUserId);
         if (!legacyHistory.length) {
           console.info('[ChatHistory] migration skipped; no legacy history', {
             userId: shortId(resolvedUserId),
@@ -896,26 +904,23 @@ export function useChatHistory(
             });
             const legacyChat = await fetchLegacyChatOnly(resolvedUserId, legacySummary.id);
             if (!legacyChat) {
-              console.warn('[ChatHistory] legacy chat missing during migration', {
-                userId: shortId(resolvedUserId),
-                chatId: shortId(legacySummary.id),
-                index: index + 1,
-                total: legacyHistory.length,
-              });
-              continue;
+              throw new Error('A chat listed in history could not be read. Migration paused.');
             }
             const normalizedLegacyChat = normalizeLegacyChatDocument(legacyChat, legacySummary.id);
-            const encryptedChat = encryptChatDocument({
-              ...normalizedLegacyChat,
-              userWrapKey: wrapKey,
-            });
-            console.info('[ChatHistory] writing encrypted migrated chat', {
-              userId: shortId(resolvedUserId),
-              chatId: shortId(legacySummary.id),
-              index: index + 1,
-              total: legacyHistory.length,
-            });
-            await putEncryptedChatDocument(resolvedUserId, legacySummary.id, encryptedChat);
+            let stored = await fetchEncryptedChatDocument(resolvedUserId, legacySummary.id);
+            if (!stored) {
+              await putEncryptedChatDocument(resolvedUserId, legacySummary.id, encryptChatDocument({
+                ...normalizedLegacyChat,
+                userWrapKey: wrapKey,
+              }));
+              stored = await fetchEncryptedChatDocument(resolvedUserId, legacySummary.id);
+            }
+            if (!stored || stored.chatId !== legacySummary.id) throw new Error('Encrypted copy is missing.');
+            const copy = decryptChatDocument(stored, wrapKey);
+            if (JSON.stringify(copy.messages) !== JSON.stringify(normalizedLegacyChat.messages) ||
+                JSON.stringify(copy.piiParameters) !== JSON.stringify(normalizedLegacyChat.piiParameters)) {
+              throw new Error('Encrypted chat copy differs from the source. Migration paused.');
+            }
             encryptedHistoryItems.push({
               id: legacySummary.id,
               title: legacySummary.title || DEFAULT_CHAT_HISTORY_TITLE,
@@ -972,19 +977,19 @@ export function useChatHistory(
         if (!verifiedHistory) {
           throw new Error('Encrypted chat history verification failed');
         }
-        decryptChatHistoryDocument(verifiedHistory, wrapKey);
-
-        for (const item of encryptedHistoryItems) {
-          const verifiedChat = await fetchEncryptedChatDocument(resolvedUserId, item.id);
-          if (!verifiedChat) {
-            throw new Error(`Encrypted chat verification failed for ${item.id}`);
-          }
-          decryptChatDocument(verifiedChat, wrapKey);
+        const copiedItems = decryptChatHistoryDocument(verifiedHistory, wrapKey).items;
+        const copiedIds = new Set(copiedItems.map((item) => item.id));
+        if (copiedItems.length !== legacyHistory.length || legacyHistory.some((item) => !copiedIds.has(item.id))) {
+          throw new Error('Encrypted history verification failed. Migration paused.');
         }
 
-        setForceEncryptedMode(true);
+        const currentLegacy = await fetchLegacyChatHistoryOnly(resolvedUserId);
+        const initialVersions = new Map(legacyHistory.map((item) => [item.id, item.updatedAt]));
+        if (currentLegacy.length !== initialVersions.size ||
+            currentLegacy.some((item) => initialVersions.get(item.id) !== item.updatedAt)) {
+          throw new Error('Legacy history changed during verification. Migration paused.');
+        }
         await activateEncryptedMode(resolvedUserId);
-        await deleteLegacyOnlyHistory(resolvedUserId);
         console.info('[ChatHistory] encrypted migration completed', {
           userId: shortId(resolvedUserId),
           count: encryptedHistoryItems.length,
@@ -994,20 +999,15 @@ export function useChatHistory(
 
       let trackedPromise: Promise<boolean>;
       trackedPromise = basePromise.finally(() => {
-        if (migrationPromiseRef.current === trackedPromise) {
-          migrationPromiseRef.current = null;
-        }
         if (encryptedMigrationPromisesByUser.get(resolvedUserId) === trackedPromise) {
           encryptedMigrationPromisesByUser.delete(resolvedUserId);
         }
       });
-      migrationPromiseRef.current = trackedPromise;
       encryptedMigrationPromisesByUser.set(resolvedUserId, trackedPromise);
       return trackedPromise;
     },
     [
       activateEncryptedMode,
-      deleteLegacyOnlyHistory,
       fetchEncryptedChatDocument,
       fetchEncryptedHistoryDocument,
       fetchLegacyChatHistoryOnly,
@@ -1031,6 +1031,7 @@ export function useChatHistory(
       parentChatId,
       branchedFromMessageId,
     }: SaveEncryptedChatSnapshotInput) => {
+      if (!serverEncryptedChatV2Enabled) await migrateLegacyChatsIfNeeded(resolvedUserId);
       const wrapKey = await getWrapKey(resolvedUserId);
       const existingEncryptedChat = await fetchEncryptedChatDocument(resolvedUserId, chatId);
       const existingDecryptedChat = existingEncryptedChat
@@ -1114,10 +1115,6 @@ export function useChatHistory(
       );
 
       setForceEncryptedMode(true);
-      if (!serverEncryptedChatV2Enabled) {
-        await activateEncryptedMode(resolvedUserId);
-      }
-
       const verifiedChat = await fetchEncryptedChatDocument(resolvedUserId, chatId);
       if (!verifiedChat) {
         throw new Error('Encrypted chat save verification failed: saved chat was not found');
@@ -1175,9 +1172,9 @@ export function useChatHistory(
       );
     },
     [
-      activateEncryptedMode,
       fetchEncryptedChatDocument,
       fetchEncryptedHistoryDocument,
+      migrateLegacyChatsIfNeeded,
       getWrapKey,
       putEncryptedChatDocument,
       putEncryptedHistoryDocument,
@@ -1186,7 +1183,7 @@ export function useChatHistory(
   );
 
   const exportEncryptedChatArchive = useCallback(
-    async (uid: string, chatId?: string): Promise<EncryptedChatExportPayload> => {
+    async (uid: string, chatId?: string, indexed = false): Promise<EncryptedChatExportPayload> => {
       if (!uid) {
         throw new Error('Missing user ID');
       }
@@ -1199,6 +1196,7 @@ export function useChatHistory(
       }
 
       const query: Record<string, string> = { userId: uid };
+      if (indexed) query.inventory = 'indexed';
       if (chatId) {
         query.chatId = chatId;
       }
@@ -1224,14 +1222,24 @@ export function useChatHistory(
         );
       }
 
-      if (!payload || payload.format !== 'pryv.encrypted_chat_export.v1') {
+      if (!payload || payload.format !== (indexed ? 'pryv.indexed_encrypted_chat_export.v1' : 'pryv.encrypted_chat_export.v1')) {
         throw new Error('Encrypted chat export returned an unexpected payload.');
       }
 
+      if (payload.missingChatIds?.length || payload.missing_chat_ids?.length) {
+        throw new Error('The export is missing chats. Retry when all chats are available.');
+      }
       return payload;
     },
     [buildSignedQueryUrl, encryptedChatV2Enabled, migrateLegacyChatsIfNeeded]
   );
+
+  const createRecoveryBackup = useCallback(async (uid: string) => {
+    const source = await exportEncryptedChatArchive(uid, undefined, true);
+    const wrapKey = await getWrapKey(uid);
+    if (uid !== activeUserRef.current) throw new Error('Account changed during export.');
+    return createOfflineBackup(source, uid, wrapKey);
+  }, [exportEncryptedChatArchive, getWrapKey]);
 
   const fetchChatHistory = useCallback(async (uid: string, options?: { force?: boolean }) => {
     if (!uid) return;
@@ -1700,6 +1708,7 @@ export function useChatHistory(
     getCachedChatPiiParameters,
     getCachedMessagePiiSegments,
     exportEncryptedChatArchive,
+    createRecoveryBackup,
     saveEncryptedChatSnapshot,
   };
 }

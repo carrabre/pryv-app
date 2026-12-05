@@ -37,6 +37,7 @@
  * - Message should be verified on backend before any action is taken
  */
 
+import { Alert } from 'react-native';
 import React, { createContext, useContext, useEffect, useState, ReactNode, useRef, useCallback } from 'react';
 import { useActiveAccount, useActiveWallet, useAutoConnect, useDisconnect, useIsAutoConnecting } from 'thirdweb/react';
 import type { Account, Wallet } from 'thirdweb/wallets';
@@ -56,6 +57,7 @@ import {
   USER_HASH_STORAGE_KEY_PREFIX,
   getAuthStorageKeysToClear,
 } from '@/utils/authStorage';
+import { clearPendingPromptRequestsForUser } from '@/utils/pendingPromptRequests';
 import { clearUserWrapKeyCache } from '@/lib/chat/encryptedV2';
 import { isEncryptedChatWalletSupported as isSupportedEncryptedChatWallet } from '@/lib/thirdweb/encryptedChatWallet';
 
@@ -287,13 +289,20 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       }
     } catch (err) {
     }
+    if (userHash) {
+      try {
+        await clearPendingPromptRequestsForUser(userHash);
+      } catch {
+        Alert.alert('Retry storage', 'Signed-out retry data could not be cleared. Unlock the device and sign out again to retry.');
+      }
+    }
     await clearAuthStorage();
     try {
       await AsyncStorage.setItem(LOGOUT_MARKER_STORAGE_KEY, '1');
     } catch (err) {
     }
     resetAuthState();
-  }, [clearAuthStorage, disconnect, invalidateAuthOperations, resetAuthState, wallet]);
+  }, [clearAuthStorage, disconnect, invalidateAuthOperations, resetAuthState, userHash, wallet]);
 
   const recoverFromStaleSession = useCallback(async () => {
     authConfigMissingRef.current = false;

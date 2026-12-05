@@ -42,6 +42,7 @@
     },
     "plugins": [
       "./plugins/withAppleIapCapability",
+      "./plugins/withHybridTls",
       [
         "expo-router",
         {
@@ -78,7 +79,8 @@
       ],
       [
         "react-native-iap"
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true

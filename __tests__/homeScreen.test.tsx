@@ -1,6 +1,5 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Pressable } from 'react-native';
 import { HomeScreen } from '@/screens/HomeScreen';
 
 const mockUseRouter = jest.fn();
@@ -70,7 +69,7 @@ describe('HomeScreen', () => {
     expect(replace).toHaveBeenCalledWith('/');
     expect(tree!.root.findAllByType('AuthSheet')).toHaveLength(0);
 
-    const fullScreenPressable = tree!.root.findByType(Pressable);
+    const fullScreenPressable = tree!.root.findByProps({ accessibilityLabel: 'Open sign in' });
 
     act(() => {
       fullScreenPressable.props.onPress();

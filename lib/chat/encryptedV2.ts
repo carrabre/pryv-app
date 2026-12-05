@@ -5,6 +5,12 @@ import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, hexToBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils';
 
 export const ENCRYPTED_CHAT_V2_VERSION = 2;
+type ChatDocumentVersionV2 = typeof ENCRYPTED_CHAT_V2_VERSION | '2' | 'v2';
+
+export function isChatDocumentVersionV2(value: unknown): value is ChatDocumentVersionV2 {
+  return value === ENCRYPTED_CHAT_V2_VERSION || value === '2' || value === 'v2';
+}
+
 export const ENCRYPTED_CHAT_V2_ALGORITHM = 'xchacha20poly1305';
 export const ENCRYPTED_CHAT_WRAP_INFO = 'pryv/chat-wrap/v1';
 export const ENCRYPTED_CHAT_WRAP_SALT = 'pryv-chat-wrap-salt-v1';
@@ -46,7 +52,7 @@ export type EncryptedChatMessageRecord = {
 };
 
 export type EncryptedChatDocumentV2 = {
-  version: typeof ENCRYPTED_CHAT_V2_VERSION;
+  version: ChatDocumentVersionV2;
   chatId: string;
   revision: number;
   createdAt: number;
@@ -70,7 +76,7 @@ export type EncryptedChatHistoryItemV2 = {
 };
 
 export type EncryptedChatHistoryDocumentV2 = {
-  version: typeof ENCRYPTED_CHAT_V2_VERSION;
+  version: ChatDocumentVersionV2;
   revision: number;
   createdAt: number;
   updatedAt: number;
@@ -284,16 +290,17 @@ function encryptBytes(
 function decryptBytes(
   envelope: EncryptedValueEnvelope | WrappedChatKeyEnvelope,
   key: Uint8Array,
-  fallbackAad?: string,
+  expectedAad: string,
 ) {
   ensureBytes(key, 'XChaCha20-Poly1305 key', XCHACHA_KEY_BYTES);
   const ciphertext = 'ciphertext' in envelope ? envelope.ciphertext : envelope.wrappedKey;
   const nonce = base64UrlToBytes(String(envelope.nonce || ''));
   ensureBytes(nonce, 'XChaCha20-Poly1305 nonce', XCHACHA_NONCE_BYTES);
-  const encodedAad = String(envelope.aad || '');
-  const aadBytes = encodedAad
-    ? base64UrlToBytes(encodedAad)
-    : utf8ToBytes(String(fallbackAad || ''));
+  if (envelope.algorithm !== ENCRYPTED_CHAT_V2_ALGORITHM) throw new Error('Unsupported encryption suite');
+  const aadBytes = utf8ToBytes(expectedAad);
+  if (envelope.aad && !Buffer.from(base64UrlToBytes(envelope.aad)).equals(Buffer.from(aadBytes))) {
+    throw new Error('Unexpected encrypted field context');
+  }
   const cipher = xchacha20poly1305(key, nonce, aadBytes);
   return cipher.decrypt(base64UrlToBytes(ciphertext));
 }
@@ -330,17 +337,14 @@ export async function getUserWrapKey(options: WrapKeyOptions) {
     return inFlight;
   }
 
-  const promise = (async () => {
-    const signature = await options.signMessage(
-      buildEncryptedChatKeyMessage(normalizedWallet, userHash)
-    );
+  const promise: Promise<Uint8Array> = Promise.resolve().then(async () => {
+    const signature = await options.signMessage(buildEncryptedChatKeyMessage(normalizedWallet, userHash));
+    if (WRAP_KEY_PROMISE_CACHE.get(cacheKey) !== promise) throw new Error('Wallet session changed.');
     const wrapKey = deriveUserWrapKeyFromSignature(signature);
     WRAP_KEY_CACHE.set(cacheKey, wrapKey);
-    WRAP_KEY_PROMISE_CACHE.delete(cacheKey);
     return wrapKey;
-  })().catch((error) => {
-    WRAP_KEY_PROMISE_CACHE.delete(cacheKey);
-    throw error;
+  }).finally(() => {
+    if (WRAP_KEY_PROMISE_CACHE.get(cacheKey) === promise) WRAP_KEY_PROMISE_CACHE.delete(cacheKey);
   });
 
   WRAP_KEY_PROMISE_CACHE.set(cacheKey, promise);
@@ -423,12 +427,12 @@ export function encryptPromptOutboxEnvelope(
 export function decryptPromptResultEnvelope<T>(
   envelope: EncryptedPromptResultEnvelope,
   key: string,
-  fallbackAad = PROMPT_RESULT_AAD_PREFIX
+  expectedAad: string
 ): T {
-  if (!envelope || envelope.algorithm !== ENCRYPTED_CHAT_V2_ALGORITHM) {
+  if (!envelope || (envelope.version !== undefined && envelope.version !== PROMPT_RESULT_ENCRYPTION_VERSION) || envelope.algorithm !== ENCRYPTED_CHAT_V2_ALGORITHM) {
     throw new Error('Unsupported encrypted prompt result envelope');
   }
-  const plaintext = decryptBytes(envelope, base64UrlToBytes(key), fallbackAad);
+  const plaintext = decryptBytes(envelope, base64UrlToBytes(key), expectedAad);
   return JSON.parse(textDecoder.decode(plaintext)) as T;
 }
 
@@ -469,6 +473,9 @@ export function decryptChatDocument(
   document: EncryptedChatDocumentV2,
   userWrapKey: Uint8Array,
 ): PlainChatDocumentV2 {
+  if (!document || !isChatDocumentVersionV2(document.version) || !Array.isArray(document.messages)) {
+    throw new Error('Unsupported encrypted chat document');
+  }
   const chatKey = unwrapDocumentKey(document.encryption, userWrapKey);
   return {
     chatId: document.chatId,
@@ -530,6 +537,9 @@ export function decryptChatHistoryDocument(
   document: EncryptedChatHistoryDocumentV2,
   userWrapKey: Uint8Array,
 ): PlainChatHistoryDocumentV2 {
+  if (!document || !isChatDocumentVersionV2(document.version) || !Array.isArray(document.items)) {
+    throw new Error('Unsupported encrypted history document');
+  }
   const historyKey = unwrapDocumentKey(document.encryption, userWrapKey);
   return {
     revision: Math.max(1, Number(document.revision || 1)),

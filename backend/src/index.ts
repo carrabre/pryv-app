@@ -1,3 +1,5 @@
+import { createServer } from 'node:https';
+import { referenceTlsOptions } from './transport.js';
 import express from 'express';
 import cors from 'cors';
 import { buildRouter } from './routes.js';
@@ -54,4 +56,9 @@ app.use(buildRouter());
 
 const port = Number(process.env.PORT || 8787);
 const host = String(process.env.HOST || '127.0.0.1');
-app.listen(port, host);
+const tlsOptions = referenceTlsOptions(process.env);
+if (tlsOptions) {
+  createServer(tlsOptions, app).listen(port, host);
+} else {
+  app.listen(port, host);
+}

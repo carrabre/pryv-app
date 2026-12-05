@@ -4,6 +4,7 @@
  * Uses wallet signature authentication for mobile apps
  */
 
+import { TEE_ENCLAVE_URL } from '@/constants/api';
 import * as WebBrowser from 'expo-web-browser';
 
 import {
@@ -14,7 +15,7 @@ import {
 import { buildAuthMessage } from '@/utils/api';
 
 const APP_SCHEME = process.env.EXPO_PUBLIC_APP_SCHEME || 'pryvapp';
-const API_BASE_URL = (process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL || '').replace(/\/+$/, '');
+const API_BASE_URL = TEE_ENCLAVE_URL;
 const SUCCESS_CLOSE_REDIRECT = API_BASE_URL
   ? `${API_BASE_URL}/mobile/success-close?session_id={CHECKOUT_SESSION_ID}&redirect=${encodeURIComponent(
       `${APP_SCHEME}://close`

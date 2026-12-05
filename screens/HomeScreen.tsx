@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Button, Pressable, StyleSheet } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -58,6 +58,7 @@ export function HomeScreen() {
         >
           <PryvLogo size={140} glow style={styles.logo} />
         </Pressable>
+        <Button title="Open offline backup" onPress={() => router.push('/recovery')} />
       </SafeAreaView>
 
       {showAuthOverlay ? (

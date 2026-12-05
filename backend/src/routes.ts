@@ -11,7 +11,7 @@ import {
   listChats,
   upsertPushToken,
 } from './state.js';
-import { getJobEmitter, runJob } from './jobs.js';
+import { getJobEmitter, isValidResultEncryption, runJob } from './jobs.js';
 import { setNdjsonHeaders, writeNdjson } from './ndjson.js';
 import {
   GPT_REASONING_EFFORTS,
@@ -246,6 +246,21 @@ export function buildRouter() {
       return;
     }
 
+    const prefer = String(req.headers['prefer'] || '').toLowerCase();
+    const noStream = String((req.query as any)?.noStream || '') === '1' || prefer.includes('respond-async');
+    if (payload.resultEncryption != null && !isValidResultEncryption(payload.resultEncryption)) {
+      res.status(400).json({ code: 'INVALID_RESULT_ENCRYPTION', cause: 'Invalid result encryption parameters.' });
+      return;
+    }
+    if (payload.resultEncryption != null && !encryptedChatV2) {
+      res.status(400).json({ code: 'RESULT_ENCRYPTION_REQUIRES_ENCRYPTED_CHAT_V2', cause: 'Result encryption requires encrypted chat v2.' });
+      return;
+    }
+    if (noStream && encryptedChatV2 && payload.resultEncryption == null) {
+      res.status(400).json({ code: 'RESULT_ENCRYPTION_REQUIRED_FOR_ASYNC', cause: 'Encrypted async prompts require resultEncryption.' });
+      return;
+    }
+
     (payload as any).modelId = supportedModel.id;
     if (normalizedSelection.reasoning) {
       (payload as any).reasoning = normalizedSelection.reasoning;
@@ -290,15 +305,13 @@ export function buildRouter() {
 	      chatId,
 	      encryptedChatV2,
 	      privacyMode: privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
-	      piiParameters: (payload as any).chatPiiParameters ?? {},
+	      piiParameters: encryptedChatV2 ? {} : (payload as any).chatPiiParameters ?? {},
 	    });
 
     // Start the “worker” asynchronously; disconnect must not cancel this.
     void runJob(job, payload);
 
     // Optional async mode: do not hold an HTTP stream open (use polling/stream endpoint instead).
-    const prefer = String(req.headers['prefer'] || '').toLowerCase();
-    const noStream = String((req.query as any)?.noStream || '') === '1' || prefer.includes('respond-async');
     if (noStream) {
       res.status(202).json({
         accepted: true,
@@ -309,7 +322,7 @@ export function buildRouter() {
 	        userMessageId,
 	        encryptedChatV2,
 	        privacyMode: privacyMode ?? PROMPT_PRIVACY_MODE_LEGACY,
-	        piiParameters: (payload as any).chatPiiParameters ?? {},
+	        piiParameters: encryptedChatV2 ? {} : (payload as any).chatPiiParameters ?? {},
 	      });
       return;
     }

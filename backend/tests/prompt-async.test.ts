@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import express from 'express';
 import type { Server } from 'node:http';
 import { buildRouter } from '../src/routes.ts';
-import { getChat } from '../src/state.ts';
+import { getChat, getJobByRequestId } from '../src/state.ts';
 
 const startServer = async (): Promise<{ server: Server; baseUrl: string }> => {
   const app = express();
@@ -156,6 +156,8 @@ test('POST /prompt accepts encrypted chat AI only when labeled confidential_comp
         chatId,
         encryptedChatV2: true,
         privacyMode: 'confidential_compute',
+        resultEncryption: { version: 1, algorithm: 'xchacha20poly1305', key: randomBytes(32).toString('base64url') },
+        chatPiiParameters: { PERSON_1: 'fixture-private-value' },
         modelId: 'gpt-5.5',
         provider: 'openai',
         message: {
@@ -172,6 +174,7 @@ test('POST /prompt accepts encrypted chat AI only when labeled confidential_comp
     assert.equal(accepted.accepted, true);
     assert.equal(accepted.encryptedChatV2, true);
     assert.equal(accepted.privacyMode, 'confidential_compute');
+    assert.deepEqual(accepted.piiParameters, {});
 
     const chatAfterAccept = await getChat(userId, chatId);
     assert.equal(chatAfterAccept?.messages.length ?? 0, 0);
@@ -188,6 +191,29 @@ test('POST /prompt accepts encrypted chat AI only when labeled confidential_comp
     const jobPayload = await jobResponse.json();
     assert.equal(jobPayload.encryptedChatV2, true);
     assert.equal(jobPayload.privacyMode, 'confidential_compute');
+    assert.deepEqual(jobPayload.piiParameters, {});
+  } finally {
+    await closeServer(server);
+  }
+});
+
+test('encrypted async prompts require a result key before job creation', async () => {
+  const { server, baseUrl } = await startServer();
+  try {
+    const userId = randomUUID();
+    for (const query of ['', '?noStream=1']) {
+      const requestId = randomUUID();
+      const response = await fetch(baseUrl + '/prompt' + query, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId,
+          ...(query ? {} : { Prefer: 'respond-async' }) },
+        body: JSON.stringify({ userId, chatId: randomUUID(), modelId: 'gpt-5.5', encryptedChatV2: true,
+          privacyMode: 'confidential_compute', message: { content: 'test' } }),
+      });
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).code, 'RESULT_ENCRYPTION_REQUIRED_FOR_ASYNC');
+      assert.ok(!await getJobByRequestId(userId, requestId));
+    }
   } finally {
     await closeServer(server);
   }

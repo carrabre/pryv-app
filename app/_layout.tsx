@@ -9,11 +9,11 @@ import { useFonts } from "expo-font";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as Linking from "expo-linking";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ThirdwebProvider } from "thirdweb/react";
 import Toast from "react-native-toast-message";
 
-import { StatusBar, Alert } from "react-native";
+import { StatusBar, Alert, Button } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Colors } from "../constants/Colors";
 import { AccountProvider, useAccount } from "@/providers/AccountProvider";
@@ -25,6 +25,7 @@ import { NotificationsProvider } from "@/providers/NotificationsProvider";
 import { useSpeechToTextPreload } from "@/hooks/useSpeechToTextPreload";
 import { LoadingScreen } from "@/components/LoadingScreen";
 
+import RecoveryScreen from "./recovery";
 import { ErrorScreen } from "@/components/ErrorScreen";
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -40,6 +41,7 @@ if (!thirdwebClientId) {
 export function RootLayoutNav() {
 	const router = useRouter();
 	const segments = useSegments();
+	const [openLocalBackup, setOpenLocalBackup] = useState(false);
 	const { hasResolvedAuth, isAuthenticated, error, refreshUser } = useAccount();
 	const { refresh: refreshSubscription } = useSubscriptionContext();
 	const { colorScheme } = useTheme();
@@ -182,7 +184,7 @@ export function RootLayoutNav() {
 		const inCompatibilityRoute =
 			firstSegment === "manage" || firstSegment === "subscription";
 		const inPublicHomeRoute = firstSegment === undefined;
-		const allowGuestRoute = inPublicHomeRoute || inAuthGroup;
+		const allowGuestRoute = inPublicHomeRoute || inAuthGroup || firstSegment === 'recovery';
 
 		if (!isAuthenticated && (firstSegment === 'chat' || inCompatibilityRoute)) {
 			router.replace('/');
@@ -199,7 +201,9 @@ export function RootLayoutNav() {
 		}
 	}, [hasResolvedAuth, isAuthenticated, router, segments]);
 
-	if (!hasResolvedAuth) {
+	if (openLocalBackup) return <RecoveryScreen onClose={() => setOpenLocalBackup(false)} />;
+
+	if (!hasResolvedAuth && segments[0] !== "recovery") {
 		return (
 			<NavigationThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
 				<StatusBar
@@ -207,11 +211,12 @@ export function RootLayoutNav() {
 					barStyle={colorScheme === "dark" ? "light-content" : "dark-content"}
 				/>
 				<LoadingScreen />
+				<Button title="Open offline backup" onPress={() => setOpenLocalBackup(true)} />
 			</NavigationThemeProvider>
 		);
 	}
 
-	if (error) {
+	if (error && segments[0] !== "recovery") {
 		return (
 			<NavigationThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
 				<StatusBar
@@ -219,6 +224,7 @@ export function RootLayoutNav() {
 					barStyle={colorScheme === "dark" ? "light-content" : "dark-content"}
 				/>
 				<ErrorScreen message={error} onRetry={refreshUser} />
+				<Button title="Open offline backup" onPress={() => setOpenLocalBackup(true)} />
 			</NavigationThemeProvider>
 		);
 	}
@@ -233,6 +239,7 @@ export function RootLayoutNav() {
 				<Stack.Screen name="login" />
 				<Stack.Screen name="chat" />
 				<Stack.Screen name="manage" />
+				<Stack.Screen name="recovery" />
 				<Stack.Screen name="subscription" />
 				<Stack.Screen name="+not-found" />
 			</Stack>

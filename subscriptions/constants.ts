@@ -1,3 +1,4 @@
+import { TEE_ENCLAVE_URL } from '@/constants/api';
 import { Platform } from 'react-native';
 
 export type Tier = 'basic' | 'pro';
@@ -191,7 +192,7 @@ export function resolveSubscriptionApiTarget(
   };
 }
 
-export const SUBSCRIPTION_API_BASE = resolveSubscriptionApiTarget().baseUrl;
+export const SUBSCRIPTION_API_BASE = TEE_ENCLAVE_URL || '';
 
 export const APP_ACCOUNT_TOKEN_PREFIX = 'pryv_app_account_token_';
 

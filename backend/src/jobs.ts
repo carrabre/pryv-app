@@ -32,20 +32,18 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const PROMPT_RESULT_AAD_PREFIX = 'pryv/prompt-result/v1';
 
-function encryptPromptResult(payload: unknown, resultEncryption: any, requestId: string, jobId: string) {
-  if (
-    !resultEncryption ||
-    resultEncryption.version !== 1 ||
-    resultEncryption.algorithm !== 'xchacha20poly1305' ||
-    typeof resultEncryption.key !== 'string'
-  ) {
-    return undefined;
-  }
+export function isValidResultEncryption(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const spec = value as { version?: unknown; algorithm?: unknown; key?: unknown };
+  if (spec.version !== 1 || spec.algorithm !== 'xchacha20poly1305' || typeof spec.key !== 'string') return false;
+  const key = Buffer.from(spec.key, 'base64url');
+  return key.length === 32 && key.toString('base64url') === spec.key;
+}
 
+function encryptPromptResult(payload: unknown, resultEncryption: any, requestId: string, jobId: string) {
+  if (!resultEncryption) return undefined;
+  if (!isValidResultEncryption(resultEncryption)) throw new Error('Invalid result encryption parameters.');
   const key = Buffer.from(resultEncryption.key, 'base64url');
-  if (key.length !== 32) {
-    return undefined;
-  }
   const nonce = randomBytes(24);
   const aad = Buffer.from(`${PROMPT_RESULT_AAD_PREFIX}|requestId=${requestId}|jobId=${jobId}`, 'utf8');
   const cipher = xchacha20poly1305(new Uint8Array(key), new Uint8Array(nonce), new Uint8Array(aad));
@@ -125,7 +123,7 @@ export async function runJob(job: JobRecord, payload: any) {
       encryptedChatV2: Boolean(payload?.encryptedChatV2),
       privacyMode: payload?.privacyMode,
       encryptedResult,
-      piiParameters: payload?.chatPiiParameters ?? {},
+      piiParameters: payload?.encryptedChatV2 ? {} : payload?.chatPiiParameters ?? {},
     });
     const finalJob = (await updateJob(jobId, {}))!;
 

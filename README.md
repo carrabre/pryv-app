@@ -2,6 +2,8 @@
 
 Private AI chat for mobile, built with Expo Router, wallet auth, streaming responses, optional PII redaction, and paid-only access.
 
+See the [post-quantum migration status](docs/POST_QUANTUM.md) for transport support, offline recovery and production release requirements.
+
 ## What is in this repo
 
 This repository contains:
