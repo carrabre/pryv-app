@@ -4,33 +4,35 @@ import {
   normalizeModelAndReasoningSelection,
 } from '@/lib/ai/reasoning';
 
-describe('GPT reasoning helpers', () => {
-  it('normalizes the legacy GPT-5.4 Pro alias to GPT-5.4 high reasoning', () => {
+describe('reasoning helpers', () => {
+  it('normalizes legacy GPT-5.4 Pro alias to GPT-6.2 Sol high reasoning', () => {
     expect(
       normalizeModelAndReasoningSelection({
         modelId: 'gpt-5.4-pro',
       })
     ).toEqual({
-      modelId: 'gpt-5.4',
+      modelId: 'gpt-6.2-sol',
       reasoning: { effort: 'high' },
     });
   });
 
-  it('drops reasoning for non-GPT models and defaults GPT models to none', () => {
+  it('forwards valid per-model reasoning efforts and omits none', () => {
     expect(
       normalizeModelAndReasoningSelection({
-        modelId: 'claude-sonnet-4-6',
+        modelId: 'claude-sonnet-5-5',
         reasoning: { effort: 'high' },
       })
     ).toEqual({
-      modelId: 'claude-sonnet-4-6',
+      modelId: 'claude-sonnet-5-5',
+      reasoning: { effort: 'high' },
     });
 
-    expect(getGpt54ReasoningEffort('gpt-5.5')).toBe('none');
-    expect(buildReasoningConfig('claude-sonnet-4-6', 'high')).toBeUndefined();
-    expect(buildReasoningConfig('gpt-5.5', 'none')).toBeUndefined();
-    expect(buildReasoningConfig('gpt-5.4', 'none')).toBeUndefined();
-    expect(buildReasoningConfig('gpt-5.5', 'medium')).toEqual({ effort: 'medium' });
-    expect(buildReasoningConfig('gpt-5.4', 'medium')).toEqual({ effort: 'medium' });
+    expect(getGpt54ReasoningEffort('gpt-6.2-sol')).toBe('none');
+    expect(buildReasoningConfig('claude-sonnet-5-5', 'high')).toEqual({ effort: 'high' });
+    expect(buildReasoningConfig('gemini-4-carbon', 'xhigh')).toBeUndefined();
+    expect(buildReasoningConfig('gpt-6.2-sol', 'none')).toBeUndefined();
+    expect(buildReasoningConfig('gpt-6.3-astra', 'none')).toBeUndefined();
+    expect(buildReasoningConfig('gpt-6.2-sol', 'medium')).toEqual({ effort: 'medium' });
+    expect(buildReasoningConfig('gpt-6.3-astra', 'max')).toEqual({ effort: 'max' });
   });
 });

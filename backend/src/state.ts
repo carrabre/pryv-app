@@ -1,29 +1,38 @@
 import { generateId } from './ids.js';
 import type { ChatMessage, ChatRecord, JobRecord, StateFile, UserRecord } from './types.js';
 
-const defaultState: StateFile = { users: {}, jobs: {} };
+const MAX_IN_MEMORY_JOBS = 5000;
 
 let memState: StateFile | null = null;
+const requestIndex = new Map<string, string>();
+
+function nullProtoRecord<T>(): Record<string, T> {
+  return Object.create(null) as Record<string, T>;
+}
+
+function requestIndexKey(userId: string, requestId: string): string {
+  return `${userId}\0${requestId}`;
+}
 
 export async function getState(): Promise<StateFile> {
   if (memState) return memState;
   // In-memory only: no filesystem persistence.
-  memState = { users: {}, jobs: {} };
+  memState = { users: nullProtoRecord<UserRecord>(), jobs: nullProtoRecord<JobRecord>() };
   return memState;
 }
 
 export async function getOrCreateUser(userId: string): Promise<UserRecord> {
   const state = await getState();
-  const existing = state.users[userId];
+  const existing = Object.hasOwn(state.users, userId) ? state.users[userId] : undefined;
   if (existing) return existing;
-  const next: UserRecord = { id: userId, pushTokens: [], chats: {} };
+  const next: UserRecord = { id: userId, pushTokens: [], chats: nullProtoRecord<ChatRecord>() };
   state.users[userId] = next;
   return next;
 }
 
 export async function getOrCreateChat(userId: string, chatId: string, title = 'New chat') {
   const user = await getOrCreateUser(userId);
-  const existing = user.chats[chatId];
+  const existing = Object.hasOwn(user.chats, chatId) ? user.chats[chatId] : undefined;
   if (existing) return existing;
   const now = Date.now();
   const chat: ChatRecord = {
@@ -32,7 +41,7 @@ export async function getOrCreateChat(userId: string, chatId: string, title = 'N
     createdAt: now,
     updatedAt: now,
     messages: [],
-    piiParameters: {},
+    piiParameters: nullProtoRecord<string>(),
   };
   user.chats[chatId] = chat;
   return chat;
@@ -65,7 +74,7 @@ export async function listChats(userId: string) {
 
 export async function getChat(userId: string, chatId: string) {
   const user = await getOrCreateUser(userId);
-  return user.chats[chatId] ?? null;
+  return Object.hasOwn(user.chats, chatId) ? user.chats[chatId] : null;
 }
 
 export async function upsertPushToken(userId: string, expoPushToken: string) {
@@ -110,12 +119,33 @@ export async function createJob(params: {
     piiParameters: params.piiParameters,
   };
   state.jobs[id] = job;
+  const normalizedUserId = params.userId.trim();
+  const normalizedRequestId = params.requestId.trim();
+  if (normalizedUserId && normalizedRequestId) {
+    requestIndex.set(requestIndexKey(normalizedUserId, normalizedRequestId), id);
+  }
+  const jobIds = Object.keys(state.jobs);
+  if (jobIds.length > MAX_IN_MEMORY_JOBS) {
+    const excess = jobIds.length - MAX_IN_MEMORY_JOBS;
+    const evictable = jobIds
+      .map((jobKey) => state.jobs[jobKey])
+      .filter((entry) => entry.status === 'completed' || entry.status === 'failed')
+      .sort((a, b) => a.updatedAt - b.updatedAt)
+      .slice(0, excess);
+    for (const old of evictable) {
+      delete state.jobs[old.id];
+      const key = requestIndexKey(old.userId.trim(), old.requestId.trim());
+      if (requestIndex.get(key) === old.id) {
+        requestIndex.delete(key);
+      }
+    }
+  }
   return job;
 }
 
 export async function getJob(jobId: string): Promise<JobRecord | null> {
   const state = await getState();
-  return state.jobs[jobId] ?? null;
+  return Object.hasOwn(state.jobs, jobId) ? state.jobs[jobId] : null;
 }
 
 export async function getJobByRequestId(
@@ -129,6 +159,17 @@ export async function getJobByRequestId(
     return null;
   }
 
+  const indexedJobId = requestIndex.get(requestIndexKey(normalizedUserId, normalizedRequestId));
+  if (indexedJobId && Object.hasOwn(state.jobs, indexedJobId)) {
+    const indexedJob = state.jobs[indexedJobId];
+    if (
+      indexedJob.userId.trim() === normalizedUserId &&
+      indexedJob.requestId.trim() === normalizedRequestId
+    ) {
+      return indexedJob;
+    }
+  }
+
   const matches = Object.values(state.jobs)
     .filter(
       (job) =>
@@ -137,12 +178,15 @@ export async function getJobByRequestId(
     )
     .sort((a, b) => b.updatedAt - a.updatedAt);
 
+  if (matches[0]) {
+    requestIndex.set(requestIndexKey(normalizedUserId, normalizedRequestId), matches[0].id);
+  }
   return matches[0] ?? null;
 }
 
 export async function updateJob(jobId: string, patch: Partial<JobRecord>): Promise<JobRecord | null> {
   const state = await getState();
-  const existing = state.jobs[jobId];
+  const existing = Object.hasOwn(state.jobs, jobId) ? state.jobs[jobId] : undefined;
   if (!existing) return null;
   const next: JobRecord = {
     ...existing,

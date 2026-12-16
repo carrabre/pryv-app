@@ -61,17 +61,20 @@ export const preloadSpeechToTextModel = async (): Promise<void> => {
   }
   const options = createInitOptions();
 
-  preloadPromise = (async () => {
+  const pendingPreload = (async () => {
     await preloadEngine?.init(options);
     preloadCompleted = true;
-  })().catch(async (error) => {
-    preloadCompleted = false;
-    await preloadEngine?.release();
-    preloadEngine = null;
-    throw error;
-  })().finally(() => {
-    preloadPromise = null;
-  });
+  })()
+    .catch(async (error) => {
+      preloadCompleted = false;
+      await preloadEngine?.release();
+      preloadEngine = null;
+      throw error;
+    })
+    .finally(() => {
+      preloadPromise = null;
+    });
 
-  return preloadPromise;
+  preloadPromise = pendingPreload;
+  return pendingPreload;
 };

@@ -1128,14 +1128,44 @@ export function useChat({
         return assistantMessageId || fallbackStreamId;
       };
 
-      const renderStreamDisplay = () => {
+      let renderTimer: ReturnType<typeof setTimeout> | null = null;
+      let lastRenderAt = 0;
+      const clearRenderTimer = () => {
+        if (renderTimer !== null) {
+          clearTimeout(renderTimer);
+          renderTimer = null;
+        }
+      };
+      const flushStreamDisplay = () => {
+        clearRenderTimer();
+        lastRenderAt = Date.now();
         setDataStreamIfActive({
           messageId: resolveAssistantId(),
           content: unwrapLinkOnlyCodeFences(streamContent),
         });
       };
+      const renderStreamDisplay = () => {
+        const elapsed = Date.now() - lastRenderAt;
+        if (lastRenderAt === 0 || elapsed >= 32) {
+          flushStreamDisplay();
+          return;
+        }
+        if (renderTimer === null) {
+          renderTimer = setTimeout(() => {
+            renderTimer = null;
+            if (isChatActive() && isRequestActive() && !controller.signal.aborted && streamContent) {
+              lastRenderAt = Date.now();
+              setDataStreamIfActive({
+                messageId: resolveAssistantId(),
+                content: unwrapLinkOnlyCodeFences(streamContent),
+              });
+            }
+          }, Math.max(0, 32 - elapsed));
+        }
+      };
 
       const markRequestDone = () => {
+        clearRenderTimer();
         streamContent = '';
         setDataStreamIfActive(null);
         setStatusIfActive('ready');
@@ -1214,6 +1244,7 @@ export function useChat({
           return;
         }
 
+        clearRenderTimer();
         requestStoppedByUser = true;
         stopActiveRequestRef.current = null;
         if (activePromptRef.current?.requestId === resolvedRequestId) {
@@ -1501,7 +1532,17 @@ export function useChat({
         return assistantMessageId || fallbackStreamId;
       };
 
-      const renderStreamDisplay = () => {
+      let renderTimer: ReturnType<typeof setTimeout> | null = null;
+      let lastRenderAt = 0;
+      const clearRenderTimer = () => {
+        if (renderTimer !== null) {
+          clearTimeout(renderTimer);
+          renderTimer = null;
+        }
+      };
+      const flushStreamDisplay = () => {
+        clearRenderTimer();
+        lastRenderAt = Date.now();
         const liveAssistantId = resolveAssistantId();
         const replacements = getPiiParametersForAssistant(liveAssistantId);
         const { text: displayContent, segments } = hydrateContentWithPii(
@@ -1518,8 +1559,24 @@ export function useChat({
           piiRedactionCounts: countsForStream && countsForStream.length > 0 ? countsForStream : undefined,
         });
       };
+      const renderStreamDisplay = () => {
+        const elapsed = Date.now() - lastRenderAt;
+        if (lastRenderAt === 0 || elapsed >= 32) {
+          flushStreamDisplay();
+          return;
+        }
+        if (renderTimer === null) {
+          renderTimer = setTimeout(() => {
+            renderTimer = null;
+            if (isChatActive() && isRequestActive() && !controller.signal.aborted && streamContent) {
+              flushStreamDisplay();
+            }
+          }, Math.max(0, 32 - elapsed));
+        }
+      };
 
       const markRequestDone = () => {
+        clearRenderTimer();
         streamContent = '';
         setDataStreamIfActive(null);
         setStatusIfActive('ready');
@@ -1617,6 +1674,7 @@ export function useChat({
           return;
         }
 
+        clearRenderTimer();
         requestStoppedByUser = true;
         stopActiveRequestRef.current = null;
         if (activePromptRef.current?.requestId === resolvedRequestId) {

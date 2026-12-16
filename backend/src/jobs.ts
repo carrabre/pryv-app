@@ -13,6 +13,16 @@ export interface JobEvents {
 
 // Per-job emitters so streams can attach/detach without affecting job execution.
 const emitters = new Map<string, EventEmitter>();
+const EMITTER_RETENTION_MS = 30_000;
+
+function scheduleEmitterCleanup(jobId: string) {
+  const timer = setTimeout(() => {
+    emitters.delete(jobId);
+  }, EMITTER_RETENTION_MS);
+  if (typeof timer.unref === 'function') {
+    timer.unref();
+  }
+}
 
 export function getJobEmitter(jobId: string): EventEmitter {
   const existing = emitters.get(jobId);
@@ -149,9 +159,11 @@ export async function runJob(job: JobRecord, payload: any) {
     }
 
     emit(jobId, 'completed', finalJob);
+    scheduleEmitterCleanup(jobId);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const failed = (await updateJob(jobId, { status: 'failed', error: message }))!;
     emit(jobId, 'failed', failed);
+    scheduleEmitterCleanup(jobId);
   }
 }

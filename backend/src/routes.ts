@@ -14,8 +14,8 @@ import {
 import { getJobEmitter, isValidResultEncryption, runJob } from './jobs.js';
 import { setNdjsonHeaders, writeNdjson } from './ndjson.js';
 import {
-  GPT_REASONING_EFFORTS,
   getSupportedModel,
+  getSupportedReasoningEfforts,
   normalizeSupportedModelSelection,
   SUPPORTED_MODEL_IDS,
   SUPPORTED_MODELS,
@@ -197,7 +197,7 @@ export function buildRouter() {
         code: 'invalid_reasoning',
         cause: 'Invalid reasoning.effort',
         modelId: normalizedSelection.modelId,
-        supportedEfforts: GPT_REASONING_EFFORTS,
+        supportedEfforts: getSupportedReasoningEfforts(normalizedSelection.modelId),
       });
       return;
     }
@@ -341,7 +341,13 @@ export function buildRouter() {
     const onToken = (token: string) => {
       writeNdjson(res, { w: [token], assistantMessageId: job.assistantMessageId });
     };
+    const cleanup = () => {
+      emitter.off('token', onToken);
+      emitter.off('completed', onCompleted);
+      emitter.off('failed', onFailed);
+    };
     const onCompleted = async () => {
+      cleanup();
       const latest = await getJob(job.id);
 	      writeNdjson(res, {
 	        complete: true,
@@ -360,6 +366,7 @@ export function buildRouter() {
       res.end();
     };
     const onFailed = async () => {
+      cleanup();
       const latest = await getJob(job.id);
       writeNdjson(res, { error: latest?.error || 'job_failed', assistantMessageId: job.assistantMessageId });
       res.end();
@@ -368,12 +375,6 @@ export function buildRouter() {
     emitter.on('token', onToken);
     emitter.once('completed', onCompleted);
     emitter.once('failed', onFailed);
-
-    const cleanup = () => {
-      emitter.off('token', onToken);
-      emitter.off('completed', onCompleted);
-      emitter.off('failed', onFailed);
-    };
 
     req.on('close', () => {
       // Critical: client disconnect must not cancel job execution.
@@ -384,8 +385,8 @@ export function buildRouter() {
 	  router.get('/prompt/jobs/:jobId', async (req: any, res: any) => {
 	    const jobId = String(req.params.jobId || '').trim();
 	    const userId = String(req.query.userId ?? '').trim();
-	    if (!userId) {
-	      res.status(400).json({ error: 'userId is required' });
+	    if (!jobId || jobId.length > 128 || /[\\/]/.test(jobId) || !userId) {
+	      res.status(400).json({ error: 'valid jobId and userId are required' });
 	      return;
 	    }
 	    const job = await getJob(jobId);
@@ -461,7 +462,13 @@ export function buildRouter() {
     const onToken = (token: string) => {
       writeNdjson(res, { w: [token], assistantMessageId: job.assistantMessageId });
     };
+    const cleanup = () => {
+      emitter.off('token', onToken);
+      emitter.off('completed', onCompleted);
+      emitter.off('failed', onFailed);
+    };
     const onCompleted = async () => {
+      cleanup();
       const latest = await getJob(jobId);
 	      writeNdjson(res, {
 	        complete: true,
@@ -480,6 +487,7 @@ export function buildRouter() {
       res.end();
     };
     const onFailed = async () => {
+      cleanup();
       const latest = await getJob(jobId);
       writeNdjson(res, { error: latest?.error || 'job_failed', assistantMessageId: job.assistantMessageId });
       res.end();
@@ -488,12 +496,6 @@ export function buildRouter() {
     emitter.on('token', onToken);
     emitter.once('completed', onCompleted);
     emitter.once('failed', onFailed);
-
-    const cleanup = () => {
-      emitter.off('token', onToken);
-      emitter.off('completed', onCompleted);
-      emitter.off('failed', onFailed);
-    };
 
     req.on('close', () => {
       cleanup();

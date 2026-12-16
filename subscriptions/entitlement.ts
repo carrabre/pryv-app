@@ -380,7 +380,7 @@ export function getEntitlementRenewalDetails(
   }
 
   return {
-    primaryLabel: periodEnd ? 'Renews' : null,
+    primaryLabel: periodEnd ? 'Renews on' : null,
     primaryTimestamp: periodEnd,
   };
 }

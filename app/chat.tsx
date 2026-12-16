@@ -39,7 +39,7 @@ import { ChevronDownIcon, LockIcon, SunIcon, MoonIcon, MenuIcon } from '@/compon
 import type { ModelId } from '@/constants/models';
 import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
 import { buildTeeEnclaveUrl, MAX_PDF_PAGES, TEE_ENCLAVE_URL } from '@/constants/api';
-import type { PiiEntity, PiiSettings } from '@/constants/pii';
+import { DEFAULT_PII_SETTINGS, type PiiEntity, type PiiSettings } from '@/constants/pii';
 import {
   buildReasoningConfig,
   getGpt54ReasoningEffort,
@@ -260,6 +260,8 @@ export default function ChatScreen() {
       isWalletAutoConnecting,
     ]
   );
+  const chatReadAuthDecisionRef = useRef(chatReadAuthDecision);
+  chatReadAuthDecisionRef.current = chatReadAuthDecision;
 
   const {
     messages,
@@ -889,8 +891,8 @@ export default function ChatScreen() {
 
     if (pendingRequest.replayPromptPayload && pendingRequest.replayUserMessage) {
       return {
-        promptPayload: pendingRequest.replayPromptPayload as PromptRequest,
-        userMessage: pendingRequest.replayUserMessage as ChatHookMessage,
+        promptPayload: pendingRequest.replayPromptPayload as unknown as PromptRequest,
+        userMessage: pendingRequest.replayUserMessage as unknown as ChatHookMessage,
       };
     }
 
@@ -2584,13 +2586,14 @@ export default function ChatScreen() {
           (inFastWindow ? 1000 : 3000) +
           Math.floor(Math.random() * (inFastWindow ? 1000 : 2000));
 
-        if (chatReadAuthDecision.status === 'pending') {
+        const currentReadDecision = chatReadAuthDecisionRef.current;
+        if (currentReadDecision.status === 'pending') {
           attempt += 1;
           await sleep(nextDelay);
           continue;
         }
-        if (chatReadAuthDecision.status === 'blocked') {
-          throw new Error(chatReadAuthDecision.message);
+        if (currentReadDecision.status === 'blocked') {
+          throw new Error(currentReadDecision.message);
         }
 
         const chatData = await fetchChat(userHash, chatId);
@@ -3721,6 +3724,69 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   editingCancelText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  branchBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    padding: 10,
+    borderWidth: 1,
+    borderRadius: 10,
+  },
+  branchBannerText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  branchBannerButton: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 8,
+  },
+  branchBannerButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  queuedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderRadius: 12,
+  },
+  queuedBannerTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  queuedBannerLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  queuedBannerPreview: {
+    fontSize: 12,
+  },
+  queuedBannerActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  queuedBannerButton: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderRadius: 8,
+  },
+  queuedBannerButtonText: {
     fontSize: 12,
     fontWeight: '600',
   },

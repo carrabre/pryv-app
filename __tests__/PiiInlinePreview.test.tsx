@@ -81,7 +81,7 @@ describe('PiiInlinePreview', () => {
       createdAt: 1,
       content: 'Call me at 415-555-0123.',
     },
-    modelId: 'gpt-5.5',
+    modelId: 'gpt-6.2-sol',
     provider: 'openai',
     userId: 'user-1',
     chatId: 'chat-1',
@@ -122,7 +122,7 @@ describe('PiiInlinePreview', () => {
     expiresAt: Date.now() + 60_000,
     preview: {
       provider: 'openai',
-      modelId: 'gpt-5.5',
+      modelId: 'gpt-6.2-sol',
       cleanPrompt: 'Call me at <PHONE_NUMBER_1>.',
       contentForModel: [
         {
@@ -146,7 +146,7 @@ describe('PiiInlinePreview', () => {
           draftReq={baseDraftReq}
           draftText="Call me at 415-555-0123."
           attachments={[]}
-          selectedModel="gpt-5.5"
+          selectedModel="gpt-6.2-sol"
           isPreviewing={false}
           isSending={false}
           onClose={jest.fn()}
@@ -188,7 +188,7 @@ describe('PiiInlinePreview', () => {
     expect(onRepreview).toHaveBeenCalledWith(
       expect.objectContaining({
         nextDraftText: 'Text 415-555-0123 updated',
-        nextModelId: 'gpt-5.5',
+        nextModelId: 'gpt-6.2-sol',
       })
     );
   });
@@ -223,7 +223,7 @@ describe('PiiInlinePreview', () => {
           }}
           draftText="Draft text 415-555-0123 updated"
           attachments={[]}
-          selectedModel="gpt-5.5"
+          selectedModel="gpt-6.2-sol"
           isPreviewing={false}
           isSending={false}
           onClose={jest.fn()}

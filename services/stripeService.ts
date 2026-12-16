@@ -176,12 +176,19 @@ export async function createCheckoutSession(
     throw new Error('EXPO_PUBLIC_TEE_ENCLAVE_URL is not configured');
   }
   
-  // Sign authentication message
-  const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
+  // Sign authentication message with explicit action binding
+  const { authMessage, signature, timestamp } = await signAuthMessage(
+    walletAddress,
+    signMessage,
+    'stripe_create_checkout_session'
+  );
   
   // Prepare request body
   const body: any = {
     walletAddress: walletAddress.toLowerCase(),
+    authMessage,
+    message: authMessage,
+    signature,
     // Tell the backend to save the subscription before deep-linking back to the app
     successRedirect: SUCCESS_CLOSE_REDIRECT,
     cancelRedirect: CANCEL_REDIRECT,
@@ -203,8 +210,11 @@ export async function createCheckoutSession(
     headers: {
       'Content-Type': 'application/json',
       'x-wallet-address': walletAddress.toLowerCase(),
+      'x-auth-message': authMessage,
       'x-auth-sig': signature,
       'x-auth-ts': timestamp.toString(),
+      'x-pryv-tee-auth-message': authMessage,
+      'x-pryv-tee-auth-signature': signature,
     },
     body: JSON.stringify(body),
   });
@@ -317,7 +327,11 @@ export async function getSubscriptionStatus(
     }
 
     
-    const { signature, timestamp } = await signAuthMessage(walletAddress, signMessage);
+    const { authMessage, signature, timestamp } = await signAuthMessage(
+      walletAddress,
+      signMessage,
+      'subscription_status'
+    );
     const requestUrl =
       `${API_BASE_URL}/api/mobile/subscription-status` +
       `?walletAddress=${encodeURIComponent(walletAddress)}`;
@@ -326,8 +340,11 @@ export async function getSubscriptionStatus(
       headers: {
         Accept: 'application/json',
         'x-wallet-address': walletAddress.toLowerCase(),
+        'x-auth-message': authMessage,
         'x-auth-sig': signature,
         'x-auth-ts': timestamp.toString(),
+        'x-pryv-tee-auth-message': authMessage,
+        'x-pryv-tee-auth-signature': signature,
       },
     });
     const responseText = await response.text();

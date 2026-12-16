@@ -144,7 +144,9 @@ describe('encrypted chat v2 helpers', () => {
     });
     decryptChatDocument(chatDocument, wrapKey);
 
-    const usedBase64UrlFrom = bufferFromSpy.mock.calls.some((call) => call[1] === 'base64url');
+    const usedBase64UrlFrom = bufferFromSpy.mock.calls.some(
+      (call) => (call as unknown[])[1] === 'base64url'
+    );
     const usedBase64UrlToString = bufferToStringSpy.mock.calls.some(
       (call) => call[0] === 'base64url'
     );

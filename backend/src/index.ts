@@ -1,10 +1,17 @@
 import { createServer } from 'node:https';
 import { referenceTlsOptions } from './transport.js';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
 import { buildRouter } from './routes.js';
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
+  next();
+});
 
 const defaultAllowedOrigins = [
   'http://localhost:19006',

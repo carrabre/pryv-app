@@ -4,7 +4,7 @@ import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'reac
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { ChevronDownIcon, CheckIcon } from '@/components/icons';
 import {
-  GPT_REASONING_EFFORTS,
+  getSupportedReasoningEfforts,
   isGptReasoningModelId,
   type Gpt54ReasoningEffort,
 } from '@/lib/ai/reasoning';
@@ -17,6 +17,7 @@ const EFFORT_LABELS: Record<Gpt54ReasoningEffort, string> = {
   medium: 'Medium',
   high: 'High',
   xhigh: 'X-High',
+  max: 'Max',
 };
 
 const EFFORT_DESCRIPTIONS: Record<Gpt54ReasoningEffort, string> = {
@@ -24,7 +25,8 @@ const EFFORT_DESCRIPTIONS: Record<Gpt54ReasoningEffort, string> = {
   low: 'Adds a small amount of extra reasoning.',
   medium: 'Balanced default for harder prompts.',
   high: 'More deliberate thinking for difficult work.',
-  xhigh: 'Maximum reasoning effort with the highest latency.',
+  xhigh: 'Extended reasoning effort with higher latency.',
+  max: 'Maximum reasoning effort with the highest depth.',
 };
 
 export interface Gpt54ThinkingSelectorProps {
@@ -54,14 +56,19 @@ export function Gpt54ThinkingSelector({
 
   const isVisibleForModel = isGptReasoningModelId(resolveModelId(selectedModel));
 
+  const supportedEfforts = useMemo(
+    () => getSupportedReasoningEfforts(resolveModelId(selectedModel)),
+    [selectedModel]
+  );
+
   const items = useMemo(
     () =>
-      GPT_REASONING_EFFORTS.map((effort) => ({
+      supportedEfforts.map((effort) => ({
         value: effort,
         label: EFFORT_LABELS[effort],
         description: EFFORT_DESCRIPTIONS[effort],
       })),
-    []
+    [supportedEfforts]
   );
 
   const selectedItem = items.find((item) => item.value === selectedEffort);

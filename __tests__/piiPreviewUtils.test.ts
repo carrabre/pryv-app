@@ -38,7 +38,7 @@ describe('PII preview normalization', () => {
       encryptedChatV2: false,
       preview: {
         provider: 'openai',
-        modelId: 'gpt-5.5',
+        modelId: 'gpt-6.3-astra',
         reasoning: undefined,
         cleanPrompt: 'Call <PHONE_NUMBER_1> please.',
         contentForModel: [
@@ -106,7 +106,7 @@ describe('PII preview normalization', () => {
     ).toBe('Redacted fallback text');
   });
 
-  it('normalizes legacy GPT-5.4 Pro preview payloads to GPT-5.4 high reasoning', () => {
+  it('normalizes legacy GPT-5.4 Pro preview payloads to GPT-6.2 Sol high reasoning', () => {
     const normalized = normalizePiiPreviewResponse({
       draftId: 'draft-3',
       draftDigest: 'digest-3',
@@ -125,7 +125,7 @@ describe('PII preview normalization', () => {
       },
     });
 
-    expect(normalized.preview.modelId).toBe('gpt-5.4');
+    expect(normalized.preview.modelId).toBe('gpt-6.2-sol');
     expect(normalized.preview.reasoning).toEqual({ effort: 'high' });
   });
 

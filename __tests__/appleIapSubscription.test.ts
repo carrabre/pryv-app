@@ -128,7 +128,7 @@ const mockCreateStripePortalSession =
   createStripePortalSession as jest.MockedFunction<typeof createStripePortalSession>;
 const mockOpenBrowserAsync =
   WebBrowser.openBrowserAsync as jest.MockedFunction<typeof WebBrowser.openBrowserAsync>;
-const mockAsyncStorage = AsyncStorage as {
+const mockAsyncStorage = AsyncStorage as unknown as {
   getItem: jest.Mock;
   setItem: jest.Mock;
 };

@@ -18,19 +18,56 @@ export type Model = SupportedFrontendModel & {
 };
 
 export const MODEL_ID_ALIASES = {
-  'gpt-5.1': 'gpt-5.5',
-  'gpt-5.2': 'gpt-5.5',
-  'gpt-5.3': 'gpt-5.5',
-  'gpt-5.4-pro': 'gpt-5.4',
+  'gpt-5.6': 'gpt-6.3-astra',
+  'gpt-5.6-sol': 'gpt-6.3-astra',
+  'gpt-5.5': 'gpt-6.3-astra',
+  'gpt-5.5-pro': 'gpt-6.3-astra',
+  'gpt-5.6-terra': 'gpt-6.2-sol',
+  'gpt-5.4': 'gpt-6.2-sol',
+  'gpt-5.4-pro': 'gpt-6.2-sol',
+  'gpt-5.3': 'gpt-6.2-sol',
+  'gpt-5.2': 'gpt-6.2-sol',
+  'gpt-5.1': 'gpt-6.2-sol',
+  'gpt-5.6-luna': 'gpt-6-luna',
+  'gpt-5.4-mini': 'gpt-6-luna',
+  'gpt-5.4-nano': 'gpt-6-luna',
+  'claude-opus-5': 'claude-opus-5-5',
+  'claude-opus-4-7': 'claude-opus-5-5',
+  'claude-opus-4-6': 'claude-opus-5-5',
+  'claude-opus-4-5': 'claude-opus-5-5',
+  'claude-sonnet-5': 'claude-sonnet-5-5',
+  'claude-sonnet-4-6': 'claude-sonnet-5-5',
+  'claude-sonnet-4-5': 'claude-sonnet-5-5',
+  'claude-fable-5': 'claude-fable-5-2',
+  'gemini-3.1-pro-preview': 'gemini-4-neon',
+  'gemini-3.1-pro': 'gemini-4-neon',
+  'gemini-3-pro-preview': 'gemini-4-neon',
+  'gemini-2.5-pro': 'gemini-4-neon',
+  'gemini-3.8-flash': 'gemini-4-hydrogen',
+  'gemini-3-flash-preview': 'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite': 'gemini-4-hydrogen',
+  'gemini-2.5-flash': 'gemini-4-hydrogen',
+  'grok-4.6': 'grok-4.7',
+  'grok-4.5': 'grok-4.7',
+  'grok-4-1-fast-reasoning': 'grok-4.3',
+  'grok-4-fast-reasoning': 'grok-4.3',
+  'grok-4': 'grok-4.3',
 } as const;
 
 const MODEL_DESCRIPTIONS: Record<ModelId, string> = {
-  'gpt-5.5': 'OpenAI flagship model with configurable thinking',
-  'gpt-5.4': 'Previous OpenAI flagship model with configurable thinking',
-  'grok-4-1-fast-reasoning': 'xAI fast reasoning model',
-  'claude-sonnet-4-6': 'Anthropic Sonnet model',
-  'claude-opus-4-7': 'Anthropic Opus model',
-  'gemini-3.1-pro-preview': 'Google Gemini preview model',
+  'gpt-6.3-astra': 'OpenAI frontier reasoning model',
+  'gpt-6.2-sol': 'OpenAI flagship multimodal model',
+  'gpt-6.1-terra': 'OpenAI balanced reasoning and multimodal model',
+  'gpt-6-luna': 'OpenAI fast lightweight model',
+  'claude-fable-5-2': 'Anthropic frontier intelligence model',
+  'claude-opus-5-5': 'Anthropic flagship reasoning model',
+  'claude-sonnet-5-5': 'Anthropic multimodal Sonnet model',
+  'claude-haiku-5-5': 'Anthropic instant lightweight model',
+  'gemini-4-carbon': 'Google flagship Gemini model',
+  'gemini-4-neon': 'Google versatile Gemini model',
+  'gemini-4-hydrogen': 'Google fast Gemini model',
+  'grok-4.7': 'xAI flagship reasoning model',
+  'grok-4.3': 'xAI fast reasoning model',
 };
 
 export const Models = Object.fromEntries(
@@ -91,7 +128,7 @@ export function supportsWebSearch(id: string): boolean {
  */
 export function supportsVideo(id: string): boolean {
   const provider = getModel(id).provider;
-  return provider === 'openai' || provider === 'anthropic' || provider === 'xai';
+  return provider === 'openai' || provider === 'anthropic' || provider === 'google' || provider === 'xai';
 }
 
 /**

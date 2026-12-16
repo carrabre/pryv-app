@@ -45,7 +45,7 @@ describe('HomeScreen', () => {
       tree = renderer.create(<HomeScreen />);
     });
 
-    const authSheet = tree!.root.findByType('AuthSheet');
+    const authSheet = tree!.root.findByType('AuthSheet' as unknown as React.ElementType);
 
     expect(authSheet.props.allowDismiss).toBe(true);
   });
@@ -60,14 +60,14 @@ describe('HomeScreen', () => {
       tree = renderer.create(<HomeScreen />);
     });
 
-    const authSheet = tree!.root.findByType('AuthSheet');
+    const authSheet = tree!.root.findByType('AuthSheet' as unknown as React.ElementType);
 
     act(() => {
       authSheet.props.onDismiss();
     });
 
     expect(replace).toHaveBeenCalledWith('/');
-    expect(tree!.root.findAllByType('AuthSheet')).toHaveLength(0);
+    expect(tree!.root.findAllByType('AuthSheet' as unknown as React.ElementType)).toHaveLength(0);
 
     const fullScreenPressable = tree!.root.findByProps({ accessibilityLabel: 'Open sign in' });
 

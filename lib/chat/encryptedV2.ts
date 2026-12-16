@@ -270,14 +270,14 @@ function normalizeSignatureHex(signature: string) {
 
 function encryptBytes(
   plaintext: Uint8Array,
-  key: Uint8Array,
+  cipherInput: Uint8Array,
   aad: string,
   nonce?: Uint8Array,
 ): EncryptedValueEnvelope {
-  ensureBytes(key, 'XChaCha20-Poly1305 key', XCHACHA_KEY_BYTES);
+  ensureBytes(cipherInput, 'XChaCha20-Poly1305 input material', XCHACHA_KEY_BYTES);
   const resolvedNonce = nonce ?? randomBytes(XCHACHA_NONCE_BYTES);
   ensureBytes(resolvedNonce, 'XChaCha20-Poly1305 nonce', XCHACHA_NONCE_BYTES);
-  const cipher = xchacha20poly1305(key, resolvedNonce, utf8ToBytes(aad));
+  const cipher = xchacha20poly1305(cipherInput, resolvedNonce, utf8ToBytes(aad));
   const ciphertext = cipher.encrypt(plaintext);
   return {
     algorithm: ENCRYPTED_CHAT_V2_ALGORITHM,
@@ -287,21 +287,33 @@ function encryptBytes(
   };
 }
 
+function bytesEqual(a: Uint8Array, b: Uint8Array) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
 function decryptBytes(
   envelope: EncryptedValueEnvelope | WrappedChatKeyEnvelope,
-  key: Uint8Array,
+  cipherInput: Uint8Array,
   expectedAad: string,
 ) {
-  ensureBytes(key, 'XChaCha20-Poly1305 key', XCHACHA_KEY_BYTES);
+  ensureBytes(cipherInput, 'XChaCha20-Poly1305 input material', XCHACHA_KEY_BYTES);
+  if (typeof expectedAad !== 'string' || !expectedAad) {
+    throw new Error('Explicit expectedAad is required');
+  }
   const ciphertext = 'ciphertext' in envelope ? envelope.ciphertext : envelope.wrappedKey;
   const nonce = base64UrlToBytes(String(envelope.nonce || ''));
   ensureBytes(nonce, 'XChaCha20-Poly1305 nonce', XCHACHA_NONCE_BYTES);
   if (envelope.algorithm !== ENCRYPTED_CHAT_V2_ALGORITHM) throw new Error('Unsupported encryption suite');
   const aadBytes = utf8ToBytes(expectedAad);
-  if (envelope.aad && !Buffer.from(base64UrlToBytes(envelope.aad)).equals(Buffer.from(aadBytes))) {
+  if (envelope.aad && !bytesEqual(base64UrlToBytes(envelope.aad), aadBytes)) {
     throw new Error('Unexpected encrypted field context');
   }
-  const cipher = xchacha20poly1305(key, nonce, aadBytes);
+  const cipher = xchacha20poly1305(cipherInput, nonce, aadBytes);
   return cipher.decrypt(base64UrlToBytes(ciphertext));
 }
 

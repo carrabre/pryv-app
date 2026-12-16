@@ -20,7 +20,9 @@ jest.mock('@/utils/haptics', () => ({
 }));
 
 jest.mock('@/constants/api', () => ({
-  buildTeeEnclaveUrl: jest.fn((path: string) => `https://tee.test${path}`),
+  buildTeeEnclaveUrl: jest.fn(
+    (path: string) => `https://api.example.com/${path.replace(/^\/+/, '')}`
+  ),
   MAX_VIDEO_FILES: 1,
   MAX_VISION_IMAGES: 5,
 }));
@@ -76,12 +78,12 @@ describe('useChat reasoning payloads', () => {
     const chat = await renderUseChat();
 
     const prompt = chat.buildPromptRequest('Reason about this', {
-      modelId: 'gpt-5.5',
+      modelId: 'gpt-6.2-sol',
       reasoning: { effort: 'medium' },
     });
 
     expect(prompt.promptPayload).toMatchObject({
-      modelId: 'gpt-5.5',
+      modelId: 'gpt-6.2-sol',
       provider: 'openai',
       reasoning: { effort: 'medium' },
       encryptedChatV2: false,
@@ -93,7 +95,7 @@ describe('useChat reasoning payloads', () => {
     const chat = await renderUseChat({ encryptedChatV2Enabled: true });
 
     const prompt = chat.buildPromptRequest('Reason inside the TEE', {
-      modelId: 'gpt-5.5',
+      modelId: 'gpt-6.2-sol',
     });
 
     expect(prompt.promptPayload).toMatchObject({
@@ -107,18 +109,18 @@ describe('useChat reasoning payloads', () => {
     expect(prompt.promptPayload.reasoning).toBeUndefined();
   });
 
-  it('drops reasoning from prompt payloads for non-GPT models', async () => {
+  it('forwards valid reasoning efforts for Anthropic models and normalizes legacy aliases', async () => {
     const chat = await renderUseChat();
 
     const prompt = chat.buildPromptRequest('Keep it simple', {
-      modelId: 'claude-sonnet-4-6',
+      modelId: 'claude-sonnet-5-5',
       reasoning: { effort: 'high' },
     });
 
     expect(prompt.promptPayload).toMatchObject({
-      modelId: 'claude-sonnet-4-6',
+      modelId: 'claude-sonnet-5-5',
       provider: 'anthropic',
+      reasoning: { effort: 'high' },
     });
-    expect(prompt.promptPayload.reasoning).toBeUndefined();
   });
 });

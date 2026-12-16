@@ -294,7 +294,7 @@ test('POST /prompt rejects strict E2EE private archive mode', async () => {
   }
 });
 
-test('POST /prompt accepts legacy gpt-5.4-pro requests and normalizes them to GPT-5.4 high reasoning', async () => {
+test('POST /prompt accepts legacy gpt-5.4-pro requests and normalizes them to GPT-6.2 Sol high reasoning', async () => {
   const { server, baseUrl } = await startServer();
 
   try {
@@ -346,7 +346,7 @@ test('POST /prompt accepts legacy gpt-5.4-pro requests and normalizes them to GP
           (message: any) =>
             message?.role === 'assistant' &&
             typeof message?.content === 'string' &&
-            message.content.includes('modelId: gpt-5.4') &&
+            message.content.includes('modelId: gpt-6.2-sol') &&
             message.content.includes('reasoning.effort: high')
         )
       ) {
@@ -362,7 +362,7 @@ test('POST /prompt accepts legacy gpt-5.4-pro requests and normalizes them to GP
         (message: any) =>
           message?.role === 'assistant' &&
           typeof message?.content === 'string' &&
-          message.content.includes('modelId: gpt-5.4') &&
+          message.content.includes('modelId: gpt-6.2-sol') &&
           message.content.includes('reasoning.effort: high')
       )
     );
