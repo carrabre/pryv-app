@@ -42,7 +42,25 @@ export async function fetchWithErrorHandlers(
       throw new ChatSDKError('offline:chat', 'No internet connection');
     }
 
-    const response = await fetch(input, init);
+    const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
+    const ownsTimeoutSignal = !init?.signal;
+    const timeoutController = ownsTimeoutSignal ? new AbortController() : null;
+    const timeoutId = timeoutController
+      ? setTimeout(() => timeoutController.abort(), DEFAULT_FETCH_TIMEOUT_MS)
+      : null;
+
+    let response: Response;
+    try {
+      response = await fetch(input, {
+        ...init,
+        redirect: init?.redirect ?? 'error',
+        signal: init?.signal ?? timeoutController?.signal,
+      });
+    } finally {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
+    }
 
     if (!response.ok) {
       let errorData;

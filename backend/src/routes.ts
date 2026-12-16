@@ -1,4 +1,4 @@
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import express from 'express';
 import { z } from 'zod';
 import { requireRequestId } from './ids.js';
@@ -74,8 +74,60 @@ const PushTokenSchema = z.object({
   expoPushToken: z.string().min(8),
 });
 
+const SAFE_RESOURCE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_ENTRIES = 2_000;
+
+function isSafeResourceId(value: string): boolean {
+  return SAFE_RESOURCE_ID_RE.test(value);
+}
+
+function resolveRateLimitMax(): number {
+  const raw = Number.parseInt(process.env.BACKEND_RATE_LIMIT_MAX || '', 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : 120;
+}
+
 export function buildRouter() {
   const router = express.Router();
+  const rateLimits = new Map<string, { count: number; resetAt: number }>();
+
+  router.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  const enforceRateLimit = (req: Request, res: Response, next: NextFunction) => {
+    const limit = resolveRateLimitMax();
+    const now = Date.now();
+    const ip =
+      String(req.ip || req.socket?.remoteAddress || 'unknown')
+        .trim()
+        .slice(0, 128) || 'unknown';
+    const existing = rateLimits.get(ip);
+    if (!existing || existing.resetAt <= now) {
+      rateLimits.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+      if (rateLimits.size > RATE_LIMIT_MAX_ENTRIES) {
+        for (const [k, v] of rateLimits) {
+          if (v.resetAt <= now || rateLimits.size > RATE_LIMIT_MAX_ENTRIES) {
+            rateLimits.delete(k);
+          }
+          if (rateLimits.size <= RATE_LIMIT_MAX_ENTRIES) break;
+        }
+      }
+      next();
+      return;
+    }
+    if (existing.count >= limit) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({ error: 'rate_limit_exceeded' });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+
+  router.use(['/prompt', '/chat', '/chat-history', '/user/push-token'], enforceRateLimit);
   const serializeJob = (job: {
     id: string;
     requestId: string;
@@ -382,19 +434,18 @@ export function buildRouter() {
     });
   });
 
-	  router.get('/prompt/jobs/:jobId', async (req: any, res: any) => {
-	    const jobId = String(req.params.jobId || '').trim();
-	    const userId = String(req.query.userId ?? '').trim();
-	    if (!jobId || jobId.length > 128 || /[\\/]/.test(jobId) || !userId) {
-	      res.status(400).json({ error: 'valid jobId and userId are required' });
-	      return;
-	    }
-	    const job = await getJob(jobId);
-	    if (!job || job.userId !== userId) {
-	      res.status(404).json({ error: 'job not found' });
-	      return;
-	    }
-
+  router.get('/prompt/jobs/:jobId', async (req: any, res: any) => {
+    const jobId = String(req.params.jobId || '').trim();
+    const userId = String(req.query.userId ?? '').trim();
+    if (!isSafeResourceId(jobId) || !userId || userId.length > 256) {
+      res.status(400).json({ error: 'valid jobId and userId are required' });
+      return;
+    }
+    const job = await getJob(jobId);
+    if (!job || job.userId !== userId) {
+      res.status(404).json({ error: 'job not found' });
+      return;
+    }
 
     res.json(serializeJob(job));
   });
@@ -404,8 +455,8 @@ export function buildRouter() {
     const trackedRequestId = String(req.params.requestId || '').trim();
     const userId = String(req.query.userId ?? '').trim();
 
-    if (!trackedRequestId || !userId) {
-      res.status(400).json({ error: 'requestId and userId are required' });
+    if (!isSafeResourceId(trackedRequestId) || !userId || userId.length > 256) {
+      res.status(400).json({ error: 'valid requestId and userId are required' });
       return;
     }
 
@@ -415,17 +466,16 @@ export function buildRouter() {
       return;
     }
 
-
     res.json(serializeJob(job));
   });
 
-	  router.get('/prompt/jobs/:jobId/stream', async (req: any, res: any) => {
-	    const jobId = String(req.params.jobId || '').trim();
-	    const userId = String(req.query.userId ?? '').trim();
-	    if (!userId) {
-	      res.status(400).json({ error: 'userId is required' });
-	      return;
-	    }
+  router.get('/prompt/jobs/:jobId/stream', async (req: any, res: any) => {
+    const jobId = String(req.params.jobId || '').trim();
+    const userId = String(req.query.userId ?? '').trim();
+    if (!isSafeResourceId(jobId) || !userId || userId.length > 256) {
+      res.status(400).json({ error: 'valid jobId and userId are required' });
+      return;
+    }
 	    const job = await getJob(jobId);
 	    if (!job || job.userId !== userId) {
 	      res.status(404).json({ error: 'job not found' });

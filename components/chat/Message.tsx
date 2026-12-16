@@ -311,7 +311,7 @@ const createMarkdownRules = () => ({
   },
 });
 
-export function Message({ message, dataStream }: MessageProps) {
+export const Message = React.memo(function Message({ message, dataStream }: MessageProps) {
   const messageRole = message?.role ?? 'assistant';
   const messageContent = message?.content ?? '';
   const streamContent = dataStream?.content ?? '';
@@ -454,7 +454,7 @@ export function Message({ message, dataStream }: MessageProps) {
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {
