@@ -3,11 +3,18 @@
  * Copy, thumbs up/down buttons for messages
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Text } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { CopyIcon, ThumbUpIcon, ThumbDownIcon, EditIcon, LockIcon } from '@/components/icons';
+import {
+  CheckIcon,
+  CopyIcon,
+  ThumbUpIcon,
+  ThumbDownIcon,
+  EditIcon,
+  LockIcon,
+} from '@/components/icons';
 import type { ChatMessage } from '@/hooks/useChat';
 import { hapticLight } from '@/utils/haptics';
 
@@ -17,9 +24,18 @@ export interface MessageActionsProps {
   onBranch?: (message: ChatMessage) => void;
 }
 
-export function MessageActions({ message, onEdit, onBranch }: MessageActionsProps) {
+function PureMessageActions({ message, onEdit, onBranch }: MessageActionsProps) {
   const [copied, setCopied] = useState(false);
   const [vote, setVote] = useState<'up' | 'down' | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const mutedForeground = useThemeColor({}, 'mutedForeground');
   const brandBlue = useThemeColor({}, 'brandBlue');
@@ -39,7 +55,10 @@ export function MessageActions({ message, onEdit, onBranch }: MessageActionsProp
     hapticLight();
     await Clipboard.setStringAsync(message.content);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
   };
 
   const handleVote = (voteType: 'up' | 'down') => {
@@ -62,6 +81,8 @@ export function MessageActions({ message, onEdit, onBranch }: MessageActionsProp
               hapticLight();
               onEdit(message);
             }}
+            accessibilityRole="button"
+            accessibilityLabel="Edit message"
             style={[styles.button, styles.userButton, { backgroundColor: surfaceSecondary }]}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
@@ -85,13 +106,16 @@ export function MessageActions({ message, onEdit, onBranch }: MessageActionsProp
         )}
         <TouchableOpacity
           onPress={handleCopy}
+          accessibilityRole="button"
+          accessibilityLabel={copied ? 'Copied' : 'Copy message'}
           style={[styles.button, styles.userButton, { backgroundColor: surfaceSecondary }]}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <CopyIcon
-            size={16}
-            color={copied ? activeActionIconColor : defaultActionIconColor}
-          />
+          {copied ? (
+            <CheckIcon size={16} color={activeActionIconColor} />
+          ) : (
+            <CopyIcon size={16} color={defaultActionIconColor} />
+          )}
         </TouchableOpacity>
         {message.metadata?.piiRedactionCounts?.length ? (
           <View style={[styles.badge, { backgroundColor: brandBlue }]}>
@@ -107,17 +131,22 @@ export function MessageActions({ message, onEdit, onBranch }: MessageActionsProp
     <View style={styles.container}>
       <TouchableOpacity
         onPress={handleCopy}
+        accessibilityRole="button"
+        accessibilityLabel={copied ? 'Copied' : 'Copy message'}
         style={styles.button}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
-        <CopyIcon
-          size={16}
-          color={copied ? activeActionIconColor : defaultActionIconColor}
-        />
+        {copied ? (
+          <CheckIcon size={16} color={activeActionIconColor} />
+        ) : (
+          <CopyIcon size={16} color={defaultActionIconColor} />
+        )}
       </TouchableOpacity>
 
       <TouchableOpacity
         onPress={() => handleVote('up')}
+        accessibilityRole="button"
+        accessibilityLabel="Upvote message"
         style={styles.button}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
@@ -129,6 +158,8 @@ export function MessageActions({ message, onEdit, onBranch }: MessageActionsProp
 
       <TouchableOpacity
         onPress={() => handleVote('down')}
+        accessibilityRole="button"
+        accessibilityLabel="Downvote message"
         style={styles.button}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
@@ -140,6 +171,8 @@ export function MessageActions({ message, onEdit, onBranch }: MessageActionsProp
     </View>
   );
 }
+
+export const MessageActions = React.memo(PureMessageActions);
 
 const styles = StyleSheet.create({
   container: {

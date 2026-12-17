@@ -228,7 +228,17 @@ export function buildRouter() {
 	      normalizePromptPrivacyMode((payload as any).privacyMode) ??
 	      normalizePromptPrivacyMode((payload as any).privacy_mode);
     const requestedModelId = String((payload as any)?.modelId ?? '').trim();
-    const requestedReasoning = (payload as any)?.reasoning;
+    const rawReasoning = (payload as any)?.reasoning;
+    const rawReasoningEffort =
+      (payload as any)?.reasoning_effort ?? (payload as any)?.reasoningEffort;
+    const requestedReasoning =
+      rawReasoning !== undefined
+        ? rawReasoning
+        : rawReasoningEffort !== undefined
+          ? typeof rawReasoningEffort === 'string'
+            ? { effort: rawReasoningEffort }
+            : rawReasoningEffort
+          : undefined;
 
     const normalizedSelection = normalizeSupportedModelSelection(
       requestedModelId,

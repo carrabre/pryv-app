@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { useThemeColor } from '@/hooks/useThemeColor';
-import { ChevronDownIcon, CheckIcon } from '@/components/icons';
+import { ChevronDownIcon, CheckIcon, XIcon } from '@/components/icons';
 import {
   getSupportedReasoningEfforts,
   isGptReasoningModelId,
@@ -94,7 +94,7 @@ export function Gpt54ThinkingSelector({
       >
         <Text style={styles.triggerLabel}>Thinking</Text>
         <Text style={styles.triggerText} numberOfLines={1}>
-          {selectedItem?.label || 'None'}
+          {selectedItem?.label || items[0]?.label || 'Medium'}
         </Text>
         <ChevronDownIcon size={14} color="#FFFFFF" />
       </TouchableOpacity>
@@ -116,30 +116,49 @@ export function Gpt54ThinkingSelector({
             onPress={(event) => event.stopPropagation()}
             style={[styles.menu, { backgroundColor: popover, borderColor: border }]}
           >
-            {items.map((item) => {
-              const isSelected = item.value === selectedEffort;
-              return (
-                <TouchableOpacity
-                  key={item.value}
-                  testID={`gpt54-thinking-selector-item-${item.value}`}
-                  onPress={() => {
-                    hapticLight();
-                    onSelectEffort(item.value);
-                    setVisible(false);
-                  }}
-                  style={styles.menuItem}
-                  activeOpacity={0.75}
-                >
-                  <View style={styles.menuCopy}>
-                    <Text style={[styles.menuLabel, { color: text }]}>{item.label}</Text>
-                    <Text style={[styles.menuDescription, { color: subtext }]}>
-                      {item.description}
-                    </Text>
-                  </View>
-                  {isSelected ? <CheckIcon size={16} color={selectedIconColor} /> : null}
-                </TouchableOpacity>
-              );
-            })}
+            <View style={[styles.header, { borderBottomColor: border }]}>
+              <Text style={[styles.headerTitle, { color: text }]}>Thinking effort</Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close thinking selector"
+                onPress={() => {
+                  hapticLight();
+                  setVisible(false);
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={styles.closeButton}
+              >
+                <XIcon size={16} color={subtext} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView bounces={false} showsVerticalScrollIndicator>
+              {items.map((item) => {
+                const isSelected = item.value === selectedEffort;
+                return (
+                  <TouchableOpacity
+                    key={item.value}
+                    testID={`gpt54-thinking-selector-item-${item.value}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.label}
+                    onPress={() => {
+                      hapticLight();
+                      onSelectEffort(item.value);
+                      setVisible(false);
+                    }}
+                    style={styles.menuItem}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.menuCopy}>
+                      <Text style={[styles.menuLabel, { color: text }]}>{item.label}</Text>
+                      <Text style={[styles.menuDescription, { color: subtext }]}>
+                        {item.description}
+                      </Text>
+                    </View>
+                    {isSelected ? <CheckIcon size={16} color={selectedIconColor} /> : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -179,9 +198,26 @@ const styles = StyleSheet.create({
     paddingBottom: 160,
   },
   menu: {
+    maxHeight: '65%',
     borderRadius: 20,
     borderWidth: 1,
     overflow: 'hidden',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  closeButton: {
+    padding: 4,
   },
   menuItem: {
     flexDirection: 'row',

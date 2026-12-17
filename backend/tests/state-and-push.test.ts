@@ -97,3 +97,60 @@ test('router sets no-store, rejects invalid job/request ids, and enforces rate l
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('POST /prompt accepts top-level reasoning_effort and rejects invalid effort tiers', async () => {
+  const app = express();
+  app.use(express.json());
+  app.use(buildRouter());
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const address = server.address();
+  const baseUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+
+  try {
+    const validRes = await fetch(`${baseUrl}/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Prefer: 'respond-async',
+        'X-Request-Id': 'req-reasoning-effort-1',
+      },
+      body: JSON.stringify({
+        userId: 'user-reasoning-12345',
+        chatId: 'chat-reasoning-1',
+        modelId: 'gpt-6.2-sol',
+        reasoning_effort: 'high',
+        message: {
+          id: 'msg-reasoning-1',
+          role: 'user',
+          content: 'Test reasoning_effort',
+        },
+      }),
+    });
+    assert.equal(validRes.status, 202);
+
+    const invalidRes = await fetch(`${baseUrl}/prompt`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Request-Id': 'req-reasoning-effort-2',
+      },
+      body: JSON.stringify({
+        userId: 'user-reasoning-12345',
+        chatId: 'chat-reasoning-2',
+        modelId: 'gpt-6.2-sol',
+        reasoning_effort: 'invalid-tier',
+        message: {
+          id: 'msg-reasoning-2',
+          role: 'user',
+          content: 'Invalid reasoning_effort',
+        },
+      }),
+    });
+    assert.equal(invalidRes.status, 400);
+    const invalidJson = (await invalidRes.json()) as { code?: string };
+    assert.equal(invalidJson.code, 'invalid_reasoning');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
