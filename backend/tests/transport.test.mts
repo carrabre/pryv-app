@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { duplexPair } from 'node:stream';
 import { after, before, test } from 'node:test';
 import { connect, createSecureContext, TLSSocket } from 'node:tls';
-import { referenceTlsOptions } from '../src/transport.ts';
+import { referenceTlsOptions, PQ_TLS13_CIPHERS } from '../src/transport.ts';
 
 let directory: string;
 let keyPath: string;
@@ -45,7 +45,13 @@ function selectedGroup(wire: Buffer): number {
 }
 
 // Real TLS records over paired streams. No network, credentials, or external CA required.
-async function handshake(mode: string, offer?: string, servername = 'localhost') {
+async function handshake(
+  mode: string,
+  offer?: string,
+  servername = 'localhost',
+  ciphers?: string,
+  version: 'TLSv1.3' | 'TLSv1.2' = 'TLSv1.3',
+) {
   const options = referenceTlsOptions({
     PRYV_TLS_MODE: mode, PRYV_TLS_KEY: keyPath, PRYV_TLS_CERT: certPath,
   });
@@ -54,15 +60,26 @@ async function handshake(mode: string, offer?: string, servername = 'localhost')
   const wire: Buffer[] = [];
   b.on('data', (record) => wire.push(Buffer.from(record)));
   const client = connect({
-    socket: b, servername, ca: readFileSync(certPath), minVersion: 'TLSv1.3', ecdhCurve: offer,
+    socket: b,
+    servername,
+    ca: readFileSync(certPath),
+    minVersion: version,
+    maxVersion: version,
+    ecdhCurve: offer,
+    ...(ciphers ? { ciphers } : {}),
   });
   try {
-    return await new Promise<{ protocol: string | null; group: number }>((resolve, reject) => {
+    return await new Promise<{ protocol: string | null; group: number; cipher: string | undefined; resumed: boolean }>((resolve, reject) => {
       server.once('error', reject);
       client.once('error', reject);
       client.once('secureConnect', () => {
         assert.ok(client.authorized);
-        resolve({ protocol: client.getProtocol(), group: selectedGroup(Buffer.concat(wire)) });
+        resolve({
+          protocol: client.getProtocol(),
+          group: selectedGroup(Buffer.concat(wire)),
+          cipher: client.getCipher()?.standardName,
+          resumed: client.isSessionReused(),
+        });
       });
     });
   } finally {
@@ -80,12 +97,34 @@ test('TLS configuration fails closed on partial credentials or unknown policy', 
   }
 });
 
-test('hybrid TLS policies negotiate the offered group and authenticate the host', async () => {
+test('hybrid TLS policies negotiate 256-bit PQ suites and block downgrades', async () => {
   const hybrid = 'X25519MLKEM768';
-  assert.deepEqual(await handshake('hybrid-preferred'), { protocol: 'TLSv1.3', group: 0x11ec });
-  assert.deepEqual(await handshake('hybrid-preferred', hybrid), { protocol: 'TLSv1.3', group: 0x11ec });
-  assert.deepEqual(await handshake('hybrid-preferred', 'X25519'), { protocol: 'TLSv1.3', group: 0x001d });
-  assert.deepEqual(await handshake('hybrid-only', hybrid), { protocol: 'TLSv1.3', group: 0x11ec });
+  const defaultPref = await handshake('hybrid-preferred');
+  assert.equal(defaultPref.protocol, 'TLSv1.3');
+  assert.equal(defaultPref.group, 0x11ec);
+  assert.ok(PQ_TLS13_CIPHERS.split(':').includes(defaultPref.cipher ?? ''));
+  assert.equal(defaultPref.resumed, false);
+
+  const hybridPref = await handshake('hybrid-preferred', hybrid);
+  assert.equal(hybridPref.protocol, 'TLSv1.3');
+  assert.equal(hybridPref.group, 0x11ec);
+
+  const fallbackPref = await handshake('hybrid-preferred', 'X25519');
+  assert.equal(fallbackPref.protocol, 'TLSv1.3');
+  assert.equal(fallbackPref.group, 0x001d);
+
+  const strict = await handshake('hybrid-only', hybrid);
+  assert.equal(strict.protocol, 'TLSv1.3');
+  assert.equal(strict.group, 0x11ec);
+  assert.equal(strict.resumed, false);
+  assert.ok(PQ_TLS13_CIPHERS.split(':').includes(strict.cipher ?? ''));
+
+  const chacha = await handshake('hybrid-only', hybrid, 'localhost', 'TLS_CHACHA20_POLY1305_SHA256');
+  assert.equal(chacha.cipher, 'TLS_CHACHA20_POLY1305_SHA256');
+
+  // Downgrade break attempts against hybrid-only MUST all fail!
+  await assert.rejects(handshake('hybrid-only', hybrid, 'localhost', 'TLS_AES_128_GCM_SHA256'), /cipher|handshake/i);
   await assert.rejects(handshake('hybrid-only', 'X25519'), /key share|handshake failure/i);
+  await assert.rejects(handshake('hybrid-only', 'X25519', 'localhost', undefined, 'TLSv1.2'), /protocol|version|handshake/i);
   await assert.rejects(handshake('hybrid-only', hybrid, 'wrong.example'), /cert.*altnames/i);
 });

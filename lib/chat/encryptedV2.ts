@@ -217,9 +217,7 @@ export function buildEncryptedChatSnapshotMessages({
     .map(({ message }) => message);
 }
 
-function normalizeBase64UrlPadding(value: string) {
-  return value + '='.repeat((4 - (value.length % 4)) % 4);
-}
+const BASE64URL_UNPADDED_RE = /^[A-Za-z0-9_-]+$/;
 
 export function normalizeWalletAddress(address?: string | null) {
   return String(address || '').trim().toLowerCase();
@@ -239,17 +237,36 @@ function bytesToBase64Url(bytes: Uint8Array) {
 }
 
 function base64UrlToBytes(value: string) {
-  const normalized = normalizeBase64UrlPadding(
-    String(value || '')
-      .replace(/-/g, '+')
-      .replace(/_/g, '/')
-  );
-  return new Uint8Array(Buffer.from(normalized, 'base64'));
+  if (
+    typeof value !== 'string' ||
+    !value ||
+    !BASE64URL_UNPADDED_RE.test(value) ||
+    value.length % 4 === 1
+  ) {
+    throw new Error('Invalid base64url encoding');
+  }
+  const normalized = `${value}${'='.repeat((4 - (value.length % 4)) % 4)}`
+    .replace(/-/g, '+')
+    .replace(/_/g, '/');
+  const bytes = new Uint8Array(Buffer.from(normalized, 'base64'));
+  if (bytesToBase64Url(bytes) !== value) {
+    throw new Error('Non-canonical base64url encoding');
+  }
+  return bytes;
 }
 
 function ensureBytes(value: Uint8Array, label: string, expectedLength: number) {
   if (!(value instanceof Uint8Array) || value.length !== expectedLength) {
     throw new Error(`Invalid ${label} length`);
+  }
+}
+
+function ensureNonZeroKey(value: Uint8Array, label: string) {
+  ensureBytes(value, label, XCHACHA_KEY_BYTES);
+  let nonZero = 0;
+  for (const byte of value) nonZero |= byte;
+  if (nonZero === 0) {
+    throw new Error(`Invalid all-zero ${label}`);
   }
 }
 
@@ -274,7 +291,7 @@ function encryptBytes(
   aad: string,
   nonce?: Uint8Array,
 ): EncryptedValueEnvelope {
-  ensureBytes(cipherInput, 'XChaCha20-Poly1305 input material', XCHACHA_KEY_BYTES);
+  ensureNonZeroKey(cipherInput, 'XChaCha20-Poly1305 input material');
   const resolvedNonce = nonce ?? randomBytes(XCHACHA_NONCE_BYTES);
   ensureBytes(resolvedNonce, 'XChaCha20-Poly1305 nonce', XCHACHA_NONCE_BYTES);
   const cipher = xchacha20poly1305(cipherInput, resolvedNonce, utf8ToBytes(aad));
@@ -301,7 +318,10 @@ function decryptBytes(
   cipherInput: Uint8Array,
   expectedAad: string,
 ) {
-  ensureBytes(cipherInput, 'XChaCha20-Poly1305 input material', XCHACHA_KEY_BYTES);
+  ensureNonZeroKey(cipherInput, 'XChaCha20-Poly1305 input material');
+  if (!envelope || typeof envelope !== 'object') {
+    throw new Error('Malformed encrypted envelope');
+  }
   if (typeof expectedAad !== 'string' || !expectedAad) {
     throw new Error('Explicit expectedAad is required');
   }
@@ -310,8 +330,13 @@ function decryptBytes(
   ensureBytes(nonce, 'XChaCha20-Poly1305 nonce', XCHACHA_NONCE_BYTES);
   if (envelope.algorithm !== ENCRYPTED_CHAT_V2_ALGORITHM) throw new Error('Unsupported encryption suite');
   const aadBytes = utf8ToBytes(expectedAad);
-  if (envelope.aad && !bytesEqual(base64UrlToBytes(envelope.aad), aadBytes)) {
-    throw new Error('Unexpected encrypted field context');
+  if (envelope.aad !== undefined) {
+    if (typeof envelope.aad !== 'string' || !envelope.aad) {
+      throw new Error('Unexpected encrypted field context');
+    }
+    if (!bytesEqual(base64UrlToBytes(envelope.aad), aadBytes)) {
+      throw new Error('Unexpected encrypted field context');
+    }
   }
   const cipher = xchacha20poly1305(cipherInput, nonce, aadBytes);
   return cipher.decrypt(base64UrlToBytes(ciphertext));
