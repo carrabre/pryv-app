@@ -1,5 +1,8 @@
 import { PII_SETTINGS_STORAGE_KEY } from '@/constants/pii';
-import { APP_ACCOUNT_TOKEN_PREFIX } from '@/subscriptions/constants';
+import {
+  APP_ACCOUNT_TOKEN_PREFIX,
+  STRIPE_SUBSCRIPTION_CACHE_PREFIX,
+} from '@/subscriptions/constants';
 
 export const USER_HASH_STORAGE_KEY_PREFIX = 'pryv_user_hash_';
 export const ACTIVE_USER_HASH_STORAGE_KEY = 'pryv_active_user_hash';
@@ -27,6 +30,7 @@ export const getAuthStorageKeysToClear = (keys: readonly string[]) =>
       key === ACTIVE_USER_HASH_STORAGE_KEY ||
       key === LOGOUT_MARKER_STORAGE_KEY ||
       key.startsWith(APP_ACCOUNT_TOKEN_PREFIX) ||
+      key.startsWith(STRIPE_SUBSCRIPTION_CACHE_PREFIX) ||
       key.startsWith('pryv_password_verified_') ||
       key === 'walletAddress' ||
       shouldClearThirdwebStorageKey(key) ||
