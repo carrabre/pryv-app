@@ -129,9 +129,13 @@ customer data.
 Use npm and commit the resulting lockfile. Review license changes and run:
 
 ```bash
-npm audit --omit=dev --audit-level=high
+node scripts/check-advisories.mjs
 npm --prefix backend audit --audit-level=high
 ```
 
 Do not silence an advisory only to make CI pass. Document any temporary override and the condition for
-removing it.
+removing it. `scripts/check-advisories.mjs` holds the exceptions for the app, each with its reason and an
+end date.
+
+`npm audit fix` is not safe here: it moves React Navigation to a release without `query-string`, which
+Expo Router 5 loads without listing it as a dependency. Update the affected packages by name instead.

@@ -27,7 +27,7 @@ jobs:
       - run: npm run lint
       - run: npm run test:ci
       - name: Reject high and critical production advisories
-        run: npm audit --omit=dev --audit-level=high
+        run: node scripts/check-advisories.mjs
 
   android-transport:
     name: Compile native Android transport
