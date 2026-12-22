@@ -4,19 +4,19 @@
     "slug": "pryv",
     "version": "1.13.0",
     "orientation": "portrait",
-    "icon": "./assets/images/appLogo.png",
+    "icon": "./assets/images/app-icon.png",
     "scheme": "pryvapp",
     "userInterfaceStyle": "automatic",
-    "description": "AI chat app with multiple models, file attachments, optional web search, and wallet-based sign-in. Manage subscriptions and keep conversations moving on the go.",
+    "description": "AI chat app with multiple models, file attachments, optional web search, and sign-in by email, Google or Apple. Manage subscriptions and keep conversations moving on the go.",
     "splash": {
-      "image": "./assets/images/loadingScreen.png",
+      "image": "./assets/images/app-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#87CEEB"
+      "backgroundColor": "#EAF7FF"
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.pryv.xyz",
-      "icon": "./assets/images/appLogo.png",
+      "icon": "./assets/images/app-icon.png",
       "buildNumber": "307",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "We use photo access so you can upload images while chatting with Pryv.",
@@ -26,8 +26,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/pryv-logo-mark.png",
-        "backgroundColor": "#E4F6FF"
+        "foregroundImage": "./assets/images/app-icon.png",
+        "backgroundColor": "#EAF7FF"
       },
       "permissions": [
         "RECORD_AUDIO"
@@ -38,11 +38,12 @@
     "web": {
       "bundler": "metro",
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/app-icon.png"
     },
     "plugins": [
       "./plugins/withAppleIapCapability",
       "./plugins/withHybridTls",
+      ["./plugins/withKotlinCompiler", { "version": "2.1.20" }],
       [
         "expo-router",
         {
@@ -58,6 +59,7 @@
         {
           "android": {
             "minSdkVersion": 26,
+            "kotlinVersion": "2.1.20",
             "newArchEnabled": true
           },
           "ios": {
@@ -80,7 +82,8 @@
       [
         "react-native-iap"
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true

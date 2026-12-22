@@ -468,7 +468,7 @@ describe('PiiInlinePreview', () => {
     expect(JSON.stringify(unavailableTree.toJSON())).toContain('Preview CSV unavailable.');
   });
 
-  it('supports csv quick toggles and shows csv controls in the advanced drawer', async () => {
+  it('keeps CSV redaction enabled and visible in the advanced drawer', async () => {
     const onRepreview = jest.fn();
     const tree = renderPreview({
       onRepreview,
@@ -514,28 +514,66 @@ describe('PiiInlinePreview', () => {
       ],
     });
 
-    await act(async () => {
-      findPressableByText(tree, 'CSV').props.onPress();
-    });
-
-    expect(JSON.stringify(tree.toJSON())).toContain('Refresh Preview to send');
-
+    expect(findPressableByText(tree, 'CSV').props.disabled).toBe(true);
     await act(async () => {
       tree.root.findByProps({ testID: 'pii-advanced-controls-toggle' }).props.onPress();
     });
-
     expect(JSON.stringify(tree.toJSON())).toContain('Redact CSVs');
+    expect(onRepreview).not.toHaveBeenCalled();
+  });
 
-    await act(async () => {
-      tree.root.findByProps({ testID: 'pii-preview-primary-button' }).props.onPress();
+  const allText = (tree: renderer.ReactTestRenderer) =>
+    tree.root.findAll((node) => typeof node.type === 'string').flatMap((node) => node.children.filter((child) => typeof child === 'string')).join(' ');
+
+  it('shows the links and the earlier messages that go out with the text', () => {
+    const tree = renderPreview({
+      preview: { ...basePreview, urls: ['https://booking.example/reset?token=RESET-7731'], context: 'User: <PERSON_1> asked about a flight.' },
     });
+    expect(allText(tree)).toMatch(/Links sent in full/);
+    expect(allText(tree)).toContain('https://booking.example/reset?token=RESET-7731');
+    expect(allText(tree)).not.toContain('asked about a flight');
+    const panel = tree.root.findByProps({ testID: 'pii-preview-context' });
+    act(() => panel.find((node) => typeof node.props.onPress === 'function' && node.props.accessibilityRole === 'button').props.onPress());
+    expect(allText(tree)).toContain('User: <PERSON_1> asked about a flight.');
 
-    expect(onRepreview).toHaveBeenCalledWith(
-      expect.objectContaining({
-        nextKnobs: expect.objectContaining({
-          redactCsv: false,
-        }),
-      })
-    );
+    const plain = renderPreview();
+    expect(plain.root.findAllByProps({ testID: 'pii-preview-links' })).toHaveLength(0);
+    expect(plain.root.findAllByProps({ testID: 'pii-preview-context' })).toHaveLength(0);
+  });
+
+  it('lists types this version does not know as redacted, and does not let anyone turn them off', () => {
+    const cleanPrompt = '<SECRET_1> <CREDIT_CARD_LAST4_1> <FI_PERSONAL_IDENTITY_CODE_1>';
+    const tree = renderPreview({
+      draftReq: { ...baseDraftReq, piiEntities: ['SECRET', 'CREDIT_CARD_LAST4'] },
+      preview: {
+        ...basePreview,
+        preview: { ...basePreview.preview, cleanPrompt },
+        piiParameters: { '<SECRET_1>': 'hunter2', '<CREDIT_CARD_LAST4_1>': '4242', '<FI_PERSONAL_IDENTITY_CODE_1>': '131052-308T' },
+      },
+    });
+    const chip = (label: string) => findPressableByText(tree, label).props;
+    expect(chip('Passwords & Keys').accessibilityState).toEqual({ selected: true, disabled: false });
+    expect(chip('Credit Card Last 4').accessibilityState).toEqual({ selected: true, disabled: false });
+    expect(chip('Fi Personal Identity Code').accessibilityState).toEqual({ selected: true, disabled: true });
+  });
+
+  it('says when only the first rows of a table are sent', () => {
+    const table = { type: 'input_csv', text: 'id,qty\n1,2', rowCount: 20001, columnCount: 2 };
+    const render = (part: object) =>
+      allText(renderPreview({
+        attachments: [{ name: 'a.csv', type: 'csv', text: 'id,qty\n1,2', mimeType: 'text/csv' }],
+        preview: { ...basePreview, preview: { ...basePreview.preview, contentForModel: [...(basePreview.preview.contentForModel as object[]), part] } },
+      }));
+    expect(render({ ...table, sentRowCount: 12418 })).toMatch(/Only its first 12418 rows are sent to the model/);
+    expect(render(table)).not.toMatch(/rows are sent/);
+  });
+
+  it('has no strictness control: it changed nothing for text and worked backwards for images', async () => {
+    const tree = renderPreview();
+    await act(async () => {
+      tree.root.findAll((node) => node.props.testID === 'pii-advanced-controls-toggle' && typeof node.props.onPress === 'function')[0].props.onPress();
+    });
+    expect(allText(tree)).toContain('Redaction coverage');
+    expect(allText(tree)).not.toMatch(/strictness/i);
   });
 });

@@ -56,8 +56,10 @@ const STRIPE_PRICE_IDS: Partial<Record<Tier, string | undefined>> = {
   pro: process.env.EXPO_PUBLIC_STRIPE_PRO_PRICE_ID,
 };
 
-const PRIVACY_POLICY_URL = 'https://www.pryv.ai/privacy-policy';
-const TERMS_OF_USE_URL = 'https://www.pryv.ai/terms-of-use';
+const PRIVACY_POLICY_URL =
+  process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL || 'https://www.pryv.ai/privacy-policy';
+const TERMS_OF_USE_URL =
+  process.env.EXPO_PUBLIC_TERMS_OF_USE_URL || 'https://www.pryv.ai/terms-of-use';
 const formatTierName = (tier?: string | null) => {
   const normalizedTier = String(tier ?? '').trim().toLowerCase();
   if (normalizedTier === 'basic') {
@@ -511,9 +513,11 @@ export function SubscriptionScreen() {
         )}
 
         <View style={[styles.privacyCard, { borderColor: brandBlue, backgroundColor: card }]}>
-          <Text style={[styles.privacyTitle, { color: text }]}>Built for private work</Text>
+          <Text style={[styles.privacyTitle, { color: text }]}>Privacy controls</Text>
           <Text style={[styles.privacyText, { color: subtext }]}>
-            Private interaction with state-of-the-art models lets you harness cutting-edge intelligence for sensitive tasks while keeping your data confidential, removing 24 pieces of PII from text, images, and PDFs.
+            Review the configured backend and model providers before sending sensitive data.
+            Optional local redaction can reduce exposure, but it is not a guarantee that all
+            personal data will be detected or removed.
           </Text>
         </View>
 

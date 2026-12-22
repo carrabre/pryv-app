@@ -52,7 +52,7 @@ describe('Post-quantum / AEAD E2EE break attempts (encryptedV2 & offline backup)
       chatKey,
       userWrapKey: wrapKey,
     });
-    expect(() => decryptChatDocument(doc, zeroKey)).toThrow(/all-zero/i);
+    expect(() => decryptChatDocument(doc, zeroKey, doc.chatId)).toThrow(/all-zero/i);
   });
 
   it('rejects ciphertext truncation, nonce bit-flips, blank/tampered AAD, padding, and cross-chat swaps', () => {
@@ -71,25 +71,25 @@ describe('Post-quantum / AEAD E2EE break attempts (encryptedV2 & offline backup)
     // Blank AAD rejected.
     const blankAad = JSON.parse(JSON.stringify(doc));
     blankAad.messages[0].content.aad = '';
-    expect(() => decryptChatDocument(blankAad, wrapKey)).toThrow(/context/i);
+    expect(() => decryptChatDocument(blankAad, wrapKey, blankAad.chatId)).toThrow(/context/i);
 
     // Non-canonical base64url padding rejected.
     const paddedNonce = JSON.parse(JSON.stringify(doc));
     paddedNonce.messages[0].content.nonce += '=';
-    expect(() => decryptChatDocument(paddedNonce, wrapKey)).toThrow(/base64url/i);
+    expect(() => decryptChatDocument(paddedNonce, wrapKey, paddedNonce.chatId)).toThrow(/base64url/i);
 
     // Truncated Poly1305 tag rejected.
     const truncated = JSON.parse(JSON.stringify(doc));
     const ctBuf = Buffer.from(truncated.messages[0].content.ciphertext, 'base64url');
     truncated.messages[0].content.ciphertext = ctBuf.subarray(0, ctBuf.length - 3).toString('base64url');
-    expect(() => decryptChatDocument(truncated, wrapKey)).toThrow();
+    expect(() => decryptChatDocument(truncated, wrapKey, truncated.chatId)).toThrow();
 
     // Bit-flipped nonce rejected.
     const flippedNonce = JSON.parse(JSON.stringify(doc));
     const nonceBuf = Buffer.from(flippedNonce.messages[0].content.nonce, 'base64url');
     nonceBuf[0] ^= 0x01;
     flippedNonce.messages[0].content.nonce = nonceBuf.toString('base64url');
-    expect(() => decryptChatDocument(flippedNonce, wrapKey)).toThrow();
+    expect(() => decryptChatDocument(flippedNonce, wrapKey, flippedNonce.chatId)).toThrow();
 
     // Cross-chat key swap fails.
     const docB = encryptChatDocument({
@@ -104,7 +104,7 @@ describe('Post-quantum / AEAD E2EE break attempts (encryptedV2 & offline backup)
     });
     const swapped = JSON.parse(JSON.stringify(doc));
     swapped.encryption = docB.encryption;
-    expect(() => decryptChatDocument(swapped, wrapKey)).toThrow();
+    expect(() => decryptChatDocument(swapped, wrapKey, swapped.chatId)).toThrow();
   });
 
   it('rejects JWE compact backup downgrade and tag tampering', () => {

@@ -34,7 +34,7 @@ import { PiiToggleButton } from '@/components/chat/PiiToggleButton';
 import { PryvBrandBall } from '@/components/chat/PryvBrandBall';
 import { PiiInlinePreview } from '@/components/chat/PiiInlinePreview';
 import type { Gpt54ReasoningEffort } from '@/lib/ai/reasoning';
-import { pickFiles, pickImages, pickVideos, takePhoto, type Attachment, type PickResult } from '@/utils/attachments';
+import { pickFiles, pickImages, takePhoto, type Attachment, type PickResult } from '@/utils/attachments';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import { BRAND_GRADIENT_LOCATIONS, buildBrandGradientColors } from '@/utils/gradients';
 import type { ChatStatus } from '@/hooks/useChat';
@@ -71,7 +71,7 @@ export interface MultimodalInputProps {
     nextModelId: ModelId;
     nextReasoningEffort: Gpt54ReasoningEffort;
   }) => void;
-  onPreviewSend: (draftText: string) => void;
+  onPreviewSend: () => void;
   status: ChatStatus;
   disabled?: boolean;
   sendDisabled?: boolean;
@@ -205,7 +205,7 @@ export function MultimodalInput({
   const hasDraft = value.trim().length > 0 || attachments.length > 0;
   const shouldRenderExpanded =
     isExpanded || !collapsed || hasDraft || isStreaming || Boolean(previewState);
-  const canSend = hasDraft && !disabled && !sendDisabled;
+  const canSend = hasDraft && !disabled && !sendDisabled && !hasVideoAttachments;
 
   const handleTranscription = useCallback(
     (transcribedText: string) => {
@@ -293,21 +293,14 @@ export function MultimodalInput({
 
       const pickAndHandle = async (picker: () => Promise<PickResult>) => {
         const { attachments: files, warnings } = await picker();
-        if (files.length === 0) return;
-
-        files.forEach((file, index) => {
-
-          if (file.type === 'image') {
-          } else if (file.type === 'csv') {
-          }
-        });
-
-        onAddAttachments(files);
-        hapticSuccess();
-        Toast.show({
-          type: 'success',
-          text1: `Added ${files.length} file${files.length > 1 ? 's' : ''}`,
-        });
+        if (files.length > 0) {
+          onAddAttachments(files);
+          hapticSuccess();
+          Toast.show({
+            type: 'success',
+            text1: `Added ${files.length} file${files.length > 1 ? 's' : ''}`,
+          });
+        }
 
         if (warnings?.length) {
           const skipped = warnings.some((warning) => warning.toLowerCase().includes('skipped'));
@@ -324,10 +317,10 @@ export function MultimodalInput({
       };
 
       if (Platform.OS === 'ios') {
-        const selection = await new Promise<'camera' | 'photos' | 'videos' | 'files' | null>((resolve) => {
+        const selection = await new Promise<'camera' | 'photos' | 'files' | null>((resolve) => {
           ActionSheetIOS.showActionSheetWithOptions(
             {
-              options: ['Cancel', 'Take Photo', 'Photo Library', 'Video Library', 'Files'],
+              options: ['Cancel', 'Take Photo', 'Photo Library', 'Files'],
               cancelButtonIndex: 0,
             },
             (buttonIndex) => {
@@ -336,8 +329,6 @@ export function MultimodalInput({
               } else if (buttonIndex === 2) {
                 resolve('photos');
               } else if (buttonIndex === 3) {
-                resolve('videos');
-              } else if (buttonIndex === 4) {
                 resolve('files');
               } else {
                 resolve(null);
@@ -355,8 +346,6 @@ export function MultimodalInput({
             ? takePhoto
             : selection === 'photos'
             ? pickImages
-            : selection === 'videos'
-            ? pickVideos
             : pickFiles
         );
         return;
@@ -424,6 +413,11 @@ export function MultimodalInput({
             />
           ) : (
             <>
+              {hasDraft && !isStreaming ? (
+                <Text style={[styles.previewPillText, { color: text }]}>
+                  Pryv receives the original draft for redaction. Review it before sending to the model.
+                </Text>
+              ) : null}
               <View style={styles.shellTopRow}>
                 <TouchableOpacity
                   testID="show-preview-button"
@@ -509,6 +503,9 @@ export function MultimodalInput({
                   </ScrollView>
                 ) : null}
 
+                {hasVideoAttachments ? (
+                  <Text style={{ color: text }}>Video redaction is unavailable. Remove the video to send.</Text>
+                ) : null}
                 <Textarea
                   value={value}
                   onChangeText={onChangeText}
@@ -617,7 +614,7 @@ export function MultimodalInput({
                       onPress={onPressPiiSettings}
                       isEnabled={piiEnabled}
                       enabledCount={piiCount}
-                      disabled={disabled || piiDisabled || hasVideoAttachments}
+                      disabled={disabled || piiDisabled}
                       isLoading={piiLoading}
                     />
 

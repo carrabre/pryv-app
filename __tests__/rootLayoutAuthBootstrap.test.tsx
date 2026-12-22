@@ -12,8 +12,6 @@ let router: {
   replace: jest.Mock;
 };
 
-process.env.EXPO_PUBLIC_THIRDWEB_CLIENT_ID = 'test-client-id';
-
 jest.mock('expo-font', () => ({
   useFonts: () => [true],
 }));
@@ -38,10 +36,6 @@ jest.mock('expo-router', () => ({
   ),
   useRouter: () => mockUseRouter(),
   useSegments: () => mockUseSegments(),
-}));
-
-jest.mock('thirdweb/react', () => ({
-  ThirdwebProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 jest.mock('@/providers/AccountProvider', () => ({
@@ -140,5 +134,16 @@ describe('RootLayoutNav auth bootstrap gating', () => {
     });
 
     expect(replace).toHaveBeenCalledWith('/chat');
+  });
+
+  it('keeps the open chat when only a refresh of the account fails', () => {
+    const show = (user: object | null) => {
+      mockUseAccount.mockReturnValue({ hasResolvedAuth: true, isAuthenticated: true, error: 'Failed to fetch user (503)', refreshUser: jest.fn(), user });
+      let tree: renderer.ReactTestRenderer;
+      act(() => { tree = renderer.create(<RootLayoutNav />); });
+      return JSON.stringify(tree!.toJSON()).includes('error-screen');
+    };
+    expect(show({ id: 'user-1' })).toBe(false);
+    expect(show(null)).toBe(true); // nothing was loaded yet, so there is nothing to keep
   });
 });

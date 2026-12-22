@@ -1,11 +1,6 @@
-import { Platform } from 'react-native';
 import { createSpeechToTextEngine } from './index';
 import type { SpeechToTextEngine, SpeechToTextInitOptions } from './types';
-
-const DEFAULT_WEB_MODEL_ID = 'Xenova/whisper-base';
-const DEFAULT_NATIVE_MODEL_ID = 'ggml-base';
-const DEFAULT_NATIVE_MODEL_FILE = 'ggml-base.bin';
-const DEFAULT_NATIVE_MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main';
+import { VOICE_MODEL } from './voiceModel';
 
 const normalizeUrl = (value?: string): string | undefined => {
   const trimmed = value?.trim();
@@ -16,18 +11,13 @@ const normalizeUrl = (value?: string): string | undefined => {
 };
 
 const createInitOptions = (): SpeechToTextInitOptions => {
-  const isWeb = Platform.OS === 'web';
-  const webModelId = process.env.EXPO_PUBLIC_ASR_WEB_MODEL_ID?.trim() || DEFAULT_WEB_MODEL_ID;
-  const webModelBaseUrl = normalizeUrl(process.env.EXPO_PUBLIC_ASR_WEB_MODEL_BASE_URL);
   const nativeModelBaseUrl =
-    normalizeUrl(process.env.EXPO_PUBLIC_ASR_MODEL_BASE_URL) || DEFAULT_NATIVE_MODEL_BASE_URL;
+    normalizeUrl(process.env.EXPO_PUBLIC_ASR_MODEL_BASE_URL) || VOICE_MODEL.baseUrl;
 
   return {
-    modelId: isWeb ? webModelId : DEFAULT_NATIVE_MODEL_ID,
-    baseUrl: isWeb ? webModelBaseUrl : nativeModelBaseUrl,
-    wasmPath: isWeb && webModelBaseUrl ? `${webModelBaseUrl}/wasm/` : undefined,
-    modelFileName: isWeb ? undefined : DEFAULT_NATIVE_MODEL_FILE,
-    allowRemoteModels: isWeb ? !webModelBaseUrl : undefined,
+    modelId: VOICE_MODEL.id,
+    baseUrl: nativeModelBaseUrl,
+    modelFileName: VOICE_MODEL.fileName,
   };
 };
 
@@ -64,17 +54,15 @@ export const preloadSpeechToTextModel = async (): Promise<void> => {
   const pendingPreload = (async () => {
     await preloadEngine?.init(options);
     preloadCompleted = true;
-  })()
-    .catch(async (error) => {
-      preloadCompleted = false;
-      await preloadEngine?.release();
-      preloadEngine = null;
-      throw error;
-    })
-    .finally(() => {
-      preloadPromise = null;
-    });
-
+  })().catch(async (error) => {
+    preloadCompleted = false;
+    await preloadEngine?.release();
+    preloadEngine = null;
+    throw error;
+  }).finally(() => {
+    preloadPromise = null;
+  });
   preloadPromise = pendingPreload;
+
   return pendingPreload;
 };

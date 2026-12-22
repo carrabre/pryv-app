@@ -11,6 +11,8 @@ export type SpeechToTextInitOptions = {
   baseUrl?: string;
   wasmPath?: string;
   modelFileName?: string;
+  /** Refuse any other file. The app's own model if left out. */
+  modelSha256?: string;
   allowRemoteModels?: boolean;
   onModelDownloadProgress?: (progress: SpeechToTextDownloadProgress) => void;
 };

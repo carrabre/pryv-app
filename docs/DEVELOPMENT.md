@@ -1,82 +1,137 @@
-# Development Guide
+# Development
 
-## Quick Start - No Rebuild Required! 🎉
+The [quick start](../README.md#quick-start) leads from a clone to a first chat with a local
+backend. This page covers the rest.
 
-Thanks to `expo-dev-client`, you only need to build the native app **once**, then you can reload JavaScript changes instantly!
-
-### Initial Setup (One Time Only)
-
-1. **Create your .env file:**
-   ```bash
-   cp .env.example .env
-   ```
-
-2. **Add your Thirdweb Client ID:**
-   - Get it from https://thirdweb.com/dashboard/settings
-   - Update `EXPO_PUBLIC_THIRDWEB_CLIENT_ID` in your `.env` file
-
-3. **Build the development client (ONE TIME):**
-   ```bash
-   # For iOS
-   npm run ios:dev
-   
-   # For Android
-   npm run android:dev
-   ```
-
-### Daily Development (No Rebuild!)
-
-After the initial build, just run:
+## Everyday work
 
 ```bash
 npm start
-# or
-npm run dev  # starts with cache cleared
 ```
 
-Then:
-- Press `i` for iOS simulator
-- Press `a` for Android emulator
-- Scan QR code for physical device
+This starts Metro for the installed development client. Run `npm run ios` or `npm run android`
+again after a change to native code, a plugin, `app.json` or a native dependency.
 
-**Any JavaScript changes will reload instantly!** ⚡
+`bash scripts/setup-dev.sh` creates `.env` and installs the packages, if either is missing.
 
-### When Do You Need to Rebuild?
+To get real answers, start the backend without `--stub-providers` and with the key of a model
+provider in its environment ([services](../README.md#services)). Everything you send then goes to
+that provider, after redaction. Use made-up data.
 
-You ONLY need to rebuild if you:
-- Change native code (iOS/Android folders)
-- Add/remove native dependencies
-- Modify `app.json` configuration
-- Update Expo SDK version
+## iOS
 
-### Scripts Available
+The project in `ios/` is checked in and is reviewed source. Open `ios/pryv.xcworkspace` in Xcode.
+`npm run ios` installs the pods when they are missing. By hand:
 
-- `npm start` - Start development server (dev client mode)
-- `npm run dev` - Start with cleared cache
-- `npm run ios:dev` - Build and run iOS development client
-- `npm run android:dev` - Build and run Android development client
-- `npm run build:dev` - Build iOS development client
-
-### Troubleshooting
-
-**If you see "Invalid redirect URL" error:**
-1. Make sure your `.env` file has the correct `EXPO_PUBLIC_THIRDWEB_CLIENT_ID`
-2. Rebuild the app once after adding the .env file
-3. The redirect URL is now configured as `com.thirdweb.demo://wallet-callback`
-
-**Metro bundler not connecting:**
-1. Run `npm run dev` to clear cache
-2. Make sure no other metro instances are running
-3. Check that your device/simulator is on the same network
-
-**Need to reset everything:**
 ```bash
-# Clear all caches
-rm -rf node_modules
-npm install
-npx expo start --clear
-
-# If that doesn't work, rebuild
-npm run ios:dev  # or android:dev
+cd ios
+LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
 ```
 
+Do not run `expo prebuild --clean` unless the change is meant to regenerate native files. The diff is
+large: inspect signing, entitlements, permissions and generated files before you commit it.
+
+A real iPhone needs your own Apple team and bundle identifier. The one in the project belongs to Pryv.
+
+## Android
+
+`android/` is not in the repository. `npm run android` generates it from `app.json` and the files in
+`plugins/`. After a change to either, delete the folder and run the command again.
+
+You need JDK 17 and the Android SDK: platform 35, build tools 35, an NDK and CMake 3.22.1.
+`react-native-iap` needs Kotlin 2.1.20 or newer: keep `kotlinVersion` in `app.json` and the
+`./plugins/withKotlinCompiler` version equal.
+
+On Android every HTTPS request of the app, those to Clerk included, needs a server with TLS 1.3 and
+X25519MLKEM768 ([transport](POST_QUANTUM.md#transport)). Nobody has confirmed yet that Clerk's servers
+offer it. If sign-in works on iOS but not on Android, look there first.
+
+## Browser
+
+```bash
+npx expo start --web
+```
+
+Open `http://localhost:8081`, and start the local backend with that origin allowed:
+
+```bash
+PRYV_ALLOWED_CORS_ORIGINS=http://localhost:8081 \
+  .venv/bin/python scripts/dev/sealed_local_server.py --stub-providers
+```
+
+Use the browser build to work on the interface, not for real accounts. A browser has no Keychain, so
+every key lives in the memory of the page. After a reload the page is a new device: it cannot open
+chats saved before, and it takes another of the ten places in the user's list of devices.
+Dictation is not available.
+
+An export is a production build, so it refuses the HTTP address from `.env.example`. It also needs the
+Clerk key:
+
+```bash
+EXPO_PUBLIC_TEE_ENCLAVE_URL=https://api.example.com npx expo export --platform web
+```
+
+## Verified-only builds
+
+The local backend also speaks the sealed channel, with a test root and test signers in place of a real
+enclave. Start it with a folder for these test keys, and save what it prints:
+
+```bash
+# in pryv-tee, with CLERK_ISSUER and CLERK_JWT_PUBLIC_KEY set as in the quick start
+.venv/bin/python scripts/dev/sealed_local_server.py --stub-providers \
+  --state-dir ~/.pryv-sealed-dev > /tmp/pryv-sealed.json
+```
+
+Turn that output into settings which only development builds read:
+
+```bash
+# in pryv-app
+node -e '
+const s = JSON.parse(require("fs").readFileSync("/tmp/pryv-sealed.json", "utf8"));
+console.log(`EXPO_PUBLIC_REQUIRE_VERIFIED_INFERENCE=true
+EXPO_PUBLIC_PRYV_SEALED_TEST_ROOT=${s.testRoot}
+EXPO_PUBLIC_PRYV_SEALED_SIGNERS=\x27${JSON.stringify(s.signers)}\x27
+EXPO_PUBLIC_PRYV_SEALED_POLICY=\x27${JSON.stringify(s.policy)}\x27`);
+' > .env.development.local
+npm start
+```
+
+A red banner shows that the test root is in use. The policy is valid for 14 days: after that, start the
+backend again and repeat the second step. Delete `.env.development.local` to return to a standard build.
+
+## Self-test on a phone
+
+Development builds have a page that checks the cryptography on the device: the shared test vectors, real
+AWS Nitro documents, and against the local backend a sealed preview, a sealed answer and the whole life of
+an account key. Set up a verified-only build as above, then open this link on the device:
+
+```text
+pryvapp://dev-self-test?tee=http://192.168.1.20:8787&autorun=1
+```
+
+Add `&harness=<address>` to receive the results as JSON. Both addresses must be on loopback or in a private
+network. `EXPO_PUBLIC_SELF_TEST_TEE_URL` and `EXPO_PUBLIC_SELF_TEST_HARNESS_URL` set them without the link.
+
+## Tests and checks
+
+```bash
+npm run check
+```
+
+It needs `npm ci` and `npm --prefix backend ci`, and no `.env`, account or network.
+
+Tests must use synthetic identifiers and reserved hosts such as `example.com`, `127.0.0.1` and
+`192.0.2.1`. Never commit real account identifiers, signatures, session tokens, receipts, prompts or
+customer data.
+
+## Dependency changes
+
+Use npm and commit the resulting lockfile. Review license changes and run:
+
+```bash
+npm audit --omit=dev --audit-level=high
+npm --prefix backend audit --audit-level=high
+```
+
+Do not silence an advisory only to make CI pass. Document any temporary override and the condition for
+removing it.

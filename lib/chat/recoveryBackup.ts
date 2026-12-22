@@ -3,7 +3,7 @@ import { gcm } from '@noble/ciphers/aes';
 import { xchacha20poly1305 } from '@noble/ciphers/chacha';
 import { bytesToHex, hexToBytes, randomBytes, utf8ToBytes } from '@noble/hashes/utils';
 import {
-  decryptChatDocument, decryptChatHistoryDocument,
+  decryptChatDocument, decryptChatHistoryDocument, type ChatStorageKeys,
   type EncryptedChatDocumentV2, type EncryptedChatHistoryDocumentV2,
   type PlainChatDocumentV2, type PlainChatHistoryDocumentV2,
 } from './encryptedV2';
@@ -13,7 +13,7 @@ type Header = { version: number; suite: string; account: string; epoch: number; 
 type Sealed = { nonce: string; ciphertext: string };
 type Descriptor = { kind: 'history' | 'chat'; id: string; revision: number; sourceCid: string; key: string };
 type Archive = Header & { recovery: Sealed; index: Sealed; documents: Sealed[] };
-export type RecoveredArchive = { account: string; history: PlainChatHistoryDocumentV2; chats: PlainChatDocumentV2[] };
+export type RecoveredArchive = { restoreCode?: string; account: string; history: PlainChatHistoryDocumentV2; chats: PlainChatDocumentV2[] };
 export type IndexedExport = {
   version: number; encrypted: boolean; format: string; userId?: string;
   history?: unknown; chats: unknown[]; missingChatIds?: string[];
@@ -107,7 +107,8 @@ export function restoreV3(archive: Archive, account: string, recovery: Uint8Arra
   }
 }
 
-export function createOfflineBackup(source: IndexedExport, account: string, wrapKey: Uint8Array) {
+// `wrapKey` reads both storage formats: a device wrap key or an account-key keyring.
+export function createOfflineBackup(source: IndexedExport, account: string, wrapKey: ChatStorageKeys) {
   check(source.version === 1 && source.encrypted === true && source.format === 'pryv.indexed_encrypted_chat_export.v1' &&
     source.userId === account && /^[0-9a-f]{64}$/.test(account) && Array.isArray(source.missingChatIds) &&
     !source.missingChatIds.length && Array.isArray(source.chats), 'A complete indexed export for this account is required.');
@@ -122,7 +123,18 @@ export function createOfflineBackup(source: IndexedExport, account: string, wrap
     try {
       const d = { kind, id, revision: body.revision, sourceCid: cid, key: encode(key) };
       descriptors.push(d);
-      documents.push(seal(utf8ToBytes(JSON.stringify(body)), key, aad(header, 'document', d)));
+      const bytes = utf8ToBytes(JSON.stringify(body, (_name, value) => {
+        if (value && typeof value === 'object' && 'nonce' in value &&
+            ('ciphertext' in value || 'wrappedKey' in value || 'wrapped_key' in value)) {
+          throw new Error('Unsupported encrypted field in the source archive.');
+        }
+        return value;
+      }));
+      try {
+        documents.push(seal(bytes, key, aad(header, 'document', d)));
+      } finally {
+        bytes.fill(0);
+      }
     } finally {
       key.fill(0);
     }
@@ -130,7 +142,10 @@ export function createOfflineBackup(source: IndexedExport, account: string, wrap
   try {
     const historyRef = source.history as { document: EncryptedChatHistoryDocumentV2; cid: string };
     const decryptedHistory = decryptChatHistoryDocument(historyRef.document, wrapKey);
-    const { encryption: _historyKey, version: _historyVersion, ...sourceHistory } = historyRef.document;
+    const {
+      encryption: _historyKey, version: _historyVersion, keyEpoch: _historyKeyEpoch, accountKeyId: _historyKeyId,
+      ...sourceHistory
+    } = historyRef.document;
     const history = { ...sourceHistory, items: sourceHistory.items.map((item, i) => ({
       ...item, title: decryptedHistory.items[i].title,
     })) };
@@ -139,8 +154,10 @@ export function createOfflineBackup(source: IndexedExport, account: string, wrap
     for (const entry of source.chats) {
       const { chatId, document, cid } = entry as { chatId: string; document: EncryptedChatDocumentV2; cid: string };
       check(document.chatId === chatId && ids.delete(chatId), 'Unexpected source chat.');
-      const decryptedChat = decryptChatDocument(document, wrapKey);
-      const { encryption: _chatKey, version: _chatVersion, ...sourceChat } = document;
+      const decryptedChat = decryptChatDocument(document, wrapKey, chatId);
+      const {
+        encryption: _chatKey, version: _chatVersion, keyEpoch: _chatKeyEpoch, accountKeyId: _chatKeyId, ...sourceChat
+      } = document;
       const chat = { ...sourceChat, piiParameters: decryptedChat.piiParameters,
         messages: sourceChat.messages.map((message, i) => {
           const { summary: encryptedSummary, ...record } = message;
@@ -153,8 +170,12 @@ export function createOfflineBackup(source: IndexedExport, account: string, wrap
     check(!ids.size, 'Incomplete indexed export.');
     const archive = { ...header, recovery: seal(root, recovery, aad(header, 'recovery-root')),
       index: seal(utf8ToBytes(JSON.stringify(descriptors)), root, aad(header, 'document-index')), documents };
-    restoreV3(archive, account, recovery);
-    return { token: JSON.stringify(archive), recoveryKey: bytesToHex(recovery) };
+    // Round-trip the serialized file and displayed key through the same reader
+    // that a recovering user runs on a new device.
+    const token = JSON.stringify(archive);
+    const recoveryKey = bytesToHex(recovery);
+    check(openOfflineBackup(token, recoveryKey).account === account, 'Recovery account mismatch.');
+    return { token, recoveryKey };
   } finally {
     recovery.fill(0);
     root.fill(0);
@@ -182,8 +203,15 @@ export function openOfflineBackup(file: string, recoveryKey: string): RecoveredA
     const authTag = decode(tag);
     check(iv.length === 12 && authTag.length === 16, 'Invalid backup parameters.');
     const plain = gcm(key, iv, utf8ToBytes(header)).decrypt(Buffer.concat([decode(ciphertext), authTag]));
-    const { accountId, history, chats } = json(plain);
-    return verifyContents({ account: accountId, history, chats });
+    try {
+      const { accountId, history, chats, restoreCode } = json(plain);
+      if (restoreCode !== undefined) {
+        check(typeof restoreCode === 'string' && /^[a-f0-9]{16}$/.test(restoreCode), 'Invalid restore code.');
+      }
+      return verifyContents({ account: accountId, history, chats, ...(restoreCode ? { restoreCode } : {}) });
+    } finally {
+      plain.fill(0);
+    }
   } finally {
     key.fill(0);
   }

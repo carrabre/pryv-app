@@ -24,6 +24,10 @@ export interface PendingPromptRequest {
   jobId?: string;
   requestMode?: 'stream' | 'async';
   resultEncryptionKey?: string;
+  // The key_id that sealed the prompt and its inner ts (verified-only builds): after a restart, a
+  // sealed 404 for the request status proves "never received" only under that key_id.
+  promptKeyId?: string;
+  promptTs?: number;
   replayPromptPayload?: Record<string, unknown>;
   replayUserMessage?: Record<string, unknown>;
   replayEnvelope?: EncryptedPromptResultEnvelope;
@@ -111,6 +115,12 @@ export const normalizePendingPromptRequest = (
   }
   if (typeof record.resultEncryptionKey === 'string' && record.resultEncryptionKey.trim()) {
     normalized.resultEncryptionKey = record.resultEncryptionKey.trim();
+  }
+  if (typeof record.promptKeyId === 'string' && /^[0-9a-f]{2,128}$/.test(record.promptKeyId)) {
+    normalized.promptKeyId = record.promptKeyId;
+  }
+  if (typeof record.promptTs === 'number' && Number.isSafeInteger(record.promptTs) && record.promptTs > 0) {
+    normalized.promptTs = record.promptTs;
   }
   if (isPlainRecord(record.replayPromptPayload)) {
     normalized.replayPromptPayload = record.replayPromptPayload;

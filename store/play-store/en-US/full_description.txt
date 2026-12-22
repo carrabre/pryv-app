@@ -1,10 +1,10 @@
-Pryv is an AI chat assistant built for fast, focused conversations on the go. Chat in real time with multiple models, attach images or PDFs, and enable web search when you need fresh context. Sign in with wallet-based authentication and manage your subscription from one place.
+Pryv is an AI chat assistant built for fast, focused conversations on the go. Chat in real time with multiple models, attach images or PDFs, and enable web search when you need fresh context. Sign in with an email code, Google or Apple and manage your subscription from one place.
 
 Why you'll like Pryv:
 - Multi-model AI chat with streaming responses
 - File attachments for images and PDFs
 - Optional web search for up-to-date answers
-- Wallet-based sign-in (Google, email, passkey)
+- Sign-in with an email code, Google or Apple
 - Subscription management and usage tracking
 - Dark mode and haptic feedback
 

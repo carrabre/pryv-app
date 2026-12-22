@@ -1,0 +1,32 @@
+# Changelog
+
+## Unreleased
+
+- Prepared a clean public source snapshot.
+- Restored Pryv's bundle identifier, Expo project, API addresses and links. Production
+  builds refuse placeholders, a missing backend address and a missing sign-in key.
+- Sign-in uses Clerk (email code, Google or Apple) instead of a wallet. Accounts from
+  before are not linked to it yet: their users would find an empty account.
+- Chats and keys: an answer is kept until it is saved, also after a lost connection, a
+  storage error, an app switch or "New chat". Cancelling an edit restores the
+  conversation, and an edited question replaces the turns after it only once its answer is
+  complete: Stop deletes nothing. Moving chats to an account key goes on when its panel
+  closes, and a new recovery key can be created. The app says when only this phone can open
+  the chats.
+- Answers: images are never loaded, real values never enter a link address, and links ask
+  before they open.
+- Preview: five new types are hidden by default (passwords and keys, user names, national
+  IDs, license plates, MAC addresses). Links and earlier messages that go out are shown.
+  The strictness control is gone. A refused preview says why, such as a text that is too
+  long.
+- A value that was hidden earlier in an encrypted chat stays hidden when a later question or
+  table repeats it, and keeps its label.
+- Verified-only builds never store an answer that was stopped.
+- The voice model is pinned by its digest. The app no longer asks for notifications.
+- Removed generated build output, internal documentation, private screenshots,
+  historical brand artwork, and local developer state.
+- Added public setup, architecture, security, support, and contribution
+  documentation, from a clone to a chat with a local backend. It says what Clerk is trusted
+  with and lists the store answers that only the owner can give.
+
+No public release has been published.

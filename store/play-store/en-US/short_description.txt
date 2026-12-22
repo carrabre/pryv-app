@@ -1,1 +1,1 @@
-Multi-model AI chat with file uploads, web search, and wallet login.
+Multi-model AI chat with file uploads, web search, and sign-in by email.

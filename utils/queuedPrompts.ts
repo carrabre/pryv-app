@@ -3,8 +3,7 @@ import type { Attachment } from '@/utils/attachments';
 import type { ModelId } from '@/constants/models';
 import type { PiiEntity } from '@/constants/pii';
 import type { Gpt54ReasoningEffort } from '@/lib/ai/reasoning';
-
-const STORAGE_KEY = 'queued_prompt_drafts:v1';
+import { QUEUED_PROMPTS_STORAGE_KEY as STORAGE_KEY } from '@/utils/authStorage';
 
 export interface QueuedPromptDraft {
   chatId: string;
@@ -134,18 +133,6 @@ export async function loadQueuedPromptForChat(
       (entry) => entry.userId === normalizedUserId && entry.chatId === normalizedChatId
     ) || null
   );
-}
-
-export async function saveQueuedPromptForChat(
-  draft: QueuedPromptDraft
-): Promise<QueuedPromptDraft> {
-  const entries = await loadAllQueuedPrompts();
-  const next = entries.filter(
-    (entry) => !(entry.userId === draft.userId && entry.chatId === draft.chatId)
-  );
-  next.push(draft);
-  await saveAllQueuedPrompts(next);
-  return draft;
 }
 
 export async function clearQueuedPromptForChat(

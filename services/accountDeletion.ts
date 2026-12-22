@@ -27,9 +27,18 @@ export interface DeleteAccountResponse {
   message: string;
   deleted: {
     chats: number;
-    chat_history: boolean;
+    chatHistory: boolean;
     subscription: boolean;
     user: boolean;
+  };
+  // What the deletion leaves. A subscription is not cancelled: it stays billed.
+  remaining?: {
+    subscription?: {
+      provider: 'stripe' | 'apple';
+      status: string | null;
+      cancelAtPeriodEnd: boolean;
+      currentPeriodEnd: number | null;
+    };
   };
   errors?: string[];
 }
@@ -146,6 +155,28 @@ export async function deleteUserAccount(
   }
 
   return payload as DeleteAccountResponse;
+}
+
+const HOW_TO_CANCEL = {
+  apple: 'Cancel it in the Settings app of your iPhone: tap your name, then Subscriptions.',
+  stripe: 'Contact support to cancel it.',
+};
+
+/** What the confirmation says after a deletion: what is gone, and what is still billed. */
+export function describeDeletion({ deleted, remaining }: DeleteAccountResponse): string {
+  const subscription = remaining?.subscription;
+  const provider = subscription?.provider === 'apple' ? 'apple' : 'stripe';
+  return [
+    'Your account has been permanently deleted.',
+    `Summary:\n• Chats: ${deleted.chats ? 'Deleted' : 'None found'}\n• Chat history: ${deleted.chatHistory ? 'Deleted' : 'Not found'}\n• Profile: ${deleted.user ? 'Deleted' : 'Not found'}`,
+    ...(subscription
+      ? [
+          subscription.cancelAtPeriodEnd
+            ? 'Your subscription was already cancelled. It ends with the period you paid for.'
+            : `Your ${provider === 'apple' ? 'Apple' : 'Stripe'} subscription was not cancelled and is still billed. ${HOW_TO_CANCEL[provider]}`,
+        ]
+      : []),
+  ].join('\n\n');
 }
 
 /**

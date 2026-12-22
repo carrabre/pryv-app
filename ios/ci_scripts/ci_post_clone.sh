@@ -16,18 +16,13 @@ export CP_HOME_DIR="${PWD}/.cocoapods"
 mkdir -p "$CP_HOME_DIR/repos"
 echo "Using isolated CocoaPods home: $CP_HOME_DIR"
 
-# Install JS deps using Yarn (preferred) or npm fallback
-if command -v yarn >/dev/null 2>&1; then
-  echo "Installing JS dependencies with yarn..."
-  yarn install --frozen-lockfile
-elif command -v npm >/dev/null 2>&1; then
-  echo "Yarn missing. Installing JS dependencies with npm..."
-  npm ci --legacy-peer-deps || npm install --legacy-peer-deps
-else
-  echo "Neither yarn nor npm found. Installing Node + Yarn via Homebrew..."
-  brew install node yarn
-  yarn install --frozen-lockfile
+# Install JavaScript dependencies from the committed npm lockfile.
+if ! command -v npm >/dev/null 2>&1; then
+  echo "npm is missing. Installing Node.js 22 via Homebrew..."
+  brew install node@22
+  export PATH="$(brew --prefix node@22)/bin:$PATH"
 fi
+npm ci
 
 # Install CocoaPods if missing
 if ! command -v pod >/dev/null 2>&1; then

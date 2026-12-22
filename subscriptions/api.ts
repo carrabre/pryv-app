@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  attachWalletQueryAuth,
   buildAuthMessage,
   buildWalletAuthHeaders,
   generateUuid,
@@ -523,7 +522,6 @@ export async function fetchSubscriptionStatus(
   if (options.live) {
     url.searchParams.set('refresh', 'live');
   }
-  attachWalletQueryAuth(url, normalizedWalletAddress, authMessage, signature);
 
   const { response, payload } = await fetchJsonWithTimeout<SubscriptionStatusResponse>({
     url: url.toString(),

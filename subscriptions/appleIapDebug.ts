@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { APPLE_IAP_DEBUG_PANEL_ENABLED } from '@/subscriptions/constants';
 
 const APPLE_IAP_DEBUG_STORAGE_KEY = 'pryv.appleIapDebugTrace.v1';
 const MAX_APPLE_IAP_DEBUG_EVENTS = 80;
@@ -103,6 +104,9 @@ export async function recordAppleIapDebugEvent(
     timestamp: new Date().toISOString(),
     details: sanitizeAppleIapDebugDetails(details),
   };
+
+  // Only builds with the debug panel keep a purchase trace, on the phone or in the system log.
+  if (!APPLE_IAP_DEBUG_PANEL_ENABLED) return entry;
 
   const logPayload = entry.details ?? {};
   if (level === 'error') {

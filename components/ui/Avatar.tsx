@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, ViewStyle } from 'react-native';
+import { View, StyleSheet, ViewStyle } from 'react-native';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { BotIcon, UserIcon } from '../icons';
 
@@ -51,4 +51,3 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 });
-

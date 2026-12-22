@@ -26,13 +26,14 @@ jest.mock('@/utils/haptics', () => ({
 }));
 
 jest.mock('@/constants/api', () => ({
-  buildTeeEnclaveUrl: jest.fn((path: string) => `https://tee.test${path}`),
+  buildTeeEnclaveUrl: jest.fn(
+    (path: string) => `https://api.example.com/${path.replace(/^\/+/, '')}`
+  ),
   MAX_VIDEO_FILES: 1,
   MAX_VISION_IMAGES: 5,
 }));
 
 jest.mock('@/utils/api', () => ({
-  attachWalletQueryAuth: jest.fn(),
   buildApiHeaders: jest.fn(() => ({ 'Content-Type': 'application/json' })),
   buildAuthMessage: jest.fn((action: string) => `auth:${action}`),
   buildWalletAuthHeaders: jest.fn(() => ({ 'x-auth-sig': 'sig' })),
@@ -109,7 +110,7 @@ describe('useChat stop behavior', () => {
 
     await act(async () => {
       sendPromise = latest!.sendPromptRequest({
-        promptPayload: prompt.promptPayload,
+        promptPayload: { ...prompt.promptPayload, piiDraftId: 'draft', piiApprovalToken: 'approved' },
         userMessage: prompt.userMessage,
       });
 
@@ -148,7 +149,7 @@ describe('useChat stop behavior', () => {
     });
 
     mockStreamNdjson.mockImplementation((url: string) => {
-      if (url === 'https://tee.test/prompt') {
+      if (url === 'https://api.example.com/prompt') {
         return (async function* () {
           throw abortError;
         })();
@@ -179,7 +180,7 @@ describe('useChat stop behavior', () => {
 
     await act(async () => {
       const sendPromise = latest!.sendPromptRequest({
-        promptPayload: prompt.promptPayload,
+        promptPayload: { ...prompt.promptPayload, piiDraftId: 'draft', piiApprovalToken: 'approved' },
         userMessage: prompt.userMessage,
       });
 
@@ -219,7 +220,7 @@ describe('useChat stop behavior', () => {
     });
 
     mockStreamNdjson.mockImplementation((url: string) => {
-      if (url === 'https://tee.test/prompt') {
+      if (url === 'https://api.example.com/prompt') {
         return (async function* () {
           throw transportError;
         })();
@@ -250,7 +251,7 @@ describe('useChat stop behavior', () => {
 
     await act(async () => {
       const sendPromise = latest!.sendPromptRequest({
-        promptPayload: prompt.promptPayload,
+        promptPayload: { ...prompt.promptPayload, piiDraftId: 'draft', piiApprovalToken: 'approved' },
         userMessage: prompt.userMessage,
       });
 
@@ -291,13 +292,13 @@ describe('useChat stop behavior', () => {
     let releaseCompletion: (() => void) | null = null;
 
     mockStreamNdjson.mockImplementation((url: string) => {
-      if (url === 'https://tee.test/prompt') {
+      if (url === 'https://api.example.com/prompt') {
         return (async function* () {
           throw transportError;
         })();
       }
 
-      if (url === 'https://tee.test/prompt/jobs/job-1/stream?userId=' + 'a'.repeat(64)) {
+      if (url === 'https://api.example.com/prompt/jobs/job-1/stream?userId=' + 'a'.repeat(64)) {
         return (async function* () {
           yield { w: ['Hello'] };
           await new Promise<void>((resolve) => {
@@ -355,7 +356,7 @@ describe('useChat stop behavior', () => {
 
     await act(async () => {
       sendPromise = latest!.sendPromptRequest({
-        promptPayload: prompt.promptPayload,
+        promptPayload: { ...prompt.promptPayload, piiDraftId: 'draft', piiApprovalToken: 'approved' },
         userMessage: prompt.userMessage,
       });
 
@@ -391,7 +392,7 @@ describe('useChat stop behavior', () => {
     const signMessage = jest.fn(async () => 'sig');
 
     mockStreamNdjson.mockImplementation((url: string) => {
-      if (url === 'https://tee.test/prompt/jobs/job-1/stream?userId=' + 'a'.repeat(64)) {
+      if (url === 'https://api.example.com/prompt/jobs/job-1/stream?userId=' + 'a'.repeat(64)) {
         return (async function* () {
           yield { w: ['Hello'] };
           await new Promise<void>((resolve) => {
@@ -479,6 +480,93 @@ describe('useChat stop behavior', () => {
       role: 'assistant',
       content: 'Hello world',
     });
+  });
+
+  it.each(['drops its connection', 'belongs to a chat the user leaves'])('keeps a running job pending when its stream %s', async (cause) => {
+    let leave: (() => void) | null = null;
+    mockStreamNdjson.mockImplementation(() => (async function* () {
+      yield { w: ['Hello'] };
+      if (cause === 'drops its connection') {
+        throw Object.assign(new Error('Network request failed'), { name: 'NdjsonTransportError', hadData: true, recoverable: false });
+      }
+      leave!();
+      yield { w: ['world'] };
+    })());
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      text: async () => JSON.stringify({ jobId: 'job-1', requestId: 'req-1', userId: 'a'.repeat(64), chatId: 'generated-id-1', status: 'running' }),
+    } as Response);
+
+    let latest: UseChatReturn | null = null;
+    function Harness() {
+      latest = useChat({ userId: 'a'.repeat(64), walletAddress: '0xabc', signMessage: async () => 'sig' });
+      return null;
+    }
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+    leave = () => latest!.loadChat('another-chat', []);
+
+    let result: unknown;
+    await act(async () => {
+      result = await latest!.resumePendingRequest({ requestId: 'req-1', chatId: latest!.chatId });
+    });
+    expect(result).toMatchObject({ kind: 'needs_reconcile', jobId: 'job-1' });
+  });
+
+  it.each([
+    ['ends quietly for a canceled job, which has no encrypted result', { status: 'canceled', output: { bytes: 1024, preview: '' } }, 'ready'],
+    ['does not leave the chat blocked by a completed job without its encrypted result', { status: 'completed', output: { bytes: 1024, preview: '' } }, 'error'],
+  ])('resumePendingRequest %s', async (_name, job, status) => {
+    global.fetch = jest.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      text: async () => JSON.stringify({ jobId: 'job-1', requestId: 'req-1', userId: 'a'.repeat(64), chatId: 'generated-id-1', ...job }),
+    } as Response);
+    let latest: UseChatReturn | null = null;
+    function Harness() {
+      latest = useChat({ userId: 'a'.repeat(64), walletAddress: '0xabc', signMessage: async () => 'sig' });
+      return null;
+    }
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+    const outcome = latest!.resumePendingRequest({ requestId: 'req-1', chatId: latest!.chatId, resultEncryptionKey: 'one-time-key' });
+    await act(async () => {
+      if (status === 'ready') await expect(outcome).resolves.toMatchObject({ kind: 'completed' });
+      else await expect(outcome).rejects.toThrow('Encrypted result or recovery key is missing.');
+    });
+    expect(latest!.status).toBe(status);
+    expect(latest!.messages).toEqual([]);
+  });
+
+  it.each([
+    { error: 'Active subscription required.', code: 'SUBSCRIPTION_REQUIRED', subscription_required: true },
+    { limit_reached: true, timeUntilReset: 1000 },
+  ])('reports a prompt the server refused before running as not sent: %j', async (line) => {
+    mockStreamNdjson.mockImplementation(() => (async function* () {
+      yield line;
+    })());
+    let latest: UseChatReturn | null = null;
+    function Harness() {
+      latest = useChat({ userId: 'a'.repeat(64), walletAddress: '0xabc', signMessage: async () => 'sig' });
+      return null;
+    }
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+    const prompt = latest!.buildPromptRequest('Test prompt');
+    let result: unknown;
+    await act(async () => {
+      const sending = latest!.sendPromptRequest({
+        promptPayload: { ...prompt.promptPayload, piiDraftId: 'draft', piiApprovalToken: 'approved' },
+        userMessage: prompt.userMessage,
+      });
+      await jest.advanceTimersByTimeAsync(100);
+      result = await sending;
+    });
+    expect(result).toMatchObject({ mode: 'not_sent' });
   });
 
   it('resumePendingRequest finalizes immediately when the job snapshot is already completed', async () => {
@@ -687,7 +775,7 @@ describe('useChat stop behavior', () => {
     });
 
     mockStreamNdjson.mockImplementation((url: string) => {
-      if (url === 'https://tee.test/prompt') {
+      if (url === 'https://api.example.com/prompt') {
         return (async function* () {
           throw transportError;
         })();
@@ -738,7 +826,7 @@ describe('useChat stop behavior', () => {
     await act(async () => {
       try {
         const sendPromise = latest!.sendPromptRequest({
-          promptPayload: prompt.promptPayload,
+          promptPayload: { ...prompt.promptPayload, piiDraftId: 'draft', piiApprovalToken: 'approved' },
           userMessage: prompt.userMessage,
         });
 
@@ -793,10 +881,10 @@ describe('useChat stop behavior', () => {
     });
 
     expect(prompt.promptPayload.message.content).toBe('[csv attachment]');
-    expect(prompt.promptPayload.privacyMode).toBe('legacy_plaintext');
+    expect(prompt.promptPayload.privacyMode).toBe('confidential_compute');
     expect(prompt.promptPayload.csvs).toEqual([
       {
-        fileName: 'contacts.csv',
+        fileName: 'table-1.csv',
         text: 'name,email\nAda,ada@example.com',
         rowCount: 2,
         columnCount: 2,

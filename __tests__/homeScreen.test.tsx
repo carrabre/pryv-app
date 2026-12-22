@@ -67,7 +67,9 @@ describe('HomeScreen', () => {
     });
 
     expect(replace).toHaveBeenCalledWith('/');
-    expect(tree!.root.findAllByType('AuthSheet' as unknown as React.ElementType)).toHaveLength(0);
+    expect(
+      tree!.root.findAllByType('AuthSheet' as unknown as React.ElementType)
+    ).toHaveLength(0);
 
     const fullScreenPressable = tree!.root.findByProps({ accessibilityLabel: 'Open sign in' });
 

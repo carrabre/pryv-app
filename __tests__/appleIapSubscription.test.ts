@@ -186,7 +186,7 @@ describe('apple IAP subscription helpers', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
-    process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.pryv.ai';
+    process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.example.com';
     delete process.env.EXPO_PUBLIC_APPLE_IAP_ALLOW_LOCAL_BACKEND;
     delete process.env.EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW;
     latestHookState = null;
@@ -236,7 +236,7 @@ describe('apple IAP subscription helpers', () => {
       updated_at: 2,
     } as never);
     mockCreateStripePortalSession.mockResolvedValue(
-      'https://billing.stripe.com/session/test' as never
+      'https://api.example.com/session/test' as never
     );
     mockOpenBrowserAsync.mockResolvedValue({ type: 'dismiss' } as never);
   });
@@ -1258,7 +1258,7 @@ describe('apple IAP subscription helpers', () => {
       returnUrl: STRIPE_PORTAL_RETURN_URL,
     });
     expect(mockOpenBrowserAsync).toHaveBeenCalledWith(
-      'https://billing.stripe.com/session/test',
+      'https://api.example.com/session/test',
       { dismissButtonStyle: 'close' }
     );
     expect(mockDeepLinkToSubscriptions).not.toHaveBeenCalled();
@@ -1321,6 +1321,45 @@ describe('apple IAP subscription helpers', () => {
     expect(latestHookState?.subscription?.hasSubscription).toBe(true);
     expect(latestHookState?.subscription?.provider).toBe('stripe');
     expect(latestHookState?.subscription?.tier).toBe('basic');
+
+    act(() => {
+      tree!.unmount();
+    });
+  });
+
+  it.each(['purchase', 'restore'])('verifies a %s by a user whose Stripe plan ended', async (action) => {
+    mockFetchSubscriptionStatus.mockResolvedValue({
+      ...baseEntitlement,
+      provider: 'stripe',
+      status: 'canceled',
+      tier: 'basic',
+      subscription_id: 'sub_old',
+      updated_at: 2,
+    } as never);
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(React.createElement(HookHarness));
+    });
+    await flushEffects();
+
+    if (action === 'restore') {
+      mockGetAvailablePurchases.mockResolvedValue([purchase] as never);
+      await act(async () => {
+        await latestHookState!.restorePurchases!();
+      });
+    } else {
+      let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+      await act(async () => {
+        subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await mockPurchaseUpdatedCallback!(purchase as any);
+        await subscribePromise;
+      });
+    }
+    expect(mockVerifyApplePurchase).toHaveBeenCalledTimes(1);
 
     act(() => {
       tree!.unmount();

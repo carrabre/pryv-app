@@ -6,25 +6,31 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { buildTeeEnclaveUrl } from '@/constants/api';
 import {
-  attachWalletQueryAuth,
   buildAuthMessage,
   buildWalletAuthHeaders,
 } from '@/utils/api';
 import type { PiiSegment } from '@/utils/piiSegments';
 import { useAccount } from '@/providers/AccountProvider';
 import { createOfflineBackup } from '@/lib/chat/recoveryBackup';
+import { bindAuthMessageToBody, EXPORT_PAGE_SIZE, readExportPages, StorageApiError } from '@/lib/chat/accountKeys';
+import { isVerifiedOnlyBuild, LEGACY_CHATS_NEED_MIGRATION, verifiedOnlyActivationAllowed } from '@/lib/pii/inferencePolicy';
+import { getChatKeyring, invalidateChatKeyring, STORAGE_UPGRADED_MESSAGE } from '@/lib/chat/accountKeysClient';
 import { resolveMobileChatReadAuthState } from '@/lib/chat/authReadiness';
 import {
   buildEncryptedChatSnapshotMessages,
   computeNextRevision,
   createHistoryTitleFromMessages,
   decryptChatDocument,
+  isAccountFormatDocument,
   isChatDocumentVersionV2,
   decryptChatHistoryDocument,
   encryptChatDocument,
   encryptChatHistoryDocument,
-  getUserWrapKey,
+  mergeChatMessagesById,
   mergeChatPiiParameters,
+  storedRevision,
+  type ChatKeyring,
+  type PlainChatMessage,
   type EncryptedChatSnapshotMessage,
   type EncryptedChatDocumentV2,
   type EncryptedChatHistoryDocumentV2,
@@ -89,6 +95,12 @@ export interface SaveEncryptedChatSnapshotInput {
   title?: string;
   parentChatId?: string | null;
   branchedFromMessageId?: string | null;
+  // The answer was stopped. Nothing is saved if that would delete stored messages, as after an edit:
+  // the turns that an edited question replaces stay stored until it has a complete answer.
+  onlyAdds?: boolean;
+  // When the request behind this save started (defaults to the submitted message's createdAt):
+  // a save for a request older than "Delete all chats" is skipped.
+  startedAt?: number;
 }
 
 export interface UseChatHistoryReturn {
@@ -97,7 +109,8 @@ export interface UseChatHistoryReturn {
   error: string | null;
   encryptedChatV2Enabled: boolean;
   fetchChatHistory: (userId: string, options?: { force?: boolean }) => Promise<void>;
-  fetchChat: (userId: string, chatId: string) => Promise<ChatPayload | null>;
+  /** Null when the chat could not be read. `onNotStored` runs when the server has no such chat. */
+  fetchChat: (userId: string, chatId: string, onNotStored?: () => void) => Promise<ChatPayload | null>;
   setChatPinned: (userId: string, chatId: string, pinned: boolean) => Promise<PinResult>;
   deleteChat: (userId: string, chatId: string) => Promise<void>;
   deleteAllChats: (userId: string) => Promise<void>;
@@ -138,13 +151,6 @@ const withTimeout = async <T,>(promise: Promise<T>, timeoutMs: number, message: 
       clearTimeout(timeoutId);
     }
   }
-};
-
-const shortId = (value?: string | null): string | undefined => {
-  if (!value) {
-    return undefined;
-  }
-  return value.length > 12 ? `${value.slice(0, 8)}...${value.slice(-4)}` : value;
 };
 
 export interface PinResult {
@@ -269,6 +275,50 @@ const resolveApiErrorMessage = (responseText: string, fallback: string): string 
   }
 };
 
+// Storage refusals keep their status and code. When the storage epoch changed on another device
+// (426 UPGRADE_REQUIRED, ACCOUNT_KEYS_NOT_ACTIVE, ACCOUNT_KEY_MISMATCH), drop the cached epoch.
+const storageError = (userId: string, status: number, responseText: string, fallback: string) => {
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (JSON.parse(responseText) as Record<string, unknown> | null) ?? {};
+  } catch {}
+  const { error: _error, code, ...details } = payload;
+  const resolvedCode = typeof code === 'string' ? code : null;
+  if (status === 426 || resolvedCode?.startsWith('ACCOUNT_KEY')) invalidateChatKeyring(userId);
+  // A rate limit (429 RATE_LIMITED) says how long to wait: show it.
+  const wait = Math.max(Math.ceil(Number(details.retryAfter)) || 1, 1);
+  const message = status === 426
+    ? STORAGE_UPGRADED_MESSAGE
+    : status === 429
+      ? `Chat storage is busy. Try again in ${wait} s.`
+      : resolveApiErrorMessage(responseText, fallback);
+  return new StorageApiError(message, status, resolvedCode, details);
+};
+
+const isRevisionConflict = (error: unknown) => error instanceof StorageApiError && error.code === 'REVISION_CONFLICT';
+
+// Write once more in the format a changed storage epoch requires.
+const isStorageEpochChange = (error: unknown) =>
+  error instanceof StorageApiError && (error.status === 426 || !!error.code?.startsWith('ACCOUNT_KEY'));
+
+// The stored revision a chat's in-memory messages were loaded from (or last written at), with the
+// fields a save keeps. `held`: ids of messages this session loaded or wrote, so a message it later
+// drops was deleted or edited away here and is never merged back. `carried`: messages another
+// device stored that this session does not show, kept in its later saves. `savedIds`: ids in the
+// stored copy. `accountFormat`: the chat was seen in account format, so a legacy-format copy is a
+// downgrade.
+type LoadedChat = {
+  revision: number;
+  createdAt: number;
+  parentChatId: string | null;
+  branchedFromMessageId: string | null;
+  held?: Set<string>;
+  carried?: PlainChatMessage[];
+  carriedPii?: Record<string, string>;
+  savedIds?: Set<string>;
+  accountFormat?: boolean;
+};
+
 const normalizeLegacyChatDocument = (raw: any, chatId: string): PlainChatDocumentV2 => {
   const createdAt = normalizeTimestamp(raw?.createdAt ?? raw?.created_at) || Date.now();
   const updatedAt =
@@ -346,6 +396,10 @@ export function useChatHistory(
     Record<string, Record<string, PiiSegment[]>>
   >({});
   const historyRequestRef = useRef<Promise<void> | null>(null);
+  const loadedChatsRef = useRef(new Map<string, LoadedChat>());
+  // Deleted in this session: a save landing later would upload them again.
+  const deletedChatIdsRef = useRef(new Set<string>());
+  const deletedAllAtRef = useRef(0);
   const lastFetchedUserRef = useRef<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
   const activeUserRef = useRef<string | null>(userId || null);
@@ -363,8 +417,9 @@ export function useChatHistory(
     Boolean(signMessage) &&
     Boolean(isEncryptedChatWalletSupported) &&
     Boolean(canSignAuthenticatedRequests);
+  // Verified-only builds require encrypted chat V2 and never use legacy plaintext chat routes.
   const encryptedChatV2Enabled =
-    forceEncryptedMode || serverEncryptedChatV2Enabled || canUseEncryptedChatV2;
+    isVerifiedOnlyBuild() || forceEncryptedMode || serverEncryptedChatV2Enabled || canUseEncryptedChatV2;
   const readAuthDecision = useMemo(
     () =>
       resolveMobileChatReadAuthState({
@@ -391,7 +446,7 @@ export function useChatHistory(
       return;
     }
     if (!isEncryptedChatWalletSupported) {
-      throw new Error('Encrypted chat currently requires your Pryv thirdweb in-app wallet.');
+      throw new Error('Sign in again to use encrypted chat.');
     }
   }, [encryptedChatV2Enabled, isEncryptedChatWalletSupported]);
   activeUserRef.current = userId || null;
@@ -409,6 +464,9 @@ export function useChatHistory(
     }
     lastResetContextRef.current = nextContext;
     historyRequestRef.current = null;
+    loadedChatsRef.current.clear();
+    deletedChatIdsRef.current.clear();
+    deletedAllAtRef.current = 0;
     lastFetchedUserRef.current = null;
     lastFetchedAtRef.current = 0;
     setChatHistory([]);
@@ -473,13 +531,14 @@ export function useChatHistory(
     [piiSegmentsByChatId]
   );
 
+  // `boundBody`: the exact body bytes a body-bound action signs (docs/ACCOUNT_KEYS.md section 9).
   const buildSignedHeaders = useCallback(
-    async (action: string) => {
+    async (action: string, boundBody?: string) => {
       const resolvedWalletAddress = walletAddress?.trim();
       if (!resolvedWalletAddress || !signMessage) {
         throw new Error('Wallet signing is not available');
       }
-      const authMessage = buildAuthMessage(action);
+      const authMessage = boundBody === undefined ? buildAuthMessage(action) : bindAuthMessageToBody(buildAuthMessage(action), boundBody);
       const signature = await withTimeout(
         signMessage(authMessage),
         AUTH_SIGNATURE_TIMEOUT_MS,
@@ -513,12 +572,6 @@ export function useChatHistory(
       Object.entries(query).forEach(([key, value]) => {
         requestUrl.searchParams.set(key, value);
       });
-      attachWalletQueryAuth(
-        requestUrl,
-        signed.walletAddress,
-        signed.authMessage,
-        signed.signature
-      );
       return {
         url: requestUrl.toString(),
         headers: signed.headers,
@@ -527,57 +580,43 @@ export function useChatHistory(
     [buildSignedHeaders]
   );
 
-  const getWrapKey = useCallback(async (resolvedUserId: string) => {
+  // Keys for both storage formats (docs/ACCOUNT_KEYS.md section 11): the device wrap key before
+  // commit, the account key once a manifest exists, and the format writes must use.
+  const getWrapKey = useCallback(async (resolvedUserId: string): Promise<ChatKeyring> => {
     ensureEncryptedChatWalletSupported();
     const resolvedWalletAddress = walletAddress?.trim();
     if (!resolvedWalletAddress || !signMessage) {
       throw new Error('Wallet signing is not available');
     }
-    console.info('[ChatHistory] encrypted wrap key requested', {
-      userId: shortId(resolvedUserId),
-      walletAddress: shortId(resolvedWalletAddress),
-    });
+    if (__DEV__) console.info('[ChatHistory] encrypted wrap key requested');
     try {
-      const wrapKey = await getUserWrapKey({
+      const keyring = await getChatKeyring({
         walletAddress: resolvedWalletAddress,
         userHash: resolvedUserId,
         signMessage: async (message: string) => {
-          console.info('[ChatHistory] encrypted key signature requested', {
-            userId: shortId(resolvedUserId),
-            walletAddress: shortId(resolvedWalletAddress),
-          });
+          if (__DEV__) console.info('[ChatHistory] encrypted key signature requested');
           const signature = await withTimeout(
             signMessage(message),
             ENCRYPTED_KEY_SIGNATURE_TIMEOUT_MS,
             'Approve the encrypted chat key signature prompt to sync encrypted chats.'
           );
-          console.info('[ChatHistory] encrypted key signature completed', {
-            userId: shortId(resolvedUserId),
-            walletAddress: shortId(resolvedWalletAddress),
-          });
+          if (__DEV__) console.info('[ChatHistory] encrypted key signature completed');
           return signature;
         },
       });
-      console.info('[ChatHistory] encrypted wrap key ready', {
-        userId: shortId(resolvedUserId),
-        walletAddress: shortId(resolvedWalletAddress),
-      });
-      return wrapKey;
+      if (__DEV__) console.info('[ChatHistory] encrypted wrap key ready');
+      return keyring;
     } catch (err: any) {
-      console.warn('[ChatHistory] encrypted wrap key failed', {
-        userId: shortId(resolvedUserId),
-        walletAddress: shortId(resolvedWalletAddress),
-        message: err instanceof Error ? err.message : 'Unknown encrypted key signature error',
-      });
+      if (__DEV__) console.warn('[ChatHistory] encrypted wrap key failed');
       throw err;
     }
   }, [ensureEncryptedChatWalletSupported, signMessage, walletAddress]);
 
   const fetchEncryptedHistoryDocument = useCallback(
-    async (resolvedUserId: string): Promise<EncryptedChatHistoryDocumentV2 | null> => {
+    async (resolvedUserId: string, fresh = false): Promise<EncryptedChatHistoryDocumentV2 | null> => {
       const { url, headers } = await buildSignedQueryUrl(
         '/v2/chat-history',
-        { userId: resolvedUserId },
+        { userId: resolvedUserId, ...(fresh ? { fresh: '1' } : {}) },
         'chat_history_read'
       );
       const res = await fetch(url, {
@@ -585,26 +624,16 @@ export function useChatHistory(
         headers,
       });
       if (res.status === 404) {
-        console.info('[ChatHistory] encrypted history not found', {
-          userId: shortId(resolvedUserId),
-          status: res.status,
-        });
+        if (__DEV__) console.info('[ChatHistory] encrypted history not found');
         return null;
       }
       const responseText = await res.text();
       if (!res.ok) {
-        console.warn('[ChatHistory] encrypted history read failed', {
-          userId: shortId(resolvedUserId),
-          status: res.status,
-          message: resolveApiErrorMessage(responseText, `Failed to load encrypted chat history (${res.status})`),
-        });
+        if (__DEV__) console.warn('[ChatHistory] encrypted history read failed');
         throw new Error(resolveApiErrorMessage(responseText, `Failed to load encrypted chat history (${res.status})`));
       }
       const payload = JSON.parse(responseText) as { document?: EncryptedChatHistoryDocumentV2 };
-      console.info('[ChatHistory] encrypted history loaded', {
-        userId: shortId(resolvedUserId),
-        hasDocument: Boolean(payload.document),
-      });
+      if (__DEV__) console.info('[ChatHistory] encrypted history loaded');
       if (!payload.document || !isChatDocumentVersionV2(payload.document.version) || !Array.isArray(payload.document.items)) {
         throw new Error('Invalid encrypted history response.');
       }
@@ -614,10 +643,10 @@ export function useChatHistory(
   );
 
   const fetchEncryptedChatDocument = useCallback(
-    async (resolvedUserId: string, chatId: string): Promise<EncryptedChatDocumentV2 | null> => {
+    async (resolvedUserId: string, chatId: string, fresh = false): Promise<EncryptedChatDocumentV2 | null> => {
       const { url, headers } = await buildSignedQueryUrl(
         '/v2/chat',
-        { userId: resolvedUserId, chatId },
+        { userId: resolvedUserId, chatId, ...(fresh ? { fresh: '1' } : {}) },
         'chat_read'
       );
       const res = await fetch(url, {
@@ -641,53 +670,35 @@ export function useChatHistory(
   );
 
   const putEncryptedChatDocument = useCallback(
-    async (resolvedUserId: string, chatId: string, document: EncryptedChatDocumentV2) => {
+    async (resolvedUserId: string, chatId: string, document: EncryptedChatDocumentV2, expectedRevision: number) => {
       const url = buildTeeEnclaveUrl('/v2/chat');
       if (!url) {
         throw new Error('TEE enclave URL not configured');
       }
-      const signed = await buildSignedHeaders('chat_write');
-      const res = await fetch(url, {
-        method: 'PUT',
-        headers: signed.headers,
-        body: JSON.stringify({
-          userId: resolvedUserId,
-          chatId,
-          document,
-          walletAddress: signed.walletAddress,
-          authMessage: signed.authMessage,
-          signature: signed.signature,
-        }),
-      });
+      // Body-bound: the signature covers these exact bytes; the wallet auth goes in headers.
+      const body = JSON.stringify({ userId: resolvedUserId, chatId, document, expectedRevision });
+      const signed = await buildSignedHeaders('chat_write', body);
+      const res = await fetch(url, { method: 'PUT', headers: signed.headers, body });
       const responseText = await res.text();
       if (!res.ok) {
-        throw new Error(resolveApiErrorMessage(responseText, `Failed to save encrypted chat (${res.status})`));
+        throw storageError(resolvedUserId, res.status, responseText, `Failed to save encrypted chat (${res.status})`);
       }
     },
     [buildSignedHeaders]
   );
 
   const putEncryptedHistoryDocument = useCallback(
-    async (resolvedUserId: string, document: EncryptedChatHistoryDocumentV2) => {
+    async (resolvedUserId: string, document: EncryptedChatHistoryDocumentV2, expectedRevision: number) => {
       const url = buildTeeEnclaveUrl('/v2/chat-history');
       if (!url) {
         throw new Error('TEE enclave URL not configured');
       }
-      const signed = await buildSignedHeaders('chat_history_write');
-      const res = await fetch(url, {
-        method: 'PUT',
-        headers: signed.headers,
-        body: JSON.stringify({
-          userId: resolvedUserId,
-          document,
-          walletAddress: signed.walletAddress,
-          authMessage: signed.authMessage,
-          signature: signed.signature,
-        }),
-      });
+      const body = JSON.stringify({ userId: resolvedUserId, document, expectedRevision });
+      const signed = await buildSignedHeaders('chat_history_write', body);
+      const res = await fetch(url, { method: 'PUT', headers: signed.headers, body });
       const responseText = await res.text();
       if (!res.ok) {
-        throw new Error(resolveApiErrorMessage(responseText, `Failed to save encrypted chat history (${res.status})`));
+        throw storageError(resolvedUserId, res.status, responseText, `Failed to save encrypted chat history (${res.status})`);
       }
     },
     [buildSignedHeaders]
@@ -699,17 +710,9 @@ export function useChatHistory(
       if (!url) {
         throw new Error('TEE enclave URL not configured');
       }
-      const signed = await buildSignedHeaders('chat_history_write');
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: signed.headers,
-        body: JSON.stringify({
-          userId: resolvedUserId,
-          walletAddress: signed.walletAddress,
-          authMessage: signed.authMessage,
-          signature: signed.signature,
-        }),
-      });
+      const body = JSON.stringify({ userId: resolvedUserId });
+      const signed = await buildSignedHeaders('chat_mode_activate', body);
+      const res = await fetch(url, { method: 'POST', headers: signed.headers, body });
       const responseText = await res.text();
       if (!res.ok) {
         throw new Error(resolveApiErrorMessage(responseText, `Failed to activate encrypted chat mode (${res.status})`));
@@ -720,8 +723,11 @@ export function useChatHistory(
     [buildSignedHeaders, refreshUser]
   );
 
+  // Verified-only builds never request legacy plaintext chats: a verified-only TEE refuses the
+  // routes, and history loading must not fail on them. There are none to read there.
   const fetchLegacyChatHistoryOnly = useCallback(
     async (resolvedUserId: string): Promise<ChatSummary[]> => {
+      if (isVerifiedOnlyBuild()) return [];
       const { url, headers } = await buildSignedQueryUrl(
         '/chat-history',
         { userId: resolvedUserId, legacyMigration: '1' },
@@ -734,11 +740,7 @@ export function useChatHistory(
       const responseText = await res.text();
       if (!res.ok) {
         const errorMessage = `Failed to load legacy chat history (${res.status})`;
-        console.warn('[ChatHistory] legacy history read failed', {
-          userId: shortId(resolvedUserId),
-          status: res.status,
-          message: resolveApiErrorMessage(responseText, errorMessage),
-        });
+        if (__DEV__) console.warn('[ChatHistory] legacy history read failed');
         throw new Error(errorMessage);
       }
       const data = JSON.parse(responseText) as any[];
@@ -777,10 +779,7 @@ export function useChatHistory(
           pinnedAt: isPinned && normalizedPinnedAt > 0 ? normalizedPinnedAt : null,
         } satisfies ChatSummary;
       });
-      console.info('[ChatHistory] legacy history loaded', {
-        userId: shortId(resolvedUserId),
-        count: normalized.length,
-      });
+      if (__DEV__) console.info('[ChatHistory] legacy history loaded');
       return normalized;
     },
     [buildSignedQueryUrl]
@@ -788,6 +787,7 @@ export function useChatHistory(
 
   const fetchLegacyChatOnly = useCallback(
     async (resolvedUserId: string, chatId: string): Promise<ChatPayload | null> => {
+      if (isVerifiedOnlyBuild()) return null;
       const { url, headers } = await buildSignedQueryUrl(
         '/chat',
         { userId: resolvedUserId, chatId, legacyMigration: '1' },
@@ -837,15 +837,29 @@ export function useChatHistory(
     async (resolvedUserId: string): Promise<boolean> => {
       const existingPromise = encryptedMigrationPromisesByUser.get(resolvedUserId);
       if (existingPromise) {
-        console.info('[ChatHistory] migration already running; waiting for existing migration', {
-          userId: shortId(resolvedUserId),
-        });
+        if (__DEV__) console.info('[ChatHistory] migration already running; waiting for existing migration');
         return existingPromise;
       }
 
       const basePromise = (async () => {
+        // Verified-only builds never read legacy plaintext chats (they are unavailable there). They
+        // activate encrypted chat V2 when history first loads, before the first prompt, and only
+        // when no legacy chats remain: activation must not strand them.
+        if (isVerifiedOnlyBuild()) {
+          if (!serverEncryptedChatV2Enabled) {
+            if (!verifiedOnlyActivationAllowed(user)) throw new Error(LEGACY_CHATS_NEED_MIGRATION);
+            await activateEncryptedMode(resolvedUserId);
+          }
+          setForceEncryptedMode(true);
+          return true;
+        }
+        // Without the user record the server's encrypted-chat flag is unknown: an account is
+        // encrypted-only once the flag was ever set, so nothing legacy is read or migrated.
+        if (!user) throw new Error('Account details are unavailable. Try again.');
+        // /user reports the enforced encrypted-only state. Once it is on, only the V2 paths are
+        // used: nothing legacy is read or migrated, so chats deleted in V2 never come back.
+        if (serverEncryptedChatV2Enabled) return true;
         const existingEncrypted = await fetchEncryptedHistoryDocument(resolvedUserId);
-        if (existingEncrypted && serverEncryptedChatV2Enabled) return true;
         const legacyHistory = await fetchLegacyChatHistoryOnly(resolvedUserId);
         if (existingEncrypted) {
           const wrapKey = await getWrapKey(resolvedUserId);
@@ -857,7 +871,7 @@ export function useChatHistory(
           for (const chatId of ids) {
             const chat = await fetchEncryptedChatDocument(resolvedUserId, chatId);
             if (!chat || chat.chatId !== chatId) throw new Error('Encrypted chat is missing.');
-            const copy = decryptChatDocument(chat, wrapKey);
+            const copy = decryptChatDocument(chat, wrapKey, chatId);
             if (legacyHistory.some((item) => item.id === chatId)) {
               const raw = await fetchLegacyChatOnly(resolvedUserId, chatId);
               if (!raw) throw new Error('Cannot verify legacy chat.');
@@ -877,31 +891,21 @@ export function useChatHistory(
           return true;
         }
         if (!legacyHistory.length) {
-          console.info('[ChatHistory] migration skipped; no legacy history', {
-            userId: shortId(resolvedUserId),
-          });
+          if (__DEV__) console.info('[ChatHistory] migration skipped; no legacy history');
           setForceEncryptedMode(true);
           if (!serverEncryptedChatV2Enabled) {
             await activateEncryptedMode(resolvedUserId);
           }
           return true;
         }
-        console.info('[ChatHistory] migrating legacy history to encrypted storage', {
-          userId: shortId(resolvedUserId),
-          count: legacyHistory.length,
-        });
+        if (__DEV__) console.info('[ChatHistory] migrating legacy history to encrypted storage');
 
         const wrapKey = await getWrapKey(resolvedUserId);
         const encryptedHistoryItems: PlainChatHistoryDocumentV2['items'] = [];
 
-        for (const [index, legacySummary] of legacyHistory.entries()) {
+        for (const legacySummary of legacyHistory) {
           try {
-            console.info('[ChatHistory] loading legacy chat for encrypted migration', {
-              userId: shortId(resolvedUserId),
-              chatId: shortId(legacySummary.id),
-              index: index + 1,
-              total: legacyHistory.length,
-            });
+            if (__DEV__) console.info('[ChatHistory] loading legacy chat for encrypted migration');
             const legacyChat = await fetchLegacyChatOnly(resolvedUserId, legacySummary.id);
             if (!legacyChat) {
               throw new Error('A chat listed in history could not be read. Migration paused.');
@@ -912,11 +916,11 @@ export function useChatHistory(
               await putEncryptedChatDocument(resolvedUserId, legacySummary.id, encryptChatDocument({
                 ...normalizedLegacyChat,
                 userWrapKey: wrapKey,
-              }));
+              }), 0);
               stored = await fetchEncryptedChatDocument(resolvedUserId, legacySummary.id);
             }
             if (!stored || stored.chatId !== legacySummary.id) throw new Error('Encrypted copy is missing.');
-            const copy = decryptChatDocument(stored, wrapKey);
+            const copy = decryptChatDocument(stored, wrapKey, legacySummary.id);
             if (JSON.stringify(copy.messages) !== JSON.stringify(normalizedLegacyChat.messages) ||
                 JSON.stringify(copy.piiParameters) !== JSON.stringify(normalizedLegacyChat.piiParameters)) {
               throw new Error('Encrypted chat copy differs from the source. Migration paused.');
@@ -931,20 +935,9 @@ export function useChatHistory(
               isPinned: Boolean(legacySummary.isPinned),
               pinnedAt: legacySummary.isPinned ? legacySummary.pinnedAt ?? null : null,
             });
-            console.info('[ChatHistory] migrated legacy chat to encrypted storage', {
-              userId: shortId(resolvedUserId),
-              chatId: shortId(legacySummary.id),
-              index: index + 1,
-              total: legacyHistory.length,
-            });
+            if (__DEV__) console.info('[ChatHistory] migrated legacy chat to encrypted storage');
           } catch (err: any) {
-            console.warn('[ChatHistory] encrypted migration chat copy failed', {
-              userId: shortId(resolvedUserId),
-              chatId: shortId(legacySummary.id),
-              index: index + 1,
-              total: legacyHistory.length,
-              message: err instanceof Error ? err.message : 'Unknown encrypted migration error',
-            });
+            if (__DEV__) console.warn('[ChatHistory] encrypted migration chat copy failed');
             throw err;
           }
         }
@@ -954,10 +947,7 @@ export function useChatHistory(
         }
 
         const now = Date.now();
-        console.info('[ChatHistory] writing encrypted history index', {
-          userId: shortId(resolvedUserId),
-          count: encryptedHistoryItems.length,
-        });
+        if (__DEV__) console.info('[ChatHistory] writing encrypted history index');
         await putEncryptedHistoryDocument(
           resolvedUserId,
           encryptChatHistoryDocument({
@@ -966,13 +956,11 @@ export function useChatHistory(
             updatedAt: Math.max(...encryptedHistoryItems.map((item) => item.updatedAt), now),
             items: encryptedHistoryItems,
             userWrapKey: wrapKey,
-          })
+          }),
+          0
         );
 
-        console.info('[ChatHistory] verifying encrypted migration', {
-          userId: shortId(resolvedUserId),
-          count: encryptedHistoryItems.length,
-        });
+        if (__DEV__) console.info('[ChatHistory] verifying encrypted migration');
         const verifiedHistory = await fetchEncryptedHistoryDocument(resolvedUserId);
         if (!verifiedHistory) {
           throw new Error('Encrypted chat history verification failed');
@@ -990,10 +978,7 @@ export function useChatHistory(
           throw new Error('Legacy history changed during verification. Migration paused.');
         }
         await activateEncryptedMode(resolvedUserId);
-        console.info('[ChatHistory] encrypted migration completed', {
-          userId: shortId(resolvedUserId),
-          count: encryptedHistoryItems.length,
-        });
+        if (__DEV__) console.info('[ChatHistory] encrypted migration completed');
         return true;
       })();
 
@@ -1016,10 +1001,11 @@ export function useChatHistory(
       putEncryptedChatDocument,
       putEncryptedHistoryDocument,
       serverEncryptedChatV2Enabled,
+      user,
     ]
   );
 
-  const saveEncryptedChatSnapshot = useCallback(
+  const saveEncryptedChatSnapshotOnce = useCallback(
     async ({
       userId: resolvedUserId,
       chatId,
@@ -1030,21 +1016,23 @@ export function useChatHistory(
       title,
       parentChatId,
       branchedFromMessageId,
+      onlyAdds,
     }: SaveEncryptedChatSnapshotInput) => {
       if (!serverEncryptedChatV2Enabled) await migrateLegacyChatsIfNeeded(resolvedUserId);
+      // Text from a sealed reply that broke off is shown as incomplete and never saved.
+      const persistable = (message?: { metadata?: Record<string, any> } | null) =>
+        !message?.metadata?.localOnly && !message?.metadata?.incomplete;
+      const savedBaseMessages = baseMessages?.filter(persistable);
+      const savedMessages = messages?.filter(persistable);
       const wrapKey = await getWrapKey(resolvedUserId);
-      const existingEncryptedChat = await fetchEncryptedChatDocument(resolvedUserId, chatId);
-      const existingDecryptedChat = existingEncryptedChat
-        ? decryptChatDocument(existingEncryptedChat, wrapKey)
-        : null;
       const filteredMessages: EncryptedChatSnapshotMessage[] =
-        submittedUserMessage && completedAssistantMessage
+        submittedUserMessage && completedAssistantMessage && persistable(completedAssistantMessage)
           ? buildEncryptedChatSnapshotMessages({
-              baseMessages: baseMessages ?? messages ?? [],
+              baseMessages: savedBaseMessages ?? savedMessages ?? [],
               submittedUserMessage,
               completedAssistantMessage,
             })
-          : (messages ?? [])
+          : (savedMessages ?? [])
               .filter((message) => message.role === 'user' || message.role === 'assistant')
               .map((message) => ({
                 id: message.id,
@@ -1063,63 +1051,154 @@ export function useChatHistory(
 
       const now = Date.now();
       const resolvedTitle = title || createHistoryTitleFromMessages(filteredMessages);
-      const encryptedChat = encryptChatDocument({
-        chatId,
-        revision: computeNextRevision(existingDecryptedChat?.revision),
-        createdAt: existingDecryptedChat?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
-        updatedAt: filteredMessages[filteredMessages.length - 1]?.createdAt ?? now,
-        parentChatId: parentChatId ?? existingDecryptedChat?.parentChatId ?? null,
-        branchedFromMessageId:
-          branchedFromMessageId ?? existingDecryptedChat?.branchedFromMessageId ?? null,
-        messages: filteredMessages,
-        piiParameters: mergeChatPiiParameters(filteredMessages),
-        userWrapKey: wrapKey,
-      });
-      await putEncryptedChatDocument(resolvedUserId, chatId, encryptedChat);
-
-      const existingHistoryDocument = await fetchEncryptedHistoryDocument(resolvedUserId);
-      const existingHistory = existingHistoryDocument
-        ? decryptChatHistoryDocument(existingHistoryDocument, wrapKey)
-        : {
-            revision: 0,
-            createdAt: filteredMessages[0]?.createdAt ?? now,
-            updatedAt: now,
-            items: [],
-          };
-      const existingHistoryItem = existingHistory.items.find((item) => item.id === chatId);
-      const nextHistory: PlainChatHistoryDocumentV2 = {
-        revision: computeNextRevision(existingHistory.revision),
-        createdAt: existingHistory.createdAt || now,
-        updatedAt: now,
-        items: sortChatHistory([
-          ...existingHistory.items.filter((item) => item.id !== chatId),
-          {
-            id: chatId,
-            title: resolvedTitle,
-            createdAt: existingHistoryItem?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
-            updatedAt: now,
-            parentChatId: parentChatId ?? existingHistoryItem?.parentChatId ?? null,
-            branchedFromMessageId:
-              branchedFromMessageId ?? existingHistoryItem?.branchedFromMessageId ?? null,
-            isPinned: existingHistoryItem?.isPinned ?? false,
-            pinnedAt: existingHistoryItem?.isPinned ? existingHistoryItem?.pinnedAt ?? null : null,
-          },
-        ]) as PlainChatHistoryDocumentV2['items'],
-      };
-      await putEncryptedHistoryDocument(
-        resolvedUserId,
-        encryptChatHistoryDocument({
-          ...nextHistory,
+      const localPii = mergeChatPiiParameters(filteredMessages);
+      const buildChat = (chatMessages: PlainChatMessage[], piiParameters: Record<string, string>, expectedRevision: number, base: LoadedChat) =>
+        encryptChatDocument({
+          chatId,
+          revision: computeNextRevision(expectedRevision),
+          createdAt: base.createdAt,
+          updatedAt: filteredMessages[filteredMessages.length - 1]?.createdAt ?? now,
+          parentChatId: base.parentChatId,
+          branchedFromMessageId: base.branchedFromMessageId,
+          messages: chatMessages,
+          piiParameters,
           userWrapKey: wrapKey,
-        })
-      );
+        });
+      // Conditional on the revision these messages were loaded from (0: never stored, a branch
+      // for example), not on a read taken just before writing, so a save from another device is
+      // merged instead of overwritten (docs/ACCOUNT_KEYS.md section 11).
+      const loaded = loadedChatsRef.current.get(chatId);
+      const base: LoadedChat = {
+        revision: loaded?.revision ?? 0,
+        createdAt: loaded?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
+        parentChatId: parentChatId ?? loaded?.parentChatId ?? null,
+        branchedFromMessageId: branchedFromMessageId ?? loaded?.branchedFromMessageId ?? null,
+      };
+      const localIds = new Set(filteredMessages.map((message) => message.id));
+      // Held by this session and gone from its messages: deleted or edited away here.
+      const removed = new Set([...(loaded?.held ?? [])].filter((id) => !localIds.has(id)));
+      const held = new Set([...(loaded?.held ?? []), ...localIds]);
+      const carried = (loaded?.carried ?? []).filter((message) => !localIds.has(message.id) && !removed.has(message.id));
+      const savedIds = new Set([...carried.map((message) => message.id), ...localIds]);
+      if (onlyAdds && [...(loaded?.savedIds ?? [])].some((id) => !savedIds.has(id))) return;
+      const writesAccount = wrapKey.writeFormat === 'account';
+      try {
+        await putEncryptedChatDocument(
+          resolvedUserId,
+          chatId,
+          buildChat(mergeChatMessagesById<PlainChatMessage>(carried, filteredMessages), { ...loaded?.carriedPii, ...localPii }, base.revision, base),
+          base.revision
+        );
+        loadedChatsRef.current.set(chatId, {
+          ...base,
+          revision: computeNextRevision(base.revision),
+          held,
+          carried,
+          carriedPii: loaded?.carriedPii,
+          savedIds,
+          accountFormat: Boolean(loaded?.accountFormat) || writesAccount,
+        });
+      } catch (error) {
+        if (!isRevisionConflict(error)) throw error;
+        // Read past the server caches, merge by message id (the local copy wins) and retry once.
+        const latest = await fetchEncryptedChatDocument(resolvedUserId, chatId, true);
+        const expected = storedRevision(latest);
+        // A real conflict means storage moved past the revision this session loaded or wrote. An
+        // older or equal one (a forged 409, a stale or replayed copy), or a wallet-format copy of
+        // a chat seen in account format, is merged with nothing.
+        if (loaded && expected <= loaded.revision) {
+          throw new Error('Chat storage answered with an older copy of this chat. Nothing was saved. Try again.');
+        }
+        if (loaded?.accountFormat && latest && !isAccountFormatDocument(latest)) {
+          throw new Error('Chat storage answered with this chat in the older wallet format. Nothing was saved.');
+        }
+        const stored = latest ? decryptChatDocument(latest, wrapKey, chatId) : null;
+        // Never merge back what this session deleted or edited away.
+        const storedKept = (stored?.messages ?? []).filter((message) => !removed.has(message.id));
+        const merged = mergeChatMessagesById<PlainChatMessage>(storedKept, filteredMessages);
+        await putEncryptedChatDocument(
+          resolvedUserId,
+          chatId,
+          buildChat(
+            merged,
+            { ...stored?.piiParameters, ...localPii },
+            expected,
+            {
+              ...base,
+              createdAt: stored?.createdAt ?? base.createdAt,
+              parentChatId: parentChatId ?? stored?.parentChatId ?? base.parentChatId,
+              branchedFromMessageId: branchedFromMessageId ?? stored?.branchedFromMessageId ?? base.branchedFromMessageId,
+            }
+          ),
+          expected
+        );
+        // Advance to the merged revision. Messages from other devices that this session does not
+        // show are carried into its later saves, so none is dropped without a conflict.
+        loadedChatsRef.current.set(chatId, {
+          ...base,
+          createdAt: stored?.createdAt ?? base.createdAt,
+          revision: computeNextRevision(expected),
+          held,
+          carried: merged.filter((message) => !localIds.has(message.id)),
+          carriedPii: stored?.piiParameters,
+          savedIds: new Set(merged.map((message) => message.id)),
+          accountFormat: Boolean(loaded?.accountFormat) || (latest ? isAccountFormatDocument(latest) : false) || writesAccount,
+        });
+      }
+
+      // History: fresh read, conditional write, one retry on conflict.
+      let existingHistoryItem: PlainChatHistoryDocumentV2['items'][number] | undefined;
+      for (let attempt = 0; ; attempt += 1) {
+        const existingHistoryDocument = await fetchEncryptedHistoryDocument(resolvedUserId, true);
+        const existingHistory = existingHistoryDocument
+          ? decryptChatHistoryDocument(existingHistoryDocument, wrapKey)
+          : {
+              revision: 0,
+              createdAt: filteredMessages[0]?.createdAt ?? now,
+              updatedAt: now,
+              items: [],
+            };
+        existingHistoryItem = existingHistory.items.find((item) => item.id === chatId);
+        const nextHistory: PlainChatHistoryDocumentV2 = {
+          revision: computeNextRevision(storedRevision(existingHistoryDocument)),
+          createdAt: existingHistory.createdAt || now,
+          updatedAt: now,
+          items: sortChatHistory([
+            ...existingHistory.items.filter((item) => item.id !== chatId),
+            {
+              id: chatId,
+              title: resolvedTitle,
+              createdAt: existingHistoryItem?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
+              updatedAt: now,
+              parentChatId: parentChatId ?? existingHistoryItem?.parentChatId ?? base.parentChatId,
+              branchedFromMessageId:
+                branchedFromMessageId ?? existingHistoryItem?.branchedFromMessageId ?? base.branchedFromMessageId,
+              isPinned: existingHistoryItem?.isPinned ?? false,
+              pinnedAt: existingHistoryItem?.isPinned ? existingHistoryItem?.pinnedAt ?? null : null,
+            },
+          ]) as PlainChatHistoryDocumentV2['items'],
+        };
+        try {
+          await putEncryptedHistoryDocument(
+            resolvedUserId,
+            encryptChatHistoryDocument({
+              ...nextHistory,
+              userWrapKey: wrapKey,
+            }),
+            storedRevision(existingHistoryDocument)
+          );
+          break;
+        } catch (error) {
+          if (attempt > 0 || !isRevisionConflict(error)) throw error;
+        }
+      }
 
       setForceEncryptedMode(true);
-      const verifiedChat = await fetchEncryptedChatDocument(resolvedUserId, chatId);
+      const verifiedChat = await fetchEncryptedChatDocument(resolvedUserId, chatId, true);
       if (!verifiedChat) {
         throw new Error('Encrypted chat save verification failed: saved chat was not found');
       }
-      const verifiedPlainChat = decryptChatDocument(verifiedChat, wrapKey);
+      const verifiedPlainChat = decryptChatDocument(verifiedChat, wrapKey, chatId);
       const verifiedMessageIds = new Set(verifiedPlainChat.messages.map((message) => message.id));
       const missingMessage = filteredMessages.find((message) => !verifiedMessageIds.has(message.id));
       if (missingMessage) {
@@ -1134,7 +1213,7 @@ export function useChatHistory(
         if (delay) {
           await sleep(delay);
         }
-        const verifiedHistory = await fetchEncryptedHistoryDocument(resolvedUserId);
+        const verifiedHistory = await fetchEncryptedHistoryDocument(resolvedUserId, true);
         if (!verifiedHistory) {
           verifiedHistoryWasMissing = true;
           continue;
@@ -1153,6 +1232,7 @@ export function useChatHistory(
         throw new Error('Encrypted chat save verification failed: history item was not found');
       }
 
+      const savedItem = existingHistoryItem;
       setChatHistory((prev) =>
         sortChatHistory(
           prev
@@ -1160,13 +1240,13 @@ export function useChatHistory(
             .concat({
               id: chatId,
               title: resolvedTitle,
-              createdAt: existingHistoryItem?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
+              createdAt: savedItem?.createdAt ?? filteredMessages[0]?.createdAt ?? now,
               updatedAt: now,
-              parentChatId: parentChatId ?? existingHistoryItem?.parentChatId ?? null,
+              parentChatId: parentChatId ?? savedItem?.parentChatId ?? base.parentChatId,
               branchedFromMessageId:
-                branchedFromMessageId ?? existingHistoryItem?.branchedFromMessageId ?? null,
-              isPinned: existingHistoryItem?.isPinned ?? false,
-              pinnedAt: existingHistoryItem?.isPinned ? existingHistoryItem?.pinnedAt ?? null : null,
+                branchedFromMessageId ?? savedItem?.branchedFromMessageId ?? base.branchedFromMessageId,
+              isPinned: savedItem?.isPinned ?? false,
+              pinnedAt: savedItem?.isPinned ? savedItem?.pinnedAt ?? null : null,
             })
         )
       );
@@ -1182,6 +1262,34 @@ export function useChatHistory(
     ]
   );
 
+  // 426 or ACCOUNT_KEY*: the storage epoch changed on another device, so re-read it and write once
+  // more in the format it requires. A revision conflict is merged inside the save.
+  const saveEncryptedChatSnapshot = useCallback(
+    async (input: SaveEncryptedChatSnapshotInput) => {
+      // A save for a chat deleted in this session, or for a request that started before "Delete
+      // all chats", would upload again what the user deleted.
+      if (deletedChatIdsRef.current.has(input.chatId)) return;
+      const startedAt = input.startedAt ?? input.submittedUserMessage?.createdAt;
+      const deletedAllAt = deletedAllAtRef.current;
+      if (deletedAllAt && startedAt !== undefined && startedAt <= deletedAllAt) return;
+      // Messages from before "Delete all chats" were deleted with it, even in a chat still open on
+      // screen: a later save in that chat never uploads them again.
+      if (deletedAllAt) {
+        const kept = (messages?: ChatMessage[]) => messages?.filter((message) => !(message.createdAt <= deletedAllAt));
+        input = { ...input, baseMessages: kept(input.baseMessages), messages: kept(input.messages) };
+        if (!input.submittedUserMessage && !input.messages?.length) return;
+      }
+      try {
+        return await saveEncryptedChatSnapshotOnce(input);
+      } catch (error) {
+        if (!isStorageEpochChange(error)) throw error;
+        invalidateChatKeyring(input.userId);
+        return saveEncryptedChatSnapshotOnce(input);
+      }
+    },
+    [saveEncryptedChatSnapshotOnce]
+  );
+
   const exportEncryptedChatArchive = useCallback(
     async (uid: string, chatId?: string, indexed = false): Promise<EncryptedChatExportPayload> => {
       if (!uid) {
@@ -1195,32 +1303,48 @@ export function useChatHistory(
         }
       }
 
-      const query: Record<string, string> = { userId: uid };
-      if (indexed) query.inventory = 'indexed';
-      if (chatId) {
-        query.chatId = chatId;
-      }
+      type ExportPage = EncryptedChatExportPayload & { nextCursor?: string | null };
+      const fetchPage = async (cursor: string | null): Promise<ExportPage | null> => {
+        const query: Record<string, string> = { userId: uid };
+        // The indexed export comes in pages (docs/ACCOUNT_KEYS.md section 9).
+        if (indexed) {
+          query.inventory = 'indexed';
+          query.limit = String(EXPORT_PAGE_SIZE);
+        }
+        if (cursor) query.cursor = cursor;
+        if (chatId) {
+          query.chatId = chatId;
+        }
 
-      const { url, headers } = await buildSignedQueryUrl('/v2/chat-export', query, 'chat_export');
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: {
-          ...headers,
-          Accept: 'application/json',
-        },
-      });
-      const responseText = await res.text();
-      const payload = responseText
-        ? (JSON.parse(responseText) as EncryptedChatExportPayload & { error?: string; message?: string })
-        : null;
+        const { url, headers } = await buildSignedQueryUrl('/v2/chat-export', query, 'chat_export');
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            ...headers,
+            Accept: 'application/json',
+          },
+        });
+        const responseText = await res.text();
+        if (!res.ok) {
+          throw storageError(uid, res.status, responseText, `Failed to export encrypted chats (${res.status})`);
+        }
+        return responseText ? (JSON.parse(responseText) as ExportPage) : null;
+      };
 
-      if (!res.ok) {
-        throw new Error(
-          payload?.error ||
-            payload?.message ||
-            resolveApiErrorMessage(responseText, `Failed to export encrypted chats (${res.status})`)
-        );
+      // Pages are joined, the history coming on the first one, within bounds: no cursor twice, no
+      // empty page, at most EXPORT_MAX_PAGES pages and EXPORT_MAX_BYTES. If the account changes
+      // between pages (409 EXPORT_CHANGED), the export starts again, up to three times.
+      let payload: ExportPage | null = null;
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          const { first, chats, missingChatIds } = await readExportPages(fetchPage);
+          payload = first && { ...first, chats, missingChatIds };
+          break;
+        } catch (error) {
+          if (attempt >= 3 || !(error instanceof StorageApiError && error.code === 'EXPORT_CHANGED')) throw error;
+        }
       }
+      if (payload) delete payload.nextCursor;
 
       if (!payload || payload.format !== (indexed ? 'pryv.indexed_encrypted_chat_export.v1' : 'pryv.encrypted_chat_export.v1')) {
         throw new Error('Encrypted chat export returned an unexpected payload.');
@@ -1236,10 +1360,21 @@ export function useChatHistory(
 
   const createRecoveryBackup = useCallback(async (uid: string) => {
     const source = await exportEncryptedChatArchive(uid, undefined, true);
-    const wrapKey = await getWrapKey(uid);
-    if (uid !== activeUserRef.current) throw new Error('Account changed during export.');
-    return createOfflineBackup(source, uid, wrapKey);
+    const keyring = await getWrapKey(uid);
+    try {
+      if (uid !== activeUserRef.current) throw new Error('Account changed during export.');
+      return createOfflineBackup(source, uid, keyring);
+    } finally {
+      keyring.walletWrapKey?.fill(0);
+      keyring.account?.key.fill(0);
+    }
   }, [exportEncryptedChatArchive, getWrapKey]);
+
+  // A list read around a deletion can still name the deleted chat.
+  const showServerHistory = useCallback((serverHistory: ChatSummary[]) => {
+    const kept = serverHistory.filter((chat) => !deletedChatIdsRef.current.has(chat.id));
+    setChatHistory((prev) => mergeServerHistoryWithOptimistic(kept, prev));
+  }, []);
 
   const fetchChatHistory = useCallback(async (uid: string, options?: { force?: boolean }) => {
     if (!uid) return;
@@ -1285,17 +1420,13 @@ export function useChatHistory(
         try {
           if (!encryptedChatV2Enabled) {
             const legacyHistory = await fetchLegacyChatHistoryOnly(uid);
-            console.info('[ChatHistory] fetch result', {
-              userId: shortId(uid),
-              encryptedChatV2Enabled,
-              legacyItems: legacyHistory.length,
-            });
+            if (__DEV__) console.info('[ChatHistory] fetch result');
 
             if (!isActiveUser()) {
               return;
             }
 
-            setChatHistory((prev) => mergeServerHistoryWithOptimistic(legacyHistory, prev));
+            showServerHistory(legacyHistory);
             lastFetchedUserRef.current = uid;
             lastFetchedAtRef.current = Date.now();
             setError(null);
@@ -1308,12 +1439,7 @@ export function useChatHistory(
           const decryptedHistory = encryptedDocument
             ? decryptChatHistoryDocument(encryptedDocument, wrapKey)
             : { revision: 0, createdAt: now, updatedAt: now, items: [] };
-          console.info('[ChatHistory] fetch result', {
-            userId: shortId(uid),
-            encryptedChatV2Enabled,
-            migrated,
-            encryptedItems: decryptedHistory.items.length,
-          });
+          if (__DEV__) console.info('[ChatHistory] fetch result');
 
           if (!isActiveUser()) {
             return;
@@ -1337,10 +1463,10 @@ export function useChatHistory(
             if (!legacyHistory.length) {
               setForceEncryptedMode(true);
             }
-            setChatHistory((prev) => mergeServerHistoryWithOptimistic(legacyHistory, prev));
+            showServerHistory(legacyHistory);
           } else {
             setForceEncryptedMode(true);
-            setChatHistory((prev) => mergeServerHistoryWithOptimistic(normalizedHistory, prev));
+            showServerHistory(normalizedHistory);
           }
           lastFetchedUserRef.current = uid;
           lastFetchedAtRef.current = Date.now();
@@ -1377,10 +1503,11 @@ export function useChatHistory(
     getWrapKey,
     migrateLegacyChatsIfNeeded,
     readAuthDecision,
+    showServerHistory,
   ]);
 
   const fetchChat = useCallback(
-    async (uid: string, chatId: string): Promise<ChatPayload | null> => {
+    async (uid: string, chatId: string, onNotStored?: () => void): Promise<ChatPayload | null> => {
       if (activeUserRef.current !== uid) {
         return null;
       }
@@ -1397,6 +1524,7 @@ export function useChatHistory(
           if (legacyChat?.piiParameters) {
             cacheChatPiiParameters(chatId, legacyChat.piiParameters);
           }
+          if (!legacyChat) onNotStored?.();
           return legacyChat;
         }
 
@@ -1407,14 +1535,26 @@ export function useChatHistory(
           encryptedDocument = await fetchEncryptedChatDocument(uid, chatId);
         }
         const decryptedDocument = encryptedDocument
-          ? decryptChatDocument(encryptedDocument, wrapKey)
+          ? decryptChatDocument(encryptedDocument, wrapKey, chatId)
           : null;
         const data =
           decryptedDocument ||
           (() => {
+            onNotStored?.();
             throw new Error('Encrypted chat not found');
           })();
 
+        // Later saves of this chat are conditional on the revision its messages came from.
+        loadedChatsRef.current.set(chatId, {
+          revision: storedRevision(encryptedDocument),
+          createdAt: data.createdAt,
+          parentChatId: data.parentChatId ?? null,
+          branchedFromMessageId: data.branchedFromMessageId ?? null,
+          held: new Set(data.messages.map((message) => message.id)),
+          savedIds: new Set(data.messages.map((message) => message.id)),
+          carried: [],
+          accountFormat: encryptedDocument ? isAccountFormatDocument(encryptedDocument) : false,
+        });
         setForceEncryptedMode(true);
         if (chatId && data?.piiParameters) {
           setPiiParametersByChatId((prev) => ({
@@ -1461,47 +1601,58 @@ export function useChatHistory(
   const setChatPinned = useCallback(
     async (uid: string, chatId: string, pinned: boolean): Promise<PinResult> => {
       const wrapKey = await getWrapKey(uid);
-      const encryptedHistory = await fetchEncryptedHistoryDocument(uid);
-      if (!encryptedHistory) {
-        throw new Error('Encrypted chat history not found');
-      }
-      const decryptedHistory = decryptChatHistoryDocument(encryptedHistory, wrapKey);
-      const nextPinnedCount = decryptedHistory.items.filter((item) =>
-        item.id === chatId ? pinned : item.isPinned
-      ).length;
-      if (pinned && nextPinnedCount > MAX_PINNED_CHATS) {
-        const error: Error & { code?: string; maxPinnedChats?: number } = new Error(
-          `You can pin up to ${MAX_PINNED_CHATS} chats`
-        );
-        error.code = 'MAX_PINNED_CHATS_REACHED';
-        error.maxPinnedChats = MAX_PINNED_CHATS;
-        throw error;
-      }
+      // Fresh read, conditional write, one retry on conflict.
+      let now = Date.now();
+      let nextPinnedCount = 0;
+      for (let attempt = 0; ; attempt += 1) {
+        const encryptedHistory = await fetchEncryptedHistoryDocument(uid, true);
+        if (!encryptedHistory) {
+          throw new Error('Encrypted chat history not found');
+        }
+        const decryptedHistory = decryptChatHistoryDocument(encryptedHistory, wrapKey);
+        nextPinnedCount = decryptedHistory.items.filter((item) =>
+          item.id === chatId ? pinned : item.isPinned
+        ).length;
+        if (pinned && nextPinnedCount > MAX_PINNED_CHATS) {
+          const error: Error & { code?: string; maxPinnedChats?: number } = new Error(
+            `You can pin up to ${MAX_PINNED_CHATS} chats`
+          );
+          error.code = 'MAX_PINNED_CHATS_REACHED';
+          error.maxPinnedChats = MAX_PINNED_CHATS;
+          throw error;
+        }
 
-      const now = Date.now();
-      const nextHistory: PlainChatHistoryDocumentV2 = {
-        revision: computeNextRevision(decryptedHistory.revision),
-        createdAt: decryptedHistory.createdAt || now,
-        updatedAt: now,
-        items: decryptedHistory.items.map((item) =>
-          item.id === chatId
-            ? {
-                ...item,
-                isPinned: pinned,
-                pinnedAt: pinned ? now : null,
-                updatedAt: now,
-              }
-            : item
-        ),
-      };
+        now = Date.now();
+        const nextHistory: PlainChatHistoryDocumentV2 = {
+          revision: computeNextRevision(storedRevision(encryptedHistory)),
+          createdAt: decryptedHistory.createdAt || now,
+          updatedAt: now,
+          items: decryptedHistory.items.map((item) =>
+            item.id === chatId
+              ? {
+                  ...item,
+                  isPinned: pinned,
+                  pinnedAt: pinned ? now : null,
+                  updatedAt: now,
+                }
+              : item
+          ),
+        };
 
-      await putEncryptedHistoryDocument(
-        uid,
-        encryptChatHistoryDocument({
-          ...nextHistory,
-          userWrapKey: wrapKey,
-        })
-      );
+        try {
+          await putEncryptedHistoryDocument(
+            uid,
+            encryptChatHistoryDocument({
+              ...nextHistory,
+              userWrapKey: wrapKey,
+            }),
+            storedRevision(encryptedHistory)
+          );
+          break;
+        } catch (error) {
+          if (attempt > 0 || !isRevisionConflict(error)) throw error;
+        }
+      }
 
       const normalizedPinnedAt = pinned ? now : null;
       const result: PinResult = {
@@ -1532,32 +1683,72 @@ export function useChatHistory(
     [fetchEncryptedHistoryDocument, getWrapKey, putEncryptedHistoryDocument]
   );
 
-  const deleteChat = useCallback(
-    async (uid: string, chatId: string): Promise<void> => {
-      const url = buildTeeEnclaveUrl('/chat');
+  // V2 accounts delete through DELETE /v2/chat and DELETE /v2/chats in every build. They carry no
+  // chat content and their signature binds the exact body, so a proxy cannot point a signed delete
+  // at another chat or widen it to every chat. Legacy accounts in default builds keep the legacy
+  // routes, which verified-only builds never call (docs/ACCOUNT_KEYS.md sections 7, 9 and 11).
+  const usesV2Deletes = encryptedChatV2Enabled || isVerifiedOnlyBuild();
+
+  const deleteV2 = useCallback(
+    async (uid: string, path: '/v2/chat' | '/v2/chats', action: 'chat_delete_v2' | 'chats_delete_v2', body: Record<string, string>) => {
+      const url = buildTeeEnclaveUrl(path);
       if (!url) {
         throw new Error('TEE enclave URL not configured');
       }
-      const signed = await buildSignedHeaders('chat_delete');
-      const res = await fetch(url, {
-        method: 'DELETE',
-        headers: signed.headers,
-        body: JSON.stringify({
-          userId: uid,
-          chatId,
-          walletAddress: signed.walletAddress,
-          authMessage: signed.authMessage,
-          signature: signed.signature,
-        }),
-      });
-
+      const text = JSON.stringify(body);
+      const signed = await buildSignedHeaders(action, text);
+      const res = await fetch(url, { method: 'DELETE', headers: signed.headers, body: text });
       const responseText = await res.text();
       if (!res.ok) {
-        throw new Error(
-          resolveApiErrorMessage(responseText, `Failed to delete chat (${res.status})`)
-        );
+        // 503 STORAGE_UNAVAILABLE: something was left, and repeating the delete is safe.
+        throw storageError(uid, res.status, responseText, `Failed to delete (${res.status})`);
+      }
+    },
+    [buildSignedHeaders]
+  );
+
+  // An encrypted-only account refuses the legacy delete routes (409 USE_V2_DELETE): this device's
+  // account record is stale. Refresh it, so the next delete takes the V2 route.
+  const legacyDeleteError = useCallback(
+    async (uid: string, status: number, responseText: string, fallback: string) => {
+      const error = storageError(uid, status, responseText, fallback);
+      if (error.code !== 'USE_V2_DELETE') return error;
+      await refreshUser().catch(() => {});
+      return new Error('This account now stores encrypted chats. Delete again to remove them.');
+    },
+    [refreshUser]
+  );
+
+  const deleteChat = useCallback(
+    async (uid: string, chatId: string): Promise<void> => {
+      if (usesV2Deletes) {
+        await deleteV2(uid, '/v2/chat', 'chat_delete_v2', { userId: uid, chatId });
+      } else {
+        const url = buildTeeEnclaveUrl('/chat');
+        if (!url) {
+          throw new Error('TEE enclave URL not configured');
+        }
+        const signed = await buildSignedHeaders('chat_delete');
+        const res = await fetch(url, {
+          method: 'DELETE',
+          headers: signed.headers,
+          body: JSON.stringify({
+            userId: uid,
+            chatId,
+            walletAddress: signed.walletAddress,
+            authMessage: signed.authMessage,
+            signature: signed.signature,
+          }),
+        });
+
+        const responseText = await res.text();
+        if (!res.ok) {
+          throw await legacyDeleteError(uid, res.status, responseText, `Failed to delete chat (${res.status})`);
+        }
       }
 
+      loadedChatsRef.current.delete(chatId);
+      deletedChatIdsRef.current.add(chatId);
       setChatHistory((prev) => sortChatHistory(prev.filter((chat) => chat.id !== chatId)));
       setPiiParametersByChatId((prev) => {
         if (!(chatId in prev)) {
@@ -1577,33 +1768,73 @@ export function useChatHistory(
       });
       lastFetchedAtRef.current = 0;
       setError(null);
+
+      // The server does not edit the encrypted history, so drop the deleted chat from it here:
+      // fresh read, conditional write, one retry on conflict (docs/ACCOUNT_KEYS.md section 11).
+      if (usesV2Deletes) {
+        try {
+          const wrapKey = await getWrapKey(uid);
+          for (let attempt = 0; ; attempt += 1) {
+            const stored = await fetchEncryptedHistoryDocument(uid, true);
+            if (!stored) break;
+            const history = decryptChatHistoryDocument(stored, wrapKey);
+            if (!history.items.some((item) => item.id === chatId)) break;
+            try {
+              await putEncryptedHistoryDocument(
+                uid,
+                encryptChatHistoryDocument({
+                  ...history,
+                  revision: computeNextRevision(storedRevision(stored)),
+                  updatedAt: Date.now(),
+                  items: history.items.filter((item) => item.id !== chatId),
+                  userWrapKey: wrapKey,
+                }),
+                storedRevision(stored)
+              );
+              break;
+            } catch (error) {
+              if (attempt > 0 || !isRevisionConflict(error)) throw error;
+            }
+          }
+        } catch (error) {
+          const reason = error instanceof Error ? ` ${error.message}` : '';
+          throw new Error(`The chat was deleted, but your chat list could not be updated. Delete it again to remove it.${reason}`);
+        }
+      }
     },
-    [buildSignedHeaders]
+    [buildSignedHeaders, deleteV2, fetchEncryptedHistoryDocument, getWrapKey, legacyDeleteError, putEncryptedHistoryDocument, usesV2Deletes]
   );
 
   const deleteAllChats = useCallback(
     async (uid: string): Promise<void> => {
-      const url = buildTeeEnclaveUrl('/chats');
-      if (!url) {
-        throw new Error('TEE enclave URL not configured');
-      }
-      const signed = await buildSignedHeaders('chat_history_delete');
-      const res = await fetch(url, {
-        method: 'DELETE',
-        headers: signed.headers,
-        body: JSON.stringify({
-          userId: uid,
-          walletAddress: signed.walletAddress,
-          authMessage: signed.authMessage,
-          signature: signed.signature,
-        }),
-      });
+      if (usesV2Deletes) {
+        // Every chat and history object goes; the account-key manifest stays, and the next save
+        // starts a new history.
+        await deleteV2(uid, '/v2/chats', 'chats_delete_v2', { userId: uid });
+        loadedChatsRef.current.clear();
+        deletedAllAtRef.current = Date.now();
+      } else {
+        const url = buildTeeEnclaveUrl('/chats');
+        if (!url) {
+          throw new Error('TEE enclave URL not configured');
+        }
+        const signed = await buildSignedHeaders('chat_history_delete');
+        const res = await fetch(url, {
+          method: 'DELETE',
+          headers: signed.headers,
+          body: JSON.stringify({
+            userId: uid,
+            walletAddress: signed.walletAddress,
+            authMessage: signed.authMessage,
+            signature: signed.signature,
+          }),
+        });
 
-      const responseText = await res.text();
-      if (!res.ok) {
-        throw new Error(
-          resolveApiErrorMessage(responseText, `Failed to delete all chats (${res.status})`)
-        );
+        const responseText = await res.text();
+        if (!res.ok) {
+          throw await legacyDeleteError(uid, res.status, responseText, `Failed to delete all chats (${res.status})`);
+        }
+        deletedAllAtRef.current = Date.now();
       }
 
       setChatHistory([]);
@@ -1612,7 +1843,7 @@ export function useChatHistory(
       lastFetchedAtRef.current = 0;
       setError(null);
     },
-    [buildSignedHeaders]
+    [buildSignedHeaders, deleteV2, legacyDeleteError, usesV2Deletes]
   );
 
   const refreshHistory = useCallback(async () => {

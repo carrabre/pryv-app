@@ -4,6 +4,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } fr
 import {
   DeleteAccountResponse,
   deleteUserAccount,
+  describeDeletion,
   handleDeleteAccountError,
 } from '@/services/accountDeletion';
 import { useThemeColor } from '@/hooks/useThemeColor';
@@ -57,7 +58,7 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
 
     Alert.alert(
       '⚠️ Delete Account',
-      'This will permanently remove your Pryv account, subscription, chat history, and all cached data. This action cannot be undone.\n\nAre you absolutely sure?',
+      'This will permanently remove your Pryv account, chat history, and all cached data. This action cannot be undone. A subscription is not cancelled by this and stays billed.\n\nAre you absolutely sure?',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -103,7 +104,7 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
       if (onAccountDeleted) {
         try {
           await Promise.resolve(onAccountDeleted(result));
-        } catch (callbackError) {
+        } catch {
           signOutMessage =
             'Your data was deleted, but we could not sign you out automatically. Please close and reopen the app to finish.';
         }
@@ -111,7 +112,7 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
         signOutMessage = 'Please sign out to complete the deletion process.';
       }
 
-      const successBody = [formatDeletionSummary(result), signOutMessage].filter(Boolean).join('\n\n');
+      const successBody = [describeDeletion(result), signOutMessage].join('\n\n');
 
       Alert.alert('✅ Account Deleted', successBody, [{ text: 'OK', style: 'default' }], {
         cancelable: false,
@@ -155,17 +156,6 @@ export const DeleteAccountButton: React.FC<DeleteAccountButtonProps> = ({
         ⚠️ This action is permanent and cannot be undone.
       </Text>
     </View>
-  );
-};
-
-const formatDeletionSummary = (result: DeleteAccountResponse): string => {
-  return (
-    `Your account has been permanently deleted.\n\n` +
-    `Summary:\n` +
-    `• ${result.deleted.chats} chats removed\n` +
-    `• Chat history: ${result.deleted.chat_history ? 'Deleted' : 'Not found'}\n` +
-    `• Subscription: ${result.deleted.subscription ? 'Removed' : 'Not found'}\n` +
-    `• Profile: ${result.deleted.user ? 'Deleted' : 'Not found'}`
   );
 };
 

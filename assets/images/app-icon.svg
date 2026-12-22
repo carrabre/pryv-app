@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Open-source application placeholder icon</title>
+  <rect width="1024" height="1024" fill="#278BC0"/>
+  <path
+    fill="#FFFFFF"
+    d="M512 176c-121 84-221 100-286 103v215c0 170 99 290 286 354 187-64 286-184 286-354V279c-65-3-165-19-286-103Zm0 124c79 49 142 69 190 78v116c0 111-59 190-190 244-131-54-190-133-190-244V378c48-9 111-29 190-78Z"
+  />
+  <path
+    fill="#FFFFFF"
+    d="M420 495v-42c0-51 41-92 92-92s92 41 92 92v42h30v178H390V495h30Zm58 0h68v-42c0-19-15-34-34-34s-34 15-34 34v42Zm34 57a34 34 0 0 0-18 63v28h36v-28a34 34 0 0 0-18-63Z"
+  />
+</svg>

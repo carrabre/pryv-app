@@ -224,6 +224,7 @@ export function PiiSettingsModal({
             contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 24 }}
           >
             <TouchableOpacity
+              disabled={!settings.skipAll}
               onPress={() => {
                 hapticLight();
                 toggleSkipAll();
@@ -253,10 +254,10 @@ export function PiiSettingsModal({
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 14, fontWeight: '700', color: text, letterSpacing: -0.4 }}>
-                  Enable PII Redaction
+                  {settings.skipAll ? 'Enable PII redaction' : 'PII redaction required'}
                 </Text>
                 <Text style={{ fontSize: 12, color: muted, lineHeight: 15 }}>
-                  Protects personal data before it reaches our AI models.
+                  Pryv processes original text and files remotely. Detection can miss personal data. Video redaction is unavailable.
                 </Text>
               </View>
             </TouchableOpacity>

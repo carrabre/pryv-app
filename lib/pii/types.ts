@@ -98,6 +98,7 @@ export interface PromptRequestBase {
   noPiiRedaction?: boolean;
   encryptedChatV2?: boolean;
   privacyMode?: PromptPrivacyMode;
+  requireClientVerifiedInference?: boolean;
   chatPiiParameters?: Record<string, string>;
   skipPiiRedaction?: SkipPiiRedaction;
   piiEntities?: PiiEntity[];
@@ -123,6 +124,8 @@ export interface WalletAuthFields {
 export type PiiPreviewRequest = PromptRequestBase & WalletAuthFields;
 
 export interface PromptRequest extends PromptRequestBase {
+  previewDigest?: string;
+  previewReceipt?: string;
   piiDraftId?: string;
   piiApprovalToken?: string;
 }
@@ -141,7 +144,9 @@ export interface PiiPreviewResponse {
   draftId: string;
   expiresAt: number;
   draftDigest: string;
+  previewReceipt?: string;
   stateless?: boolean;
+  previewDigestSupported?: boolean;
   encryptedChatV2?: boolean;
   preview: {
     provider: string | null;
@@ -152,6 +157,10 @@ export interface PiiPreviewResponse {
     normalizedTools?: Array<{ type: string }> | null;
   };
   piiParameters: Record<string, string>;
+  /** Links that go to the model provider in full, next to the redacted text. */
+  urls?: string[];
+  /** The earlier conversation that goes with the message. */
+  context?: string;
 }
 
 export type ContentPart = {

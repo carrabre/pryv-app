@@ -16,7 +16,7 @@ describe('shouldPreferAsyncPrompt', () => {
         appState: 'active',
         isDev: true,
         platformOs: 'android',
-        teeEnclaveUrl: 'http://192.168.1.44:8787',
+        teeEnclaveUrl: 'http://192.0.2.1:8787',
       })
     ).toBe(false);
   });
@@ -27,7 +27,7 @@ describe('shouldPreferAsyncPrompt', () => {
         appState: 'active',
         isDev: false,
         platformOs: 'ios',
-        teeEnclaveUrl: 'https://api.pryv.ai',
+        teeEnclaveUrl: 'https://api.example.com',
       })
     ).toBe(true);
 
@@ -36,18 +36,18 @@ describe('shouldPreferAsyncPrompt', () => {
         appState: 'active',
         isDev: true,
         platformOs: 'ios',
-        teeEnclaveUrl: 'https://api.pryv.ai',
+        teeEnclaveUrl: 'https://api.example.com',
       })
-    ).toBe(true);
+    ).toBe(false);
 
     expect(
       shouldPreferAsyncPrompt({
         appState: 'active',
         isDev: true,
         platformOs: 'ios',
-        teeEnclaveUrl: 'https://dev.pryv.ai',
+        teeEnclaveUrl: 'https://api.example.com',
       })
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('forces async whenever the app is not active', () => {

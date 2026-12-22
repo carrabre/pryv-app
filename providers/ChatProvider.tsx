@@ -3,8 +3,10 @@ import { AppState } from 'react-native';
 import { useAccount } from '@/providers/AccountProvider';
 import { useChat, type ChatMessage, type UseChatReturn } from '@/hooks/useChat';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
-import type { PromptFailureInfo } from '@/utils/promptFailure';
+import { StorageApiError } from '@/lib/chat/accountKeys';
+import { CHAT_SAVE_FAILED, type PromptFailureInfo } from '@/utils/promptFailure';
 import {
+  clearPendingPromptRequestsForUser,
   getLatestPendingPromptRequest,
   getPendingPromptRequestForChat,
   loadPendingPromptRequests,
@@ -14,19 +16,18 @@ import {
   type PendingPromptRequest,
 } from '@/utils/pendingPromptRequests';
 
+// Waits between attempts to save a finished answer. An encrypted chat is stored only by this app, so
+// one storage error must not lose it.
+const SAVE_RETRY_DELAYS_MS = [1500, 5000];
+const isWorthRetrying = (error: unknown) =>
+  !(error instanceof StorageApiError) || error.status === 429 || error.status >= 500;
+
 const dedupeMessagesById = (messages: ChatMessage[]) => {
   const map = new Map<string, ChatMessage>();
   messages.forEach((message) => {
     map.set(message.id, message);
   });
   return Array.from(map.values()).sort((a, b) => a.createdAt - b.createdAt);
-};
-
-const shortDebugId = (value?: string | null): string | undefined => {
-  if (!value) {
-    return undefined;
-  }
-  return value.length > 12 ? `${value.slice(0, 8)}...${value.slice(-4)}` : value;
 };
 
 export interface ChatContextValue extends UseChatReturn {
@@ -62,6 +63,8 @@ export interface ChatContextValue extends UseChatReturn {
     chatId: string,
     options?: { includeFailed?: boolean }
   ) => PendingPromptRequest | undefined;
+  // Stops the prompt in flight and drops every pending request, before "Delete all chats".
+  abandonAllPromptWork: () => Promise<void>;
   markPendingRequestFailed: (
     requestId: string,
     failure: string | PromptFailureInfo
@@ -73,6 +76,7 @@ const ChatContext = createContext<ChatContextValue | null>(null);
 export function ChatProvider({ children }: { children: React.ReactNode }) {
   const { account, userHash, canSignAuthenticatedRequests } = useAccount();
   const {
+    chatHistory,
     upsertLocalChat,
     cacheChatPiiParameters,
     cacheMessagePiiSegments,
@@ -91,6 +95,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const identityKey = `${userHash || ''}:${account?.address?.toLowerCase() || ''}`;
   const identityKeyRef = useRef(identityKey);
   const chatRef = useRef<UseChatReturn | null>(null);
+  const chatHistoryRef = useRef(chatHistory);
+  chatHistoryRef.current = chatHistory;
 
   const publish = useCallback((next: PendingPromptRequest[]) => {
     if (identityKey !== identityKeyRef.current) return false;
@@ -119,7 +125,18 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         const stored = await loadPendingPromptRequests(userHash);
-        if (!cancelled) publish(stored);
+        if (cancelled || !publish(stored)) return;
+        // A first question whose answer was interrupted is stored nowhere else. List its chat, so
+        // that it can be opened after the app was closed: opening it continues the request.
+        stored
+          .filter((request) => !chatHistoryRef.current.some((chat) => chat.id === request.chatId))
+          .forEach((request) => upsertLocalChat({
+            id: request.chatId,
+            title: request.title || 'New chat',
+            createdAt: request.startedAt,
+            updatedAt: request.updatedAt,
+            isPlaceholder: true,
+          }));
       } catch {
         if (!cancelled) {
           setPendingStorageError(storageFailure);
@@ -135,7 +152,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       subscription.remove();
     };
-  }, [canSignAuthenticatedRequests, identityKey, publish, userHash]);
+  }, [canSignAuthenticatedRequests, identityKey, publish, upsertLocalChat, userHash]);
 
   const trackPendingRequest = useCallback(
     async (request: Omit<PendingPromptRequest, 'updatedAt'>) => {
@@ -255,7 +272,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       const finishedChatId = info?.chatId;
       if (!finishedChatId) return;
 
-      const title = pendingTitlesRef.current[finishedChatId] || 'New chat';
+      const title = pendingTitlesRef.current[finishedChatId] ||
+        pendingRequestsRef.current.find((request) => request.requestId === info?.requestId)?.title || 'New chat';
       upsertLocalChat({
         id: finishedChatId,
         title,
@@ -284,50 +302,44 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
             .sort((a, b) => b.createdAt - a.createdAt)[0];
 
         try {
-          console.info('[ChatProvider] encrypted chat save started', {
-            requestId: shortDebugId(info?.requestId),
-            chatId: shortDebugId(finishedChatId),
-            userId: shortDebugId(userHash),
-            assistantMessageId: shortDebugId(assistantMessage?.id),
-          });
-          if (submittedUserMessage) {
-            await saveEncryptedChatSnapshot({
-              userId: userHash,
-              chatId: finishedChatId,
-              baseMessages: info?.baseMessages ?? currentMessages,
-              submittedUserMessage,
-              completedAssistantMessage: assistantMessage,
-              title,
-            });
-          } else {
-            const nextMessages = dedupeMessagesById([...currentMessages, assistantMessage]);
-            await saveEncryptedChatSnapshot({
-              userId: userHash,
-              chatId: finishedChatId,
-              messages: nextMessages,
-              title,
-            });
+          if (__DEV__) console.info('[ChatProvider] encrypted chat save started');
+          const save = () => submittedUserMessage
+            ? saveEncryptedChatSnapshot({
+                userId: userHash,
+                chatId: finishedChatId,
+                baseMessages: info?.baseMessages ?? currentMessages,
+                submittedUserMessage,
+                completedAssistantMessage: assistantMessage,
+                title,
+                onlyAdds: Boolean(assistantMessage.metadata?.stoppedEarly),
+              })
+            : saveEncryptedChatSnapshot({
+                userId: userHash,
+                chatId: finishedChatId,
+                messages: dedupeMessagesById([...currentMessages, assistantMessage]),
+                title,
+              });
+          for (let attempt = 0; ; attempt += 1) {
+            try {
+              await save();
+              break;
+            } catch (error) {
+              if (attempt >= SAVE_RETRY_DELAYS_MS.length || !isWorthRetrying(error)) throw error;
+              await new Promise((resolve) => setTimeout(resolve, SAVE_RETRY_DELAYS_MS[attempt]));
+            }
           }
-          console.info('[ChatProvider] encrypted chat save completed', {
-            requestId: shortDebugId(info?.requestId),
-            chatId: shortDebugId(finishedChatId),
-            userId: shortDebugId(userHash),
-          });
+          if (__DEV__) console.info('[ChatProvider] encrypted chat save completed');
         } catch (error) {
           const message =
             error instanceof Error
               ? error.message
               : 'Encrypted chat save verification failed.';
-          console.warn('[ChatProvider] encrypted chat save failed', {
-            requestId: shortDebugId(info?.requestId),
-            chatId: shortDebugId(finishedChatId),
-            userId: shortDebugId(userHash),
-            message,
-          });
+          if (__DEV__) console.warn('[ChatProvider] encrypted chat save failed');
           if (info?.requestId) {
             await markPendingRequestFailed(info.requestId, {
-              userMessage: message,
+              userMessage: `This answer is not saved yet. Open this chat again to save it. ${message}`,
               rawMessage: message,
+              code: CHAT_SAVE_FAILED,
             });
           }
           return;
@@ -384,6 +396,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         }).catch(() => {});
       }
     },
+    // Kept with the pending request, so a status read after a restart knows the prompt's key_id.
+    // A request sealed before under another key, or under several, keeps none.
+    onPromptSealed: ({ requestId, keyId, ts }) => {
+      const existing = pendingRequestsRef.current.find((request) => request.requestId === requestId);
+      const promptKeyId = existing?.promptTs && existing.promptKeyId !== keyId ? undefined : keyId;
+      void patchPendingRequest(requestId, { promptKeyId, promptTs: ts }).catch(() => {});
+    },
     onJobMeta: ({ requestId, jobId, assistantMessageId }) => {
       if (jobId) {
         setInFlightJobId(jobId);
@@ -401,6 +420,20 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     chatRef.current = chat;
   }, [chat]);
+
+  // Before "Delete all chats": nothing that completes or resumes later may upload a deleted
+  // conversation again.
+  const abandonAllPromptWork = useCallback(async () => {
+    await chatRef.current?.stop();
+    if (!userHash) return;
+    try {
+      await clearPendingPromptRequestsForUser(userHash);
+    } finally {
+      publish([]);
+      setInFlightRequestId(null);
+      setInFlightJobId(null);
+    }
+  }, [publish, userHash]);
 
   const streamingChatId =
     chat.status === 'streaming' || chat.status === 'submitted' ? chat.chatId : null;
@@ -430,8 +463,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       clearPendingRequestForChat,
       getPendingRequestForChat,
       markPendingRequestFailed,
+      abandonAllPromptWork,
     }),
     [
+      abandonAllPromptWork,
       chat,
       clearPendingRequest,
       clearPendingRequestForChat,

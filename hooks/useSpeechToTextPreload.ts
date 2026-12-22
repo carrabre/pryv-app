@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { isSpeechToTextModelPreloaded, preloadSpeechToTextModel } from '@/lib/speechToText/preload';
+import { VoiceModelRefusedError } from '@/lib/speechToText/voiceModel';
 
 const INITIAL_PRELOAD_DELAY_MS = 0;
 const RETRY_PRELOAD_DELAY_MS = 30000;
 
 const isPreloadEnabled = (): boolean =>
+  Platform.OS !== 'web' &&
   (process.env.EXPO_PUBLIC_ASR_PRELOAD_ON_START || 'true').toLowerCase() !== 'false';
 
 export function useSpeechToTextPreload(enabled: boolean): void {
   const preloadingRef = useRef(false);
+  const refusedRef = useRef(false);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearRetryTimer = useCallback(() => {
@@ -25,7 +28,7 @@ export function useSpeechToTextPreload(enabled: boolean): void {
       if (!enabled || !isPreloadEnabled()) {
         return;
       }
-      if (preloadingRef.current || isSpeechToTextModelPreloaded()) {
+      if (preloadingRef.current || refusedRef.current || isSpeechToTextModelPreloaded()) {
         return;
       }
 
@@ -35,6 +38,8 @@ export function useSpeechToTextPreload(enabled: boolean): void {
         clearRetryTimer();
       } catch (error) {
         clearRetryTimer();
+        refusedRef.current = error instanceof VoiceModelRefusedError;
+        if (refusedRef.current) return;
         retryTimerRef.current = setTimeout(() => {
           void maybePreload('retry');
         }, RETRY_PRELOAD_DELAY_MS);

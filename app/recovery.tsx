@@ -92,7 +92,9 @@ export default function RecoveryScreen({ onClose }: { onClose?: () => void } = {
         </ScrollView>
       ) : (
         <FlatList data={archive.history.items} keyExtractor={(item) => item.id}
-          ListHeaderComponent={<Text style={{ color }}>Recovered {archive.chats.length} chats · {archive.account}</Text>}
+          ListHeaderComponent={<Text style={{ color }}>Recovered {archive.chats.length} chats · {archive.account}
+            {archive.restoreCode ? `\nRestore code ${archive.restoreCode}` : ''}
+          </Text>}
           renderItem={({ item }) => <Button title={item.title || 'Untitled chat'} onPress={() => setChatId(item.id)} />} />
       )}
     </SafeAreaView>

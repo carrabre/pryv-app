@@ -1,51 +1,20 @@
 /**
  * Account Provider
- * Manages wallet authentication and user data
- * 
- * EIP-191 Authentication Flow:
- * ============================
- * This provider implements secure wallet-based authentication using EIP-191 signed messages.
+ * Clerk sign-in and user data.
  *
- * Frontend (this file):
- * 1. Creates a unique TEE auth message:
- *    "Pryv TEE | action=<action> | nonce=<uuid> | ts=<iso8601>"
- * 2. Calls account.signMessage() which automatically applies EIP-191 format:
- *    - Prepends: "\x19Ethereum Signed Message:\n" + len(message)
- *    - This prevents signatures from being valid transactions
- * 3. Sends: walletAddress, original message, and signature to backend
- * 
- * Backend (must match):
- * 1. Receives: walletAddress, message, signature
- * 2. Uses viem's verifyMessage({ address, message, signature })
- * 3. viem automatically expects and validates EIP-191 format
- * 4. Returns userHash if signature is valid
- * 
- * Example backend code (Node.js with viem):
- * ```typescript
- * import { verifyMessage } from 'viem'
- * 
- * const isValid = await verifyMessage({
- *   address: walletAddress as Address,
- *   message: message,              // Original message (viem adds EIP-191 prefix internally)
- *   signature: signature as Hex
- * })
- * ```
- * 
- * Security Notes:
- * - UUID ensures each signature is unique (prevents replay attacks)
- * - EIP-191 format prevents signatures from being valid transactions
- * - Message should be verified on backend before any action is taken
+ * Every TEE request carries a message "Pryv TEE | action=<action> | nonce=<uuid> | ts=<iso8601>",
+ * signed by this device's key (EIP-191), with the Clerk session token that names the user and lists
+ * the device key (lib/auth/clerkAccount.ts). The TEE checks both in pryv-tee clerk_auth.py.
+ * `account.address` is an address-shaped digest of the Clerk user id, not a wallet.
  */
 
 import { Alert } from 'react-native';
 import React, { createContext, useContext, useEffect, useState, ReactNode, useRef, useCallback } from 'react';
-import { useActiveAccount, useActiveWallet, useAutoConnect, useDisconnect, useIsAutoConnecting } from 'thirdweb/react';
-import type { Account, Wallet } from 'thirdweb/wallets';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { buildTeeEnclaveUrl, TEE_ENCLAVE_URL } from '@/constants/api';
-import { chain, client, wallets, WALLET_AUTO_CONNECT_TIMEOUT_MS } from '@/lib/thirdweb';
+import { signOutAccount, type PryvAccount } from '@/lib/auth/clerkAccount';
+import { useClerkAccount } from '@/lib/auth/useClerkAccount';
 import {
-  attachWalletQueryAuth,
   buildAuthMessage,
   buildWalletAuthHeaders,
   isValidUserHash,
@@ -58,8 +27,10 @@ import {
   getAuthStorageKeysToClear,
 } from '@/utils/authStorage';
 import { clearPendingPromptRequestsForUser } from '@/utils/pendingPromptRequests';
+import { clearTemporaryMedia } from '@/utils/temporaryMedia';
 import { clearUserWrapKeyCache } from '@/lib/chat/encryptedV2';
-import { isEncryptedChatWalletSupported as isSupportedEncryptedChatWallet } from '@/lib/thirdweb/encryptedChatWallet';
+import { invalidateChatKeyring } from '@/lib/chat/accountKeysClient';
+import { deviceKeyStore } from '@/lib/chat/deviceKeyStore';
 
 const normalizeWalletAddress = (address?: string) => address?.trim().toLowerCase() || '';
 
@@ -126,11 +97,12 @@ export interface User {
   createdAt: number;
   encryptedChatV2Enabled?: boolean;
   encryptedChatV2EnabledAt?: number | null;
+  // Whether legacy plaintext chats remain. Verified-only builds treat a missing value as true.
+  hasLegacyChats?: boolean;
 }
 
 export interface AccountContextValue {
-  account: Account | undefined;
-  wallet: Wallet | undefined;
+  account: PryvAccount | undefined;
   user: User | null;
   userHash: string | null;
   hasResolvedAuth: boolean;
@@ -149,16 +121,13 @@ export interface AccountContextValue {
 const AccountContext = createContext<AccountContextValue | null>(null);
 
 export function AccountProvider({ children }: { children: ReactNode }) {
-  const account = useActiveAccount();
-  const wallet = useActiveWallet();
-  const { disconnect } = useDisconnect();
+  const { account, hasFinishedLoading, isUnreachable } = useClerkAccount();
   const [userHash, setUserHash] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [hasHydratedSession, setHasHydratedSession] = useState(false);
   const [hasRestoredAuthenticatedSession, setHasRestoredAuthenticatedSession] = useState(false);
   const [isRecoveringStaleSession, setIsRecoveringStaleSession] = useState(false);
-  const [walletAutoConnectTimedOut, setWalletAutoConnectTimedOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const userHashCacheByWalletRef = useRef<Map<string, string>>(new Map());
   const userHashRequestByWalletRef = useRef<Map<string, Promise<string | null>>>(new Map());
@@ -180,17 +149,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
   }, []);
-
-  const walletAutoConnect = useAutoConnect({
-    client,
-    chain,
-    wallets,
-    timeout: WALLET_AUTO_CONNECT_TIMEOUT_MS,
-    onTimeout: () => {
-      setWalletAutoConnectTimedOut(true);
-    },
-  });
-  const isThirdwebAutoConnecting = useIsAutoConnecting();
 
   useEffect(() => {
     let isCancelled = false;
@@ -253,12 +211,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const resetAuthState = useCallback((options?: { clearWalletHashCache?: boolean }) => {
     invalidateAuthOperations();
     clearUserWrapKeyCache();
+    invalidateChatKeyring();
     setUserHash(null);
     setUser(null);
     setIsLoading(false);
     setHasRestoredAuthenticatedSession(false);
     setIsRecoveringStaleSession(false);
-    setWalletAutoConnectTimedOut(false);
     setError(null);
     if (options?.clearWalletHashCache !== false) {
       userHashCacheByWalletRef.current.clear();
@@ -275,7 +233,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       if (keysToRemove.length) {
         await AsyncStorage.multiRemove(keysToRemove);
       }
-      await AsyncStorage.setItem('thirdweb:connected-wallet-ids', '[]');
     } catch (err) {
     }
   }, []);
@@ -284,9 +241,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     authConfigMissingRef.current = false;
     invalidateAuthOperations();
     try {
-      if (wallet) {
-        await disconnect(wallet);
-      }
+      await signOutAccount();
     } catch (err) {
     }
     if (userHash) {
@@ -295,41 +250,43 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       } catch {
         Alert.alert('Retry storage', 'Signed-out retry data could not be cleared. Unlock the device and sign out again to retry.');
       }
+      // The account key leaves the device with the session, as on web. The epoch pins stay, so the
+      // next sign-in still refuses an older storage state. A recovery key re-enrolls the device.
+      try {
+        await deviceKeyStore.clear(userHash);
+      } catch {
+        Alert.alert('Account key', 'The account key could not be removed from this device. Unlock the device and sign out again to retry.');
+      }
     }
     await clearAuthStorage();
+    await clearTemporaryMedia();
     try {
       await AsyncStorage.setItem(LOGOUT_MARKER_STORAGE_KEY, '1');
     } catch (err) {
     }
     resetAuthState();
-  }, [clearAuthStorage, disconnect, invalidateAuthOperations, resetAuthState, userHash, wallet]);
+  }, [clearAuthStorage, invalidateAuthOperations, resetAuthState, userHash]);
 
   const recoverFromStaleSession = useCallback(async () => {
     authConfigMissingRef.current = false;
     setIsRecoveringStaleSession(true);
     invalidateAuthOperations();
-    try {
-      if (wallet) {
-        await disconnect(wallet);
-      }
-    } catch (err) {
-    }
     await clearAuthStorage();
     resetAuthState();
-  }, [clearAuthStorage, disconnect, invalidateAuthOperations, resetAuthState, wallet]);
+  }, [clearAuthStorage, invalidateAuthOperations, resetAuthState]);
 
   // Keep auth state stable across transient disconnects, but clear derived identity state
-  // immediately when thirdweb switches to a different wallet address.
+  // immediately when Clerk switches to a different user.
   useEffect(() => {
     const currentAddress = normalizeWalletAddress(account?.address);
     const previousAddress = lastAccountAddressRef.current;
 
     if (!currentAddress) {
-      if (lastAccountAddressRef.current) {
-        clearUserWrapKeyCache();
-      }
-      // Do not clear userHash/session here; user requested reset only on sign-out.
+      const sessionEnded = Boolean(lastAccountAddressRef.current);
       lastAccountAddressRef.current = null;
+      // Clerk keeps the user through network errors, so a user that disappears means the session
+      // ended (expired, revoked or signed out). Nothing can be signed any more: ask to sign in.
+      if (sessionEnded) void recoverFromStaleSession();
       return;
     }
 
@@ -344,17 +301,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     if (!lastAccountAddressRef.current) {
     }
     lastAccountAddressRef.current = currentAddress;
-  }, [account?.address, resetAuthState]);
+  }, [account?.address, recoverFromStaleSession, resetAuthState]);
 
   const hasWalletSigningCapability = hasWalletSigner(account);
-  const hasAutoConnectAttemptFinished =
-    walletAutoConnect.isSuccess || walletAutoConnect.isError || walletAutoConnectTimedOut;
   const walletBootstrapState = getWalletBootstrapState({
     hasHydratedSession,
     hasRestoredAuthenticatedSession,
     hasWalletSigner: hasWalletSigningCapability,
-    hasAutoConnectAttemptFinished,
-    isAutoConnectInProgress: isThirdwebAutoConnecting,
+    hasAutoConnectAttemptFinished: hasFinishedLoading,
+    isAutoConnectInProgress: false,
     isRecoveringStaleSession,
   });
   const { hasResolvedWalletBootstrap, isWalletAutoConnecting, shouldRecoverStaleSession } =
@@ -366,9 +321,15 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    // Clerk could not be asked, so the session may well be alive: delete nothing that is stored.
+    if (isUnreachable) {
+      resetAuthState();
+      return;
+    }
+
     recoverFromStaleSession().catch((err) => {
     });
-  }, [recoverFromStaleSession, shouldRecoverStaleSession]);
+  }, [isUnreachable, recoverFromStaleSession, resetAuthState, shouldRecoverStaleSession]);
 
   // Hydrate user hash from storage so returning users can skip the signature round-trip
   useEffect(() => {
@@ -435,20 +396,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       let lastError: Error | null = null;
 
       try {
-        // Create unique TEE auth message for signing
-        const userHashMessage = buildAuthMessage('user_hash');
-
-        // Request wallet signature (EIP-191 compliant)
-        // Thirdweb's signMessage automatically adds the EIP-191 prefix:
-        // "\x19Ethereum Signed Message:\n" + len(message) + message
-        // This ensures the signature cannot be used as a valid transaction
-        const signature = await account.signMessage({ message: userHashMessage });
-
-        const newlyCachedHash = userHashCacheByWalletRef.current.get(normalizedWalletAddress);
-        if (newlyCachedHash) {
-          return newlyCachedHash;
-        }
-
         // Exchange signature for user hash from backend.
         const baseUrl = buildTeeEnclaveUrl('/user-hash');
         if (!baseUrl) {
@@ -456,7 +403,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         }
 
         const requestUrl = new URL(baseUrl);
-        attachWalletQueryAuth(requestUrl, resolvedWalletAddress, userHashMessage, signature);
 
         for (let i = 0; i < retryDelaysMs.length; i += 1) {
           const delay = retryDelaysMs[i];
@@ -465,6 +411,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           }
 
           try {
+            // Signed again for each try: the server accepts a signature once.
+            const userHashMessage = buildAuthMessage('user_hash');
+            const signature = await account.signMessage({ message: userHashMessage });
+            const newlyCachedHash = userHashCacheByWalletRef.current.get(normalizedWalletAddress);
+            if (newlyCachedHash) {
+              return newlyCachedHash;
+            }
+
             const res = await fetch(requestUrl.toString(), {
               method: 'GET',
               headers: {
@@ -569,7 +523,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     return requestPromise;
   }, [account, isStaleAuthOperation, sleep, userHash]);
 
-  // Generate user hash from wallet signature
+  // Ask the backend for the user hash, with a signed request
   useEffect(() => {
     const normalizedWalletAddress = normalizeWalletAddress(account?.address);
     if (
@@ -616,16 +570,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    let authMessage: string;
-    let signature: string;
-    try {
-      authMessage = buildAuthMessage('user_read');
-      signature = await account.signMessage({ message: authMessage });
-    } catch (err: any) {
-      setError(err?.message || 'Failed to sign auth message');
-      return;
-    }
-
     const requestPromise = (async () => {
       setIsLoading(true);
 
@@ -637,7 +581,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         }
 
         const requestUrl = new URL(baseUrl);
-        attachWalletQueryAuth(requestUrl, resolvedWalletAddress, authMessage, signature);
 
         for (let i = 0; i < retryDelaysMs.length; i += 1) {
           const delay = retryDelaysMs[i];
@@ -646,6 +589,9 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           }
 
           try {
+            // Signed again for each try: the server accepts a signature once.
+            const authMessage = buildAuthMessage('user_read');
+            const signature = await account.signMessage({ message: authMessage });
             const res = await fetch(requestUrl.toString(), {
               method: 'GET',
               headers: {
@@ -689,6 +635,12 @@ export function AccountProvider({ children }: { children: ReactNode }) {
                   data.user.wallet_address ||
                   account?.address ||
                   '',
+                hasLegacyChats:
+                  typeof data.user.hasLegacyChats === 'boolean'
+                    ? data.user.hasLegacyChats
+                    : typeof data.user.has_legacy_chats === 'boolean'
+                      ? data.user.has_legacy_chats
+                      : undefined,
               };
               setUser(normalizedUser);
               hasFetchedUserRef.current = true;
@@ -712,7 +664,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         } else if (error.message?.includes('Backend error')) {
         }
 
-        setUser(null);
+        // A failed lookup (the TEE answers 503 when it cannot read the user record) is not "no
+        // user": keep the record already loaded, so its encrypted-chat flag stays in force.
         setError(error.message || 'Failed to fetch user');
         throw error;
       } finally {
@@ -731,7 +684,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     });
   }, [userHash, fetchUser]);
 
-  // Persist wallet address in AsyncStorage and clear password verification on logout
+  // Persist the account address in AsyncStorage. Sign-out clears it (clearAuthStorage).
   useEffect(() => {
     if (account?.address) {
       AsyncStorage.setItem('walletAddress', account.address);
@@ -742,7 +695,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     ? `${account.address.slice(0, 6)}...${account.address.slice(-4)}`
     : '';
   const hasValidUserHash = typeof userHash === 'string' && isValidUserHash(userHash);
-  const isEncryptedChatWalletSupported = isSupportedEncryptedChatWallet(wallet);
   const isAuthenticated = Boolean(hasValidUserHash);
   const canSignAuthenticatedRequests = Boolean(
     hasHydratedSession &&
@@ -757,7 +709,6 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   const value: AccountContextValue = {
     account,
-    wallet,
     user,
     userHash,
     hasResolvedAuth,
@@ -765,7 +716,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     isAuthenticated,
     isWalletAutoConnecting,
     canSignAuthenticatedRequests,
-    isEncryptedChatWalletSupported,
+    isEncryptedChatWalletSupported: Boolean(account),
     isLoading: isLoading || !hasHydratedSession || isWalletAutoConnecting,
     error: error,
     walletAddressDisplayString,

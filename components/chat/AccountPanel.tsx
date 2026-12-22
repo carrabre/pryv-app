@@ -12,7 +12,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { saveBackup } from '@/lib/chat/saveBackup';
+import { AccountKeyMigration } from '@/components/chat/AccountKeyMigration';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -29,6 +31,8 @@ import {
   XIcon,
 } from '@/components/icons';
 import { useThemeColor } from '@/hooks/useThemeColor';
+import { deleteSignInRecord } from '@/lib/auth/clerkAccount';
+import { forgetDeletedAccount, signOutWarning } from '@/lib/chat/accountKeysClient';
 import { useAccount } from '@/providers/AccountProvider';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { useSubscriptionContext } from '@/providers/SubscriptionProvider';
@@ -57,9 +61,11 @@ import {
   getEntitlementTier,
   hasVisibleAppleEntitlementState,
   hasPaidEntitlement,
+  isEntitlementEndingSoon,
 } from '@/subscriptions/entitlement';
 import {
   deleteUserAccount,
+  describeDeletion,
   handleDeleteAccountError,
   type DeleteAccountResponse,
 } from '@/services/accountDeletion';
@@ -68,9 +74,12 @@ import { formatHumanDate } from '@/utils/time';
 import { hapticLight } from '@/utils/haptics';
 import { PryvBrandBall } from '@/components/chat/PryvBrandBall';
 
-const PRIVACY_POLICY_URL = 'https://www.pryv.ai/privacy-policy';
-const TERMS_OF_USE_URL = 'https://www.pryv.ai/terms-of-use';
-const PRYV_SITE_URL = 'https://pryv.ai';
+const PRIVACY_POLICY_URL =
+  process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL || 'https://www.pryv.ai/privacy-policy';
+const TERMS_OF_USE_URL =
+  process.env.EXPO_PUBLIC_TERMS_OF_USE_URL || 'https://www.pryv.ai/terms-of-use';
+const PROJECT_SITE_URL =
+  process.env.EXPO_PUBLIC_PROJECT_SITE_URL || 'https://www.pryv.ai';
 
 type PanelMode = 'account' | 'subscription';
 
@@ -78,6 +87,11 @@ interface AccountPanelProps {
   mode?: PanelMode;
   onClose: () => void;
   onRequireAuth?: () => void;
+  // Stops the prompt in flight and drops pending requests before "Delete all chats".
+  onBeforeDeleteAllChats?: () => Promise<void>;
+  // Resets the chat open on screen after "Delete all chats": its messages were deleted too, and
+  // continuing there would send them back as context and save them again.
+  onAfterDeleteAllChats?: () => void;
 }
 
 export function resolveAccountPanelPlanCatalog(params: {
@@ -106,6 +120,8 @@ export function AccountPanel({
   mode = 'account',
   onClose,
   onRequireAuth,
+  onBeforeDeleteAllChats,
+  onAfterDeleteAllChats,
 }: AccountPanelProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -118,7 +134,7 @@ export function AccountPanel({
     user,
     userHash,
   } = useAccount();
-  const { deleteAllChats, exportEncryptedChatArchive, createRecoveryBackup } = useChatHistoryContext();
+  const { chatHistory, deleteAllChats, exportEncryptedChatArchive, createRecoveryBackup } = useChatHistoryContext();
   const { themeMode, setThemeMode } = useTheme();
   const {
     appleIapDebugLabel,
@@ -256,18 +272,30 @@ export function AccountPanel({
     }
   }, []);
 
+  // Stable across renders: AccountKeyMigration signs a storage-state read when it changes.
+  const signAccountKeyMessage = useCallback(
+    (message: string) => {
+      if (!account?.signMessage) throw new Error('Sign in again to continue.');
+      return account.signMessage({ message });
+    },
+    [account]
+  );
+
   const performDeleteAllChats = useCallback(async () => {
     if (!userHash) {
       throw new Error('Missing user ID');
     }
     setIsDeletingAllChats(true);
     try {
+      // Stop the prompt in flight and drop pending ones first, so none re-uploads a deleted chat.
+      await onBeforeDeleteAllChats?.();
       await deleteAllChats(userHash);
+      onAfterDeleteAllChats?.();
       Alert.alert('All chats deleted', 'Your chat history has been permanently removed.');
     } finally {
       setIsDeletingAllChats(false);
     }
-  }, [deleteAllChats, userHash]);
+  }, [deleteAllChats, onAfterDeleteAllChats, onBeforeDeleteAllChats, userHash]);
 
   const handleExportEncryptedChats = useCallback(async () => {
     if (!userHash) {
@@ -306,16 +334,44 @@ export function AccountPanel({
 
   const [backup, setBackup] = useState<{ token: string; recoveryKey: string; owner: string } | null>(null);
   const backupGeneration = useRef(0);
-  useEffect(() => {
+  // The backup's recovery key is masked whenever the app leaves the foreground (inactive included,
+  // so it stays out of the app switcher snapshot) until the user shows it again, like the account
+  // recovery key. It is never selectable: an explicit copy is cleared after a minute, and when the
+  // backup is saved, cancelled or dropped.
+  const [backupMasked, setBackupMasked] = useState(false);
+  const backupClipboardTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const backupCopied = useRef(false);
+  const clearBackupClipboard = useCallback(() => {
+    if (backupClipboardTimer.current) clearTimeout(backupClipboardTimer.current);
+    backupClipboardTimer.current = null;
+    if (backupCopied.current) {
+      backupCopied.current = false;
+      void Clipboard.setStringAsync('').catch(() => {});
+    }
+  }, []);
+  const dropBackup = useCallback(() => {
     setBackup(null);
+    setBackupMasked(false);
+    clearBackupClipboard();
+  }, [clearBackupClipboard]);
+  const copyBackupKey = useCallback(async (recoveryKey: string) => {
+    clearBackupClipboard();
+    await Clipboard.setStringAsync(recoveryKey);
+    backupCopied.current = true;
+    backupClipboardTimer.current = setTimeout(clearBackupClipboard, 60_000);
+    Alert.alert('Recovery key copied', 'Paste it into your password manager now. Pryv clears the clipboard in one minute.');
+  }, [clearBackupClipboard]);
+  useEffect(() => {
+    dropBackup();
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background') setBackup(null);
+      if (state === 'inactive' || state === 'background') setBackupMasked(true);
     });
     return () => {
       backupGeneration.current += 1;
       sub.remove();
+      clearBackupClipboard();
     };
-  }, [userHash]);
+  }, [clearBackupClipboard, dropBackup, userHash]);
 
   async function prepareRecoveryBackup() {
     if (!userHash || !canSignAuthenticatedRequests) return;
@@ -323,7 +379,8 @@ export function AccountPanel({
     setIsExportingChats(true);
     try {
       const result = await createRecoveryBackup(userHash);
-      if (generation === backupGeneration.current && AppState.currentState !== 'background') {
+      if (generation === backupGeneration.current) {
+        setBackupMasked(AppState.currentState === 'inactive' || AppState.currentState === 'background');
         setBackup({ ...result, owner: userHash });
       }
     } catch (error) {
@@ -361,10 +418,12 @@ export function AccountPanel({
     );
   }, [canSignAuthenticatedRequests, performDeleteAllChats, userHash]);
 
-  const handleLogout = useCallback(() => {
+  const hasChats = chatHistory.some((chat) => !chat.isPlaceholder);
+  const handleLogout = useCallback(async () => {
+    const warning = userHash ? await signOutWarning(userHash, hasChats) : null;
     Alert.alert(
       'Sign out',
-      'Are you sure you want to sign out?',
+      warning ?? 'Are you sure you want to sign out?',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -383,7 +442,7 @@ export function AccountPanel({
         },
       ]
     );
-  }, [logout, onClose, router]);
+  }, [hasChats, logout, onClose, router, userHash]);
 
   const handleRefresh = useCallback(() => {
     const runRefresh = async () => {
@@ -538,6 +597,11 @@ export function AccountPanel({
         'You have been securely signed out. Please sign back in to continue using Pryv.';
 
       const onAccountDeleted = async (_result: DeleteAccountResponse) => {
+        await forgetDeletedAccount(userHash);
+        await deleteSignInRecord().catch(() => {
+          signOutMessage =
+            'Your Pryv data is deleted, but your sign-in record is not. To remove it too, sign in again now and delete the account once more.';
+        });
         try {
           await logout();
           onClose();
@@ -567,11 +631,7 @@ export function AccountPanel({
 
         await onAccountDeleted(result);
 
-        const successBody = [
-          'Your account has been permanently deleted.',
-          `Summary:\n• ${result.deleted.chats} chats removed\n• Chat history: ${result.deleted.chat_history ? 'Deleted' : 'Not found'}\n• Subscription: ${result.deleted.subscription ? 'Removed' : 'Not found'}\n• Profile: ${result.deleted.user ? 'Deleted' : 'Not found'}`,
-          signOutMessage,
-        ].join('\n\n');
+        const successBody = [describeDeletion(result), signOutMessage].join('\n\n');
 
         Alert.alert('Account Deleted', successBody, [{ text: 'OK', style: 'default' }], {
           cancelable: false,
@@ -583,7 +643,13 @@ export function AccountPanel({
 
     Alert.alert(
       'Delete Account',
-      'This will permanently remove your Pryv account, subscription, chat history, and all cached data. This action cannot be undone.\n\nAre you absolutely sure?',
+      [
+        'This will permanently remove your Pryv account, chat history, and all cached data. This action cannot be undone.',
+        ...(hasSubscription && !isEntitlementEndingSoon(subscriptionStatus)
+          ? [`Your ${providerLabel} subscription is not cancelled by this and stays billed. Cancel it first under Subscription.`]
+          : []),
+        'Are you absolutely sure?',
+      ].join('\n\n'),
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -596,7 +662,7 @@ export function AccountPanel({
       ],
       { cancelable: true }
     );
-  }, [account, logout, onClose, router, userHash]);
+  }, [account, hasSubscription, logout, onClose, providerLabel, router, subscriptionStatus, userHash]);
 
   const themeOptions = useMemo<{ mode: ThemeMode; label: string }[]>(
     () => [
@@ -1153,25 +1219,36 @@ export function AccountPanel({
                   <Text style={[styles.actionBody, { color: textTertiary }]}>
                     Anyone with this key and the backup can read your chats. A lost key cannot be recovered.
                   </Text>
-                  <Text selectable style={{ color: text, marginVertical: 12 }}>{backup.recoveryKey}</Text>
+                  {backupMasked ? (
+                    <TouchableOpacity onPress={() => setBackupMasked(false)}>
+                      <Text style={{ color: brandBlue, marginVertical: 12 }}>Show recovery key</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <>
+                      <Text style={{ color: text, marginVertical: 12 }}>{backup.recoveryKey}</Text>
+                      <TouchableOpacity onPress={() => void copyBackupKey(backup.recoveryKey).catch(() => {})}>
+                        <Text style={{ color: brandBlue }}>Copy recovery key</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
                   <TouchableOpacity onPress={async () => {
                     try {
                       await saveBackup(backup.token);
-                      setBackup(null);
+                      dropBackup();
                     } catch {
                       Alert.alert('Backup not saved', 'Prepare the backup again or choose another destination.');
                     }
                   }}>
                     <Text style={{ color: brandBlue }}>I saved the key · Save encrypted file</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => setBackup(null)}><Text style={{ color: text }}>Cancel</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={dropBackup}><Text style={{ color: text }}>Cancel</Text></TouchableOpacity>
                 </View>
               ) : (
                 <TouchableOpacity onPress={prepareRecoveryBackup} disabled={isExportingChats || !canSignAuthenticatedRequests}
                   style={[styles.actionRow, { backgroundColor: surfaceElevated }]}>
                   <View style={styles.actionCopy}>
                     <Text style={[styles.actionTitle, { color: text }]}>Create offline recovery backup</Text>
-                    <Text style={[styles.actionBody, { color: textTertiary }]}>Open this copy with a recovery key, even without your wallet.</Text>
+                    <Text style={[styles.actionBody, { color: textTertiary }]}>Open this copy with a recovery key, even without signing in.</Text>
                   </View>
                 </TouchableOpacity>
               )}
@@ -1179,6 +1256,13 @@ export function AccountPanel({
               <TouchableOpacity onPress={() => router.push('/recovery')} style={styles.actionRow}>
                 <Text style={[styles.actionTitle, { color: text }]}>Open offline backup</Text>
               </TouchableOpacity>
+              {userHash && account?.address && user?.encryptedChatV2Enabled && canSignAuthenticatedRequests ? (
+                <AccountKeyMigration
+                  userHash={userHash}
+                  walletAddress={account.address}
+                  signMessage={signAccountKeyMessage}
+                />
+              ) : null}
               <TouchableOpacity
                 onPress={handleDeleteAllChats}
                 style={[styles.actionRow, { backgroundColor: surfaceElevated }]}
@@ -1210,7 +1294,7 @@ export function AccountPanel({
               <TouchableOpacity
                 onPress={() => {
                   hapticLight();
-                  void handleOpenUrl(PRYV_SITE_URL);
+                  void handleOpenUrl(PROJECT_SITE_URL);
                 }}
                 style={[styles.actionRow, { backgroundColor: surfaceElevated }]}
               >

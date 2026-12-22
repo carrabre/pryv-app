@@ -84,7 +84,7 @@ export interface PiiInlinePreviewProps {
     nextModelId: ModelId;
     nextReasoningEffort: Gpt54ReasoningEffort;
   }) => void;
-  onSend: (draftText: string) => void;
+  onSend: () => void;
 }
 
 interface IndexedAttachment {
@@ -498,6 +498,7 @@ export function PiiInlinePreview({
   const [editorValue, setEditorValue] = useState(previewSnapshotText);
   const [previewVisible, setPreviewVisible] = useState(Boolean(preview));
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [entitySearch, setEntitySearch] = useState('');
   const [localSkipAll, setLocalSkipAll] = useState(draftSkipAll);
   const [localEntities, setLocalEntities] = useState<PiiEntity[]>(draftEntities);
@@ -509,7 +510,6 @@ export function PiiInlinePreview({
   const [localRedactPdf, setLocalRedactPdf] = useState(draftRedactPdf);
   const [localRedactCsv, setLocalRedactCsv] = useState(draftRedactCsv);
   const [localFaceBlur, setLocalFaceBlur] = useState(draftFaceBlur);
-  const [localScoreThreshold, setLocalScoreThreshold] = useState(draftScoreThreshold);
   const [localFaceMethod, setLocalFaceMethod] = useState<'auto' | 'opencv'>(draftFaceMethod);
   const [localFaceDetectionStrength, setLocalFaceDetectionStrength] = useState(
     draftFaceDetectionStrength
@@ -533,7 +533,6 @@ export function PiiInlinePreview({
     setLocalRedactPdf(draftRedactPdf);
     setLocalRedactCsv(draftRedactCsv);
     setLocalFaceBlur(draftFaceBlur);
-    setLocalScoreThreshold(draftScoreThreshold);
     setLocalFaceMethod(draftFaceMethod);
     setLocalFaceDetectionStrength(draftFaceDetectionStrength);
     setLocalFaceBlurStrength(draftFaceBlurStrength);
@@ -552,7 +551,6 @@ export function PiiInlinePreview({
     draftRedactImage,
     draftRedactPdf,
     draftRedactText,
-    draftScoreThreshold,
     draftSkipAll,
     preview,
     previewIdentity,
@@ -572,7 +570,6 @@ export function PiiInlinePreview({
     localRedactPdf !== draftRedactPdf ||
     localRedactCsv !== draftRedactCsv ||
     localFaceBlur !== draftFaceBlur ||
-    Math.abs(localScoreThreshold - draftScoreThreshold) > 0.001 ||
     localFaceMethod !== draftFaceMethod ||
     Math.abs(localFaceDetectionStrength - draftFaceDetectionStrength) > 0.001 ||
     Math.abs(localFaceBlurStrength - draftFaceBlurStrength) > 0.001 ||
@@ -585,7 +582,7 @@ export function PiiInlinePreview({
     : configNeedsRepreview
     ? 'Preview is stale. Refresh it to apply your latest controls.'
     : showingPreview
-    ? 'Review exactly what will be sent.'
+    ? 'Review the redacted draft. Pryv processes originals remotely and detection may miss personal data.'
     : preview
     ? 'Preview hidden. Original attachments are restored below.'
     : 'Show Preview to review the redacted draft before sending.';
@@ -616,7 +613,7 @@ export function PiiInlinePreview({
     redactImage: localRedactImage,
     redactPdf: localRedactPdf,
     redactCsv: localRedactCsv,
-    scoreThreshold: localScoreThreshold,
+    scoreThreshold: draftScoreThreshold,
     faceBlur: localFaceBlur,
     faceMethod: localFaceMethod,
     faceDetectionStrength: localFaceDetectionStrength,
@@ -642,7 +639,7 @@ export function PiiInlinePreview({
       return;
     }
     hapticLight();
-    onSend(restoreVisiblePii(currentEditorValue));
+    onSend();
   };
 
   const handleTextChange = (nextText: string) => {
@@ -841,7 +838,7 @@ export function PiiInlinePreview({
                   try {
                     hapticLight();
                     await Linking.openURL(activeUrl);
-                  } catch (error) {
+                  } catch {
                   }
                 }}
                 style={[styles.pdfOpenButton, { backgroundColor: brandBlueStrong }]}
@@ -942,6 +939,8 @@ export function PiiInlinePreview({
           CSV_PREVIEW_MAX_COLUMNS
         )
       : [];
+    // Set when the table is too long: only this many of its first rows go to the model.
+    const sentRowCount = (item.part as any)?.sentRowCount ?? (item.part as any)?.sent_row_count;
     const headerRow = rows[0] ?? [];
     const bodyRows = rows.slice(1);
     const hasTable = headerRow.length > 0;
@@ -1054,6 +1053,11 @@ export function PiiInlinePreview({
             <Text style={[styles.csvFooterText, { color: textTertiary }]}>
               Showing up to {CSV_PREVIEW_MAX_ROWS} rows and {CSV_PREVIEW_MAX_COLUMNS} columns
             </Text>
+            {typeof sentRowCount === 'number' ? (
+              <Text style={[styles.csvFooterText, { color: destructive }]}>
+                {`This table is too long. Only its first ${sentRowCount} rows are sent to the model.`}
+              </Text>
+            ) : null}
           </View>
         ) : (
           <View
@@ -1291,12 +1295,53 @@ export function PiiInlinePreview({
           />
         </View>
 
+        {showingPreview && preview?.urls?.length ? (
+          <View
+            testID="pii-preview-links"
+            style={[styles.textPanel, { backgroundColor: glassStrong, borderColor: glassBorder }]}
+          >
+            <Text style={[styles.textPanelLabel, { color: text }]}>Links sent in full</Text>
+            <Text style={[styles.toggleDescription, { color: muted }]}>
+              The model provider gets these addresses unredacted and may open them. To keep one out, delete it from the text.
+            </Text>
+            {preview.urls.map((url) => (
+              <Text key={url} style={[styles.toggleDescription, { color: text }]}>
+                {url}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+
+        {showingPreview && preview?.context ? (
+          <View
+            testID="pii-preview-context"
+            style={[styles.textPanel, { backgroundColor: glassStrong, borderColor: glassBorder }]}
+          >
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ expanded: contextOpen }}
+              onPress={() => {
+                hapticLight();
+                setContextOpen((current) => !current);
+              }}
+            >
+              <Text style={[styles.textPanelLabel, { color: text }]}>
+                Earlier messages sent with it · {contextOpen ? 'Hide' : 'Show'}
+              </Text>
+            </TouchableOpacity>
+            {contextOpen ? (
+              <Text style={[styles.toggleDescription, { color: text }]}>{preview.context}</Text>
+            ) : null}
+          </View>
+        ) : null}
+
         <View style={styles.inlineToggleHeader}>
-          <Text style={[styles.inlineToggleTitle, { color: text }]}>PII Redaction</Text>
+          <Text style={[styles.inlineToggleTitle, { color: text }]}>PII Redaction required</Text>
           <TouchableOpacity
+            disabled={!localSkipAll}
             onPress={() => {
               hapticLight();
-              setLocalSkipAll((current) => !current);
+              setLocalSkipAll(false);
               queuePreviewRefresh();
             }}
             style={[
@@ -1313,17 +1358,18 @@ export function PiiInlinePreview({
 
         <View style={styles.chipsRow}>
           {redactionCounts.map((count) => {
+            // The enclave may hide types that this version does not know: they cannot be turned off.
+            const isKnown = Object.prototype.hasOwnProperty.call(entityLabels, count.entityType);
             const active =
               !localSkipAll &&
               localRedactText &&
-              localEntities.includes(count.entityType as PiiEntity);
+              (!isKnown || localEntities.includes(count.entityType as PiiEntity));
             return (
               <TouchableOpacity
                 key={count.entityType}
+                disabled={!isKnown}
+                accessibilityState={{ selected: active, disabled: !isKnown }}
                 onPress={() => {
-                  if (count.entityType === 'UNKNOWN') {
-                    return;
-                  }
                   hapticLight();
                   setLocalSkipAll(false);
                   setLocalRedactText(true);
@@ -1350,6 +1396,7 @@ export function PiiInlinePreview({
 
           {imageCount > 0 ? (
             <TouchableOpacity
+              disabled={localRedactImage}
               onPress={() => {
                 hapticLight();
                 setLocalSkipAll(false);
@@ -1377,6 +1424,7 @@ export function PiiInlinePreview({
 
           {pdfCount > 0 ? (
             <TouchableOpacity
+              disabled={localRedactPdf}
               onPress={() => {
                 hapticLight();
                 setLocalSkipAll(false);
@@ -1404,6 +1452,7 @@ export function PiiInlinePreview({
 
           {csvCount > 0 ? (
             <TouchableOpacity
+              disabled={localRedactCsv}
               onPress={() => {
                 hapticLight();
                 setLocalSkipAll(false);
@@ -1558,7 +1607,8 @@ export function PiiInlinePreview({
             <Text style={[styles.sectionTitle, { color: text }]}>Redaction coverage</Text>
             <ToggleRow
               label="Enable PII redaction"
-              description="Turn redaction on or off for the next preview."
+              description="All media must be redacted before sending."
+              disabled={!localSkipAll}
               checked={!localSkipAll}
               onPress={() => {
                 hapticLight();
@@ -1570,7 +1620,7 @@ export function PiiInlinePreview({
               label="Redact text"
               description="Replace matching entities inside the prompt text."
               checked={localRedactText}
-              disabled={localSkipAll}
+              disabled={localSkipAll || localRedactText}
               onPress={() => {
                 hapticLight();
                 setLocalRedactText((current) => !current);
@@ -1581,7 +1631,7 @@ export function PiiInlinePreview({
               label="Redact images"
               description="Apply redaction to attached images."
               checked={localRedactImage}
-              disabled={localSkipAll || imageCount === 0}
+              disabled={localSkipAll || localRedactImage || imageCount === 0}
               onPress={() => {
                 hapticLight();
                 setLocalRedactImage((current) => !current);
@@ -1592,7 +1642,7 @@ export function PiiInlinePreview({
               label="Redact PDFs"
               description="Apply redaction to attached PDFs."
               checked={localRedactPdf}
-              disabled={localSkipAll || pdfCount === 0}
+              disabled={localSkipAll || localRedactPdf || pdfCount === 0}
               onPress={() => {
                 hapticLight();
                 setLocalRedactPdf((current) => !current);
@@ -1603,7 +1653,7 @@ export function PiiInlinePreview({
               label="Redact CSVs"
               description="Apply redaction to attached CSV files."
               checked={localRedactCsv}
-              disabled={localSkipAll || csvCount === 0}
+              disabled={localSkipAll || localRedactCsv || csvCount === 0}
               onPress={() => {
                 hapticLight();
                 setLocalRedactCsv((current) => !current);
@@ -1632,14 +1682,6 @@ export function PiiInlinePreview({
               onPress={() => {
                 hapticLight();
                 setLocalIncludeRedactedMedia((current) => !current);
-                queuePreviewRefresh();
-              }}
-            />
-            <StepperControl
-              label="Redaction strictness"
-              value={localScoreThreshold}
-              onChange={(nextValue) => {
-                setLocalScoreThreshold(nextValue);
                 queuePreviewRefresh();
               }}
             />

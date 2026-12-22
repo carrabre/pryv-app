@@ -1001,6 +1001,9 @@ export function useAppleIapSubscription({
   const hasStripeEntitlement = normalizedProvider === 'stripe';
   const shouldUseStripeManagement =
     hasStripeEntitlement && !forceSandboxApplePurchaseFlow;
+  // The server keeps answering provider "stripe" after a Stripe plan ended. Only a running one may
+  // stand in for an Apple purchase: anything else Apple charged for must reach the server.
+  const hasRunningStripePlan = shouldUseStripeManagement && subscription?.hasSubscription === true;
 
   useEffect(() => {
     hasStripeEntitlementRef.current = shouldUseStripeManagement;
@@ -1289,7 +1292,7 @@ export function useAppleIapSubscription({
 
       beginPendingPurchaseVerification();
 
-      if (shouldUseStripeManagement) {
+      if (hasRunningStripePlan) {
         traceAppleIapDebug(
           debugSessionId,
           'purchase.verify.skipped_stripe_entitlement',
@@ -1587,7 +1590,7 @@ export function useAppleIapSubscription({
       walletAddress,
       signMessage,
       settlePendingPurchase,
-      shouldUseStripeManagement,
+      hasRunningStripePlan,
       confirmPaidServerEntitlement,
       beginPendingPurchaseVerification,
       getActiveAppleIapDebugSession,
@@ -2046,7 +2049,7 @@ export function useAppleIapSubscription({
       throw new Error('Apple subscriptions are disabled in this build.');
     }
 
-    if (shouldUseStripeManagement) {
+    if (hasRunningStripePlan) {
       return;
     }
 
@@ -2092,6 +2095,7 @@ export function useAppleIapSubscription({
     shouldEnable,
     userId,
     refresh,
+    hasRunningStripePlan,
     shouldUseStripeManagement,
     replayAvailablePurchases,
     beginPurchaseAppleIapDebugSession,

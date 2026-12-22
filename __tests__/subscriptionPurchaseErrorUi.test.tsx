@@ -1,6 +1,7 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Alert, RefreshControl, TouchableOpacity } from 'react-native';
+import { Alert, AppState, RefreshControl, Text, TouchableOpacity } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 
 import {
   AccountPanel,
@@ -20,6 +21,23 @@ const mockUseThemeColor = jest.fn();
 const mockUseTheme = jest.fn();
 const mockUseChatHistoryContext = jest.fn();
 const mockArrowUpRightIcon = jest.fn(() => null);
+
+const mockSignOutWarning = jest.fn();
+const mockForgetDeletedAccount = jest.fn();
+const mockDeleteUserAccount = jest.fn();
+
+jest.mock('@/lib/auth/clerkAccount', () => ({ deleteSignInRecord: jest.fn(async () => {}) }));
+
+jest.mock('@/lib/chat/accountKeysClient', () => ({
+  ...jest.requireActual('@/lib/chat/accountKeysClient'),
+  signOutWarning: (...args: unknown[]) => mockSignOutWarning(...args),
+  forgetDeletedAccount: (...args: unknown[]) => mockForgetDeletedAccount(...args),
+}));
+
+jest.mock('@/services/accountDeletion', () => ({
+  ...jest.requireActual('@/services/accountDeletion'),
+  deleteUserAccount: (...args: unknown[]) => mockDeleteUserAccount(...args),
+}));
 
 jest.mock('expo-router', () => ({
   useRouter: () => mockUseRouter(),
@@ -176,6 +194,7 @@ describe('subscription purchase error UI', () => {
       setThemeMode: jest.fn(),
     });
     mockUseChatHistoryContext.mockReturnValue({
+      chatHistory: [],
       deleteAllChats: jest.fn(),
     });
   });
@@ -1053,5 +1072,168 @@ describe('subscription purchase error UI', () => {
         productCatalog: [],
       })
     ).toEqual(SUBSCRIPTION_PRODUCTS);
+  });
+  it('resets the open chat once "Delete all chats" succeeds, and only then', async () => {
+    mockUseAccount.mockReturnValue({
+      account: { address: '0xabc', signMessage: jest.fn() },
+      canSignAuthenticatedRequests: true,
+      isAuthenticated: true,
+      logout: jest.fn(),
+      refreshUser: jest.fn(),
+      user: null,
+      userHash: 'a'.repeat(64),
+      walletAddressDisplayString: '0xabc...1234',
+    });
+    mockUseSubscriptionContext.mockReturnValue(createSubscriptionContext());
+    const order: string[] = [];
+    const deleteAllChats = jest.fn(async () => void order.push('delete'));
+    mockUseChatHistoryContext.mockReturnValue({ chatHistory: [], deleteAllChats });
+    const onBefore = jest.fn(async () => void order.push('before'));
+    const onAfter = jest.fn(() => void order.push('after'));
+
+    let tree: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(
+        <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} onBeforeDeleteAllChats={onBefore} onAfterDeleteAllChats={onAfter} />
+      );
+    });
+    const confirmDeleteAll = async () => {
+      await act(async () => {
+        findTouchableByText(tree!.root, 'Delete all chats').props.onPress();
+      });
+      const [, , buttons] = alertSpy.mock.calls.find(([title]) => title === 'Delete all chats')!;
+      alertSpy.mockClear();
+      await act(async () => {
+        (buttons as { text: string; onPress?: () => void }[]).find((button) => button.text === 'Delete all')!.onPress!();
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+    };
+
+    await confirmDeleteAll();
+    expect(order).toEqual(['before', 'delete', 'after']);
+    expect(deleteAllChats).toHaveBeenCalledWith('a'.repeat(64));
+
+    // A failed delete leaves the open chat alone.
+    order.length = 0;
+    deleteAllChats.mockImplementationOnce(async () => {
+      throw new Error('Storage is unavailable.');
+    });
+    await confirmDeleteAll();
+    expect(order).toEqual(['before']);
+    expect(onAfter).toHaveBeenCalledTimes(1);
+    expect(alertSpy).toHaveBeenCalledWith('Delete failed', 'Storage is unavailable.');
+  });
+  describe('leaving the account', () => {
+    const press = async (subscription: Record<string, unknown> | null, label: string) => {
+      const logout = jest.fn(async () => {});
+      mockUseAccount.mockReturnValue({
+        account: { address: '0xabc', signMessage: jest.fn() },
+        canSignAuthenticatedRequests: true,
+        isAuthenticated: true,
+        logout,
+        refreshUser: jest.fn(),
+        user: null,
+        userHash: 'a'.repeat(64),
+      });
+      mockUseChatHistoryContext.mockReturnValue({ chatHistory: [{ id: 'chat-1' }], deleteAllChats: jest.fn() });
+      mockUseSubscriptionContext.mockReturnValue(createSubscriptionContext(undefined, null, undefined, undefined, undefined, subscription));
+      let tree: renderer.ReactTestRenderer;
+      await act(async () => {
+        tree = renderer.create(<AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />);
+      });
+      await act(async () => {
+        await findTouchableByText(tree!.root, label).props.onPress();
+      });
+      const [, body, buttons] = alertSpy.mock.lastCall as [string, string, { text: string; onPress?: () => void }[]];
+      return { logout, body, confirm: () => act(async () => { buttons.at(-1)!.onPress!(); for (let i = 0; i < 20; i += 1) await Promise.resolve(); }) };
+    };
+
+    it('says before a sign-out which key would be lost', async () => {
+      mockSignOutWarning.mockResolvedValue('This phone holds the account key that opens your chats.');
+      const { body, confirm, logout } = await press(null, 'Sign Out');
+      expect(mockSignOutWarning).toHaveBeenCalledWith('a'.repeat(64), true);
+      expect(body).toBe('This phone holds the account key that opens your chats.');
+      expect(logout).not.toHaveBeenCalled();
+      await confirm();
+      expect(logout).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not promise to cancel a subscription, and names one that is still billed after a deletion', async () => {
+      const stripe = { hasSubscription: true, provider: 'stripe', tier: 'pro', status: 'active' };
+      const { body, confirm, logout } = await press(stripe, 'Delete my account');
+      expect(body).toMatch(/Your Stripe subscription is not cancelled by this and stays billed\. Cancel it first/);
+      mockDeleteUserAccount.mockResolvedValue({
+        success: true, message: '', deleted: { chats: 2, chatHistory: true, subscription: false, user: true },
+        remaining: { subscription: { provider: 'stripe', status: 'active', cancelAtPeriodEnd: false, currentPeriodEnd: 1 } },
+      });
+      await confirm();
+      expect(mockForgetDeletedAccount).toHaveBeenCalledWith('a'.repeat(64));
+      expect(logout).toHaveBeenCalledTimes(1);
+      expect(alertSpy).toHaveBeenLastCalledWith('Account Deleted', expect.stringMatching(/Chat history: Deleted[^]*Stripe subscription was not cancelled and is still billed/), expect.anything(), expect.anything());
+
+      const ending = await press({ ...stripe, cancelAtPeriodEnd: true }, 'Delete my account');
+      expect(ending.body).not.toMatch(/stays billed/);
+      expect((await press(null, 'Delete my account')).body).not.toMatch(/subscription/i);
+    });
+  });
+
+  it('masks the offline backup key when the app goes inactive, never makes it selectable, and clears a copy', async () => {
+    jest.useFakeTimers();
+    (Clipboard.setStringAsync as jest.Mock).mockResolvedValue(true);
+    const listeners: ((state: string) => void)[] = [];
+    const appState = jest.spyOn(AppState, 'addEventListener').mockImplementation(((type: string, listener: (state: string) => void) => {
+      if (type === 'change') listeners.push(listener);
+      return { remove: jest.fn() };
+    }) as typeof AppState.addEventListener);
+    try {
+      mockUseAccount.mockReturnValue({
+        account: { address: '0xabc', signMessage: jest.fn() },
+        canSignAuthenticatedRequests: true,
+        isAuthenticated: true,
+        logout: jest.fn(),
+        refreshUser: jest.fn(),
+        user: null,
+        userHash: 'a'.repeat(64),
+        walletAddressDisplayString: '0xabc...1234',
+      });
+      mockUseSubscriptionContext.mockReturnValue(createSubscriptionContext());
+      const KEY = 'ab12'.repeat(16);
+      mockUseChatHistoryContext.mockReturnValue({
+        chatHistory: [],
+        deleteAllChats: jest.fn(),
+        createRecoveryBackup: jest.fn(async () => ({ token: 'backup-token', recoveryKey: KEY })),
+      });
+      let tree: renderer.ReactTestRenderer;
+      await act(async () => {
+        tree = renderer.create(<AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />);
+      });
+      await act(async () => {
+        findTouchableByText(tree!.root, 'Create offline recovery backup').props.onPress();
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+      });
+      const keyText = () => tree!.root.findAllByType(Text).find((node) => renderText(node) === KEY);
+      expect(keyText()).toBeDefined();
+      expect(keyText()!.props.selectable).toBeFalsy();
+
+      // The app switcher snapshot is taken while inactive: the key is masked until shown again.
+      await act(async () => listeners.forEach((listener) => listener('inactive')));
+      expect(keyText()).toBeUndefined();
+      await act(async () => findTouchableByText(tree!.root, 'Show recovery key').props.onPress());
+      expect(keyText()).toBeDefined();
+
+      // An explicit copy is cleared after a minute.
+      await act(async () => {
+        findTouchableByText(tree!.root, 'Copy recovery key').props.onPress();
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+      });
+      expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(KEY);
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith('');
+    } finally {
+      appState.mockRestore();
+      jest.useRealTimers();
+    }
   });
 });

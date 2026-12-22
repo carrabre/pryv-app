@@ -32,7 +32,12 @@ export type PiiEntity =
   // Other
   | 'NRP'
   | 'URL'
-  | 'RECEIPT_NUMBER';
+  | 'RECEIPT_NUMBER'
+  | 'SECRET'
+  | 'USERNAME'
+  | 'NATIONAL_ID'
+  | 'VEHICLE_PLATE'
+  | 'MAC_ADDRESS';
 
 export interface PiiSettings {
   skipAll: boolean;
@@ -64,6 +69,11 @@ export const entityLabels: Record<PiiEntity, string> = {
   NRP: 'Nationality/Religion/Political',
   URL: 'URLs',
   RECEIPT_NUMBER: 'Receipt/Invoice Numbers',
+  SECRET: 'Passwords & Keys',
+  USERNAME: 'Usernames',
+  NATIONAL_ID: 'National ID Numbers',
+  VEHICLE_PLATE: 'License Plates',
+  MAC_ADDRESS: 'MAC Addresses',
 };
 
 export const entityCategories = {
@@ -83,11 +93,16 @@ export const entityCategories = {
     'US_ITIN',
     'US_PASSPORT',
     'US_DRIVER_LICENSE',
+    'NATIONAL_ID',
+    'USERNAME',
   ] as PiiEntity[],
   medical: ['MEDICAL_LICENSE', 'UK_NHS', 'UK_NINO'] as PiiEntity[],
   locationTime: ['IP_ADDRESS', 'LOCATION', 'ADDRESS', 'DATE_TIME', 'DATE'] as PiiEntity[],
-  other: ['NRP', 'URL', 'RECEIPT_NUMBER'] as PiiEntity[],
+  other: ['SECRET', 'NRP', 'URL', 'RECEIPT_NUMBER', 'VEHICLE_PLATE', 'MAC_ADDRESS'] as PiiEntity[],
 };
+
+/** Types that earlier versions of the app did not know, so settings saved by them do not name them. */
+export const PII_ENTITIES_ADDED_IN_V2: PiiEntity[] = ['SECRET', 'USERNAME', 'NATIONAL_ID', 'VEHICLE_PLATE', 'MAC_ADDRESS'];
 
 export const DEFAULT_PII_ENTITIES: PiiEntity[] = [
   'CREDIT_CARD',
@@ -114,6 +129,7 @@ export const DEFAULT_PII_ENTITIES: PiiEntity[] = [
   'NRP',
   'URL',
   'RECEIPT_NUMBER',
+  ...PII_ENTITIES_ADDED_IN_V2,
 ];
 
 export const DEFAULT_PII_SETTINGS: PiiSettings = {

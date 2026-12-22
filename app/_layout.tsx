@@ -9,8 +9,7 @@ import { useFonts } from "expo-font";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import * as Linking from "expo-linking";
-import { useEffect, useState } from "react";
-import { ThirdwebProvider } from "thirdweb/react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import Toast from "react-native-toast-message";
 
 import { StatusBar, Alert, Button } from "react-native";
@@ -23,134 +22,56 @@ import { ChatHistoryProvider } from "@/providers/ChatHistoryProvider";
 import { ChatProvider } from "@/providers/ChatProvider";
 import { NotificationsProvider } from "@/providers/NotificationsProvider";
 import { useSpeechToTextPreload } from "@/hooks/useSpeechToTextPreload";
+import { clearTemporaryMedia } from "@/utils/temporaryMedia";
 import { LoadingScreen } from "@/components/LoadingScreen";
-
 import RecoveryScreen from "./recovery";
 import { ErrorScreen } from "@/components/ErrorScreen";
+
+// Development builds only: production bundles leave the banner (and its test-root text) out.
+const TestAttestationBanner: ComponentType | null = __DEV__
+	? // eslint-disable-next-line @typescript-eslint/no-require-imports
+		require("@/components/TestAttestationBanner").TestAttestationBanner
+	: null;
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
-const thirdwebClientId = process.env.EXPO_PUBLIC_THIRDWEB_CLIENT_ID;
-if (!thirdwebClientId) {
-	throw new Error(
-		"Missing EXPO_PUBLIC_THIRDWEB_CLIENT_ID - please add it to your .env file",
-	);
-}
+// Copies of picked files and recordings that a crash or an earlier version left behind.
+void clearTemporaryMedia();
 
 export function RootLayoutNav() {
 	const router = useRouter();
 	const segments = useSegments();
 	const [openLocalBackup, setOpenLocalBackup] = useState(false);
-	const { hasResolvedAuth, isAuthenticated, error, refreshUser } = useAccount();
+	const { hasResolvedAuth, isAuthenticated, error, refreshUser, user } = useAccount();
 	const { refresh: refreshSubscription } = useSubscriptionContext();
 	const { colorScheme } = useTheme();
 
 	useSpeechToTextPreload(true);
 
-	// Handle deep links for Stripe redirects and other navigation
+	const handledInitialUrlRef = useRef(false);
+
+	// What a deep link does besides opening a screen (app/+native-intent.tsx)
 	useEffect(() => {
 		const refreshBillingState = async () => {
 			await Promise.allSettled([refreshSubscription(), refreshUser()]);
 		};
 
-		const navigateToChatShell = (
-			options?: {
-				panel?: "history" | "account" | "subscription";
-				overlay?: "auth";
-				debugPrompt?: string;
-				debugPromptNonce?: string;
-			}
-		) => {
-			const debugParams =
-				__DEV__ && options?.debugPrompt
-					? {
-							debugPrompt: options.debugPrompt,
-							...(options.debugPromptNonce
-								? { debugPromptNonce: options.debugPromptNonce }
-								: {}),
-						}
-					: {};
-			if (!options?.panel && !options?.overlay) {
-				router.replace(
-					Object.keys(debugParams).length > 0
-						? { pathname: "/chat", params: debugParams }
-						: "/chat"
-				);
-				return;
-			}
+		const handleDeepLink = async (url: string) => {
+			const { hostname, path } = Linking.parse(url);
+			const target = [hostname, path].filter(Boolean).join("/").replace(/^\/+|\/+$/g, "");
 
-			router.replace({
-				pathname: "/chat",
-				params: {
-					...(options.panel ? { panel: options.panel } : {}),
-					...(options.overlay ? { overlay: options.overlay } : {}),
-					...debugParams,
-				},
-			});
-		};
-
-		const handleDeepLink = async (event: { url: string }) => {
-			const { hostname, path, queryParams } = Linking.parse(event.url);
-			const normalizedPath = path
-				? path.startsWith("/")
-					? path
-					: `/${path}`
-				: "";
-			const debugPrompt =
-				__DEV__ && typeof queryParams?.debugPrompt === "string"
-					? queryParams.debugPrompt
-					: undefined;
-			const debugPromptNonce =
-				__DEV__ && typeof queryParams?.debugPromptNonce === "string"
-					? queryParams.debugPromptNonce
-					: undefined;
-
-			// Handle payment success (pryvapp://payment/success)
-			if (hostname === "payment" && normalizedPath === "/success") {
+			if (target === "payment/success" || target === "stripe-success" || target === "manage") {
 				await refreshBillingState();
-				navigateToChatShell({ panel: "subscription" });
-			}
-			// Handle payment cancel (pryvapp://payment/cancel)
-			else if (hostname === "payment" && normalizedPath === "/cancel") {
+			} else if (target === "payment/cancel" || target === "stripe-cancel") {
 				Alert.alert(
 					"Payment Cancelled",
 					"You can subscribe anytime from the subscription panel.",
 					[
 						{
 							text: "OK",
-							onPress: () => navigateToChatShell({ panel: "subscription" }),
-						},
-					]
-				);
-			}
-			// Handle direct navigation to chat
-			else if (hostname === "chat" || normalizedPath === "/chat") {
-				navigateToChatShell({ debugPrompt, debugPromptNonce });
-			}
-			// Handle manage/customer portal return
-			else if (hostname === "manage" || normalizedPath === "/manage") {
-				await refreshBillingState();
-				navigateToChatShell({ panel: "account" });
-			}
-			// Legacy support for old stripe-success/stripe-cancel format
-			else if (
-				hostname === "stripe-success" ||
-				normalizedPath.includes("stripe-success")
-			) {
-				await refreshBillingState();
-				navigateToChatShell({ panel: "subscription" });
-			} else if (
-				hostname === "stripe-cancel" ||
-				normalizedPath.includes("stripe-cancel")
-			) {
-				Alert.alert(
-					"Payment Cancelled",
-					"You can subscribe anytime from the subscription panel.",
-					[
-						{
-							text: "OK",
-							onPress: () => navigateToChatShell({ panel: "subscription" }),
+							onPress: () =>
+								router.navigate({ pathname: "/chat", params: { panel: "subscription" } }),
 						},
 					]
 				);
@@ -159,15 +80,18 @@ export function RootLayoutNav() {
 
 		// Listen for deep links while app is open
 		const subscription = Linking.addEventListener('url', (event) => {
-			void handleDeepLink(event);
+			void handleDeepLink(event.url);
 		});
 
-		// Check if app was opened with a deep link
-		Linking.getInitialURL().then((url) => {
-			if (url) {
-				void handleDeepLink({ url });
-			}
-		});
+		// Check once if app was opened with a deep link
+		if (!handledInitialUrlRef.current) {
+			handledInitialUrlRef.current = true;
+			Linking.getInitialURL().then((url) => {
+				if (url) {
+					void handleDeepLink(url);
+				}
+			});
+		}
 
 		return () => {
 			subscription.remove();
@@ -184,7 +108,8 @@ export function RootLayoutNav() {
 		const inCompatibilityRoute =
 			firstSegment === "manage" || firstSegment === "subscription";
 		const inPublicHomeRoute = firstSegment === undefined;
-		const allowGuestRoute = inPublicHomeRoute || inAuthGroup || firstSegment === 'recovery';
+		const inDevSelfTest = __DEV__ && firstSegment === 'dev-self-test';
+		const allowGuestRoute = inPublicHomeRoute || inAuthGroup || firstSegment === 'recovery' || inDevSelfTest;
 
 		if (!isAuthenticated && (firstSegment === 'chat' || inCompatibilityRoute)) {
 			router.replace('/');
@@ -203,7 +128,10 @@ export function RootLayoutNav() {
 
 	if (openLocalBackup) return <RecoveryScreen onClose={() => setOpenLocalBackup(false)} />;
 
-	if (!hasResolvedAuth && segments[0] !== "recovery") {
+	// The development self-test runs without sign-in or a reachable account backend.
+	const inDevSelfTest = __DEV__ && segments[0] === "dev-self-test";
+
+	if (!hasResolvedAuth && segments[0] !== "recovery" && !inDevSelfTest) {
 		return (
 			<NavigationThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
 				<StatusBar
@@ -216,7 +144,8 @@ export function RootLayoutNav() {
 		);
 	}
 
-	if (error && segments[0] !== "recovery") {
+	// Once the account is loaded, a failed refresh must not replace the open chat and its draft.
+	if (error && !user && segments[0] !== "recovery" && !inDevSelfTest) {
 		return (
 			<NavigationThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
 				<StatusBar
@@ -264,22 +193,21 @@ export default function RootLayout() {
 
 	return (
 		<GestureHandlerRootView style={{ flex: 1 }}>
-			<ThirdwebProvider>
-				<AccountProvider>
-					<NotificationsProvider>
-						<SubscriptionProvider>
-							<ChatHistoryProvider>
-								<ChatProvider>
-									<ThemeProvider>
-										<RootLayoutNav />
-										<Toast />
-									</ThemeProvider>
-								</ChatProvider>
-							</ChatHistoryProvider>
-						</SubscriptionProvider>
-					</NotificationsProvider>
-				</AccountProvider>
-			</ThirdwebProvider>
+			<AccountProvider>
+				<NotificationsProvider>
+					<SubscriptionProvider>
+						<ChatHistoryProvider>
+							<ChatProvider>
+								<ThemeProvider>
+									<RootLayoutNav />
+									<Toast />
+									{__DEV__ && TestAttestationBanner && process.env.EXPO_PUBLIC_PRYV_SEALED_TEST_ROOT ? <TestAttestationBanner /> : null}
+								</ThemeProvider>
+							</ChatProvider>
+						</ChatHistoryProvider>
+					</SubscriptionProvider>
+				</NotificationsProvider>
+			</AccountProvider>
 		</GestureHandlerRootView>
 	);
 }

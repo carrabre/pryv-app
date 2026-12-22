@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system';
+import { VOICE_MODEL, VoiceModelRefusedError } from './voiceModel';
 import type {
   SpeechToTextDownloadProgress,
   SpeechToTextEngine,
@@ -14,8 +15,26 @@ type WhisperContext = {
   release?: () => Promise<void> | void;
 };
 
-const DEFAULT_MODEL_FILE = 'ggml-base.bin';
-const DEFAULT_MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main';
+const DIGEST_CHUNK_BYTES = 3 * 1024 * 1024;
+const bytesIn = (base64: string) => (base64.length / 4) * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0);
+
+async function hasDigest(uri: string, sha256: string): Promise<boolean> {
+  const info = await FileSystem.getInfoAsync(uri);
+  if (!info.exists) return false;
+  // Loaded only when needed, as whisper.rn is.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { default: QuickCrypto } = require('react-native-quick-crypto') as typeof import('react-native-quick-crypto');
+  const hash = QuickCrypto.createHash('sha256');
+  const size = info.size ?? 0;
+  for (let position = 0; position < size; ) {
+    const length = Math.min(DIGEST_CHUNK_BYTES, size - position);
+    const chunk = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64, position, length });
+    if (!chunk) return false;
+    hash.update(chunk, 'base64');
+    position += bytesIn(chunk); // a read may return less than it was asked for
+  }
+  return hash.digest('hex') === sha256;
+}
 
 type WhisperModule = {
   initWhisper: (options: { filePath: string }) => Promise<WhisperContext>;
@@ -70,9 +89,11 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
   };
 
   const ensureModelFile = async (options: SpeechToTextInitOptions): Promise<string> => {
-    const baseUrl = (options.baseUrl || DEFAULT_MODEL_BASE_URL).trim();
-    const modelFileName = options.modelFileName || DEFAULT_MODEL_FILE;
-    const modelsDir = `${FileSystem.documentDirectory}whisper/`;
+    const baseUrl = (options.baseUrl || VOICE_MODEL.baseUrl).trim();
+    const modelFileName = options.modelFileName || VOICE_MODEL.fileName;
+    const sha256 = options.modelSha256 || VOICE_MODEL.sha256;
+    // Not in the document folder, which phone backups copy: the file can be downloaded again.
+    const modelsDir = `${FileSystem.cacheDirectory}whisper/`;
     await FileSystem.makeDirectoryAsync(modelsDir, { intermediates: true });
 
     const modelPath = `${modelsDir}${modelFileName}`;
@@ -108,24 +129,41 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
     };
 
     const downloadPromise = (async (): Promise<string> => {
+      // Only a file with the right digest gets this name.
       const modelInfo = await FileSystem.getInfoAsync(modelPath);
-      if (!modelInfo.exists) {
+      const earlierDir = `${FileSystem.documentDirectory}whisper/`;
+      if (!modelInfo.exists && (await hasDigest(`${earlierDir}${modelFileName}`, sha256))) {
+        await FileSystem.moveAsync({ from: `${earlierDir}${modelFileName}`, to: modelPath });
+      } else if (!modelInfo.exists) {
         const modelUrl = resolveModelUrl(baseUrl, modelFileName);
+        // An interrupted download must never sit at modelPath, where it would count as complete.
+        const partialPath = `${modelPath}.partial`;
+        await FileSystem.deleteAsync(partialPath, { idempotent: true });
         const downloadResumable = FileSystem.createDownloadResumable(
           modelUrl,
-          modelPath,
+          partialPath,
           {},
           ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
             emitProgress(totalBytesWritten, totalBytesExpectedToWrite);
           }
         );
-        await downloadResumable.downloadAsync();
+        const result = await downloadResumable.downloadAsync();
+        if (result?.status !== 200) {
+          await FileSystem.deleteAsync(partialPath, { idempotent: true });
+          throw new Error('The voice model could not be downloaded. Try again.');
+        }
+        if (!(await hasDigest(partialPath, sha256))) {
+          await FileSystem.deleteAsync(partialPath, { idempotent: true });
+          throw new VoiceModelRefusedError();
+        }
+        await FileSystem.moveAsync({ from: partialPath, to: modelPath });
         const downloadedInfo = await FileSystem.getInfoAsync(modelPath);
         if (downloadedInfo.exists) {
           const size = downloadedInfo.size ?? 0;
           emitProgress(size, size);
         }
       }
+      await FileSystem.deleteAsync(earlierDir, { idempotent: true });
       return modelPath;
     })();
 
@@ -150,10 +188,17 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
       return;
     }
 
-    const modelPath = await ensureModelFile(options);
-    activeModelPath = modelPath;
     const { initWhisper } = await loadWhisperModule();
-    whisperContext = (await initWhisper({ filePath: modelPath })) as WhisperContext;
+    let modelPath = await ensureModelFile(options);
+    try {
+      whisperContext = (await initWhisper({ filePath: modelPath })) as WhisperContext;
+    } catch {
+      // Earlier versions could keep a cut-off download here: replace the file once.
+      await FileSystem.deleteAsync(modelPath, { idempotent: true });
+      modelPath = await ensureModelFile(options);
+      whisperContext = (await initWhisper({ filePath: modelPath })) as WhisperContext;
+    }
+    activeModelPath = modelPath;
   };
 
   const prefetchModel = async (options: SpeechToTextInitOptions) => {
@@ -175,7 +220,7 @@ export const createSpeechToTextEngine = (): SpeechToTextEngine => {
   };
 
   const deleteModelData = async () => {
-    const modelsDir = `${FileSystem.documentDirectory}whisper/`;
+    const modelsDir = `${FileSystem.cacheDirectory}whisper/`;
     const dirInfo = await FileSystem.getInfoAsync(modelsDir);
     if (dirInfo.exists) {
       await FileSystem.deleteAsync(modelsDir, { idempotent: true });

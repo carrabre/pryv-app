@@ -7,11 +7,11 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import {
   streamNdjson,
   type NdjsonHttpError,
+  type NdjsonStreamMeta,
   isRecoverableNdjsonTransportError,
 } from '@/utils/ndjson';
-import { buildTeeEnclaveUrl, MAX_VIDEO_FILES, MAX_VISION_IMAGES } from '@/constants/api';
+import { buildTeeEnclaveUrl, MAX_VISION_IMAGES } from '@/constants/api';
 import {
-  attachWalletQueryAuth,
   buildApiHeaders,
   buildAuthMessage,
   buildWalletAuthHeaders,
@@ -25,11 +25,9 @@ import {
   isVisionModel,
   supportsPdf,
   supportsWebSearch as modelSupportsWebSearch,
-  supportsVideo,
   ensureVisionModel,
   DEFAULT_PDF_MODEL,
   DEFAULT_WEB_SEARCH_MODEL,
-  DEFAULT_VIDEO_MODEL,
 } from '@/constants/models';
 import {
   buildReasoningConfig,
@@ -40,7 +38,24 @@ import { buildAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
 import type { Attachment } from '@/utils/attachments';
 import type { PiiSettings } from '@/constants/pii';
 import { DEFAULT_PII_SETTINGS } from '@/constants/pii';
+import { forInference } from '@/lib/pii/history';
 import type { PromptRequest, PromptRequestBase } from '@/lib/pii/types';
+import {
+  assertInferenceAllowed,
+  assertMediaAllowed,
+  assertPlaintextInferenceAllowed,
+  isVerifiedOnlyBuild,
+  LEGACY_CHATS_NEED_MIGRATION,
+  resolvePiiLabels,
+  verifiedOnlyActivationAllowed,
+} from '@/lib/pii/inferencePolicy';
+import {
+  isSealedOutcomeUnknown,
+  isSealedReplayError,
+  sealedTeeFetch,
+  streamSealedNdjson,
+  type TeeRequest,
+} from '@/lib/sealedTransport';
 import { buildPiiTextConfig } from '@/lib/pii/textEngine';
 import { dedupeMessagesById } from '@/utils/chatHydration';
 import {
@@ -51,20 +66,58 @@ import {
 } from '@/lib/chat/encryptedV2';
 import { useAccount } from '@/providers/AccountProvider';
 import {
+  hydrateAnswerWithPii,
   hydrateContentWithPii,
   summarizePiiPlaceholders,
   type PiiSegment,
   type DetectedPiiEntity,
 } from '@/utils/piiSegments';
 import { hapticError, hapticHeavy, hapticLight, hapticMedium } from '@/utils/haptics';
+import { SealedOutcomeUnknownError } from '@/lib/sealed/bytes';
 import {
   createPromptFailureError,
   isPromptFailureError,
   normalizePromptFailure,
+  PROMPT_NEVER_RAN_MESSAGE,
   type PromptFailureInfo,
 } from '@/utils/promptFailure';
 
 export type { PiiSegment, DetectedPiiEntity } from '@/utils/piiSegments';
+
+// A sealed 404 for a request status: the enclave never received the prompt.
+class PromptNeverReceivedError extends Error {
+  readonly code = 'PROMPT_NEVER_RECEIVED';
+  constructor() {
+    super(PROMPT_NEVER_RAN_MESSAGE);
+    this.name = 'PromptNeverReceivedError';
+  }
+}
+
+// Verified-only builds: a /prompt reply that ends, even with its final frame, without a completion,
+// cancellation, error or async-acceptance event is an unknown outcome. The client checks the
+// request status and keeps any text shown as incomplete (docs/SEALED_INFERENCE.md, "Sealed response").
+const endedWithoutCompletion = () =>
+  new SealedOutcomeUnknownError('The verified reply ended without its completion event.');
+
+// Text shown before a sealed reply broke off is kept on screen as an incomplete, local-only
+// message. It is never saved or sent back as context, and a complete answer replaces it.
+const isPersistableMessage = (message: ChatMessage) => !message.metadata?.localOnly && !message.metadata?.incomplete;
+const withFinalMessage = (messages: ChatMessage[], finalMessage: ChatMessage) =>
+  dedupeMessagesById([
+    ...messages.filter((message) => message.id !== finalMessage.id || !message.metadata?.incomplete),
+    finalMessage,
+  ]);
+
+// Verified-only builds stream prompts and job results only through the sealed channel.
+function openPromptStream(url: string, request: TeeRequest, meta: NdjsonStreamMeta) {
+  if (isVerifiedOnlyBuild()) return streamSealedNdjson(request, meta);
+  assertPlaintextInferenceAllowed();
+  return streamNdjson(
+    url,
+    { method: request.method, headers: request.headers, body: request.body, signal: request.signal },
+    meta
+  );
+}
 
 export interface PiiRedactionCount {
   entityType: DetectedPiiEntity;
@@ -80,13 +133,6 @@ const extractPdfBase64 = (dataUrl: string) => {
 const NO_SPACE_BEFORE_CHARS = new Set([',', '.', '!', '?', ':', ';', ')', ']', '}', '%']);
 const NO_SPACE_AFTER_CHARS = new Set(['(', '[', '{']);
 const CONTRACTION_PATTERN = /^['’](s|re|ve|d|ll|m|t)\b/i;
-
-const shortDebugId = (value?: string | null): string | undefined => {
-  if (!value) {
-    return undefined;
-  }
-  return value.length > 12 ? `${value.slice(0, 8)}...${value.slice(-4)}` : value;
-};
 
 /**
  * The backend streams NDJSON as `{ w: [...] }` where each entry is a text token.
@@ -177,19 +223,19 @@ const buildCondensedContext = (messages: ChatMessage[]): string => {
     return '';
   }
 
-  // Get the last 5 messages
-  const recentMessages = messages.slice(-5);
-
-  // Format each message as "Role: content"
-  return recentMessages
+  // Context can contain both redaction labels and locally restored display
+  // text. Re-mask known values without converting labels back into originals.
+  const prior = mergeChatPiiParameters(messages);
+  const inverse = Object.fromEntries(
+    Object.entries(prior)
+      .filter(([key, value]) => value && key !== value)
+      .sort((a, b) => b[1].length - a[1].length)
+      .map(([key, value]) => [value, key])
+  );
+  return messages.slice(-5)
     .map((msg) => {
       const role = msg.role === 'user' ? 'User' : 'Assistant';
-      const replacements = msg.metadata?.piiParameters;
-      const content =
-        replacements && Object.keys(replacements).length > 0
-          ? hydrateContentWithPii(msg.content, replacements).text
-          : msg.content;
-      return `${role}: ${content}`;
+      return `${role}: ${hydrateContentWithPii(msg.content, inverse).text}`;
     })
     .join('\n');
 };
@@ -206,6 +252,9 @@ export interface ChatMessageMetadata {
   geminiMetadata?: Record<string, any>;
   xaiMetadata?: Record<string, any>;
   stoppedEarly?: boolean;
+  /** Text of a sealed stream that failed or was stopped. Shown as incomplete and never saved. */
+  incomplete?: boolean;
+  localOnly?: boolean;
 }
 
 export interface ChatMessage {
@@ -282,10 +331,52 @@ function decryptPromptCompletionPayload(
   return decoded;
 }
 
+type VerifiedPromptResult = {
+  assistantMessage: { id?: string; content: string; createdAt?: number };
+  piiParameters?: Record<string, string>;
+};
+
+// Verified-only builds take an answer only from the encrypted result under this request's one-time
+// result key, bound to its request and job ids. Any plaintext answer in a status, job or stream
+// response can come from storage, which whoever holds it can forge. Never throws: no valid
+// result is null.
+function verifiedPromptResult(
+  envelope: EncryptedPromptResultEnvelope | undefined,
+  key: string | undefined,
+  requestId: string,
+  jobId: string | undefined
+): VerifiedPromptResult | null {
+  if (!envelope || !key || !jobId) return null;
+  try {
+    return decryptPromptCompletionPayload(envelope, key, requestId, jobId) as VerifiedPromptResult;
+  } catch {
+    return null;
+  }
+}
+
 const mergeEncryptedResultIntoSnapshot = (
   snapshot: PromptJobSnapshot,
   key?: string
 ): PromptJobSnapshot => {
+  if (isVerifiedOnlyBuild()) {
+    // The answer and its PII parameters come only from the encrypted result: the status's own
+    // output (with its preview) and assistantMessage are dropped.
+    const {
+      output: _plaintext,
+      piiParameters: _plaintextPii,
+      assistantMessage: _plaintextAnswer,
+      ...status
+    } = snapshot as PromptJobSnapshot & { assistantMessage?: unknown };
+    const verified = verifiedPromptResult(snapshot.encryptedResult, key, snapshot.requestId, snapshot.jobId);
+    if (!verified) return status;
+    return {
+      ...status,
+      assistantMessageId: verified.assistantMessage.id || snapshot.assistantMessageId,
+      output: verified.assistantMessage.content,
+      updatedAt: typeof verified.assistantMessage.createdAt === 'number' ? verified.assistantMessage.createdAt : snapshot.updatedAt,
+      piiParameters: verified.piiParameters ?? {},
+    };
+  }
   if (!snapshot.encryptedResult && !key) return snapshot;
   if (!snapshot.encryptedResult && snapshot.status === 'canceled' && !snapshot.output) return snapshot;
   if (!snapshot.encryptedResult || !key) throw new Error('Encrypted result or recovery key is missing.');
@@ -329,6 +420,9 @@ export interface UseChatOptions {
     }
   ) => void | Promise<void>;
   onRequestMeta?: (meta: { requestId: string; chatId: string }) => void;
+  // A sealed prompt's key_id and inner ts, to keep with its pending request: after a restart, a
+  // sealed 404 for its status proves "never received" only under that key_id.
+  onPromptSealed?: (meta: { requestId: string; keyId?: string; ts: number }) => void;
   onJobMeta?: (meta: {
     requestId: string;
     chatId: string;
@@ -361,7 +455,9 @@ export interface SendPromptOptions {
 export type SendPromptResult =
   | { mode: 'stream'; requestId: string; chatId: string; jobId?: string }
   | { mode: 'async'; requestId: string; chatId: string; jobId?: string }
-  | { mode: 'pending_recovery'; requestId: string; chatId: string; jobId?: string };
+  | { mode: 'pending_recovery'; requestId: string; chatId: string; jobId?: string }
+  // Refused before anything ran: no paid plan, or the plan could not be checked.
+  | { mode: 'not_sent'; requestId: string; chatId: string; jobId?: string };
 
 export interface ResumePendingRequestOptions {
   requestId: string;
@@ -372,6 +468,9 @@ export interface ResumePendingRequestOptions {
   submittedUserMessage?: ChatMessage;
   startedAt?: number;
   resultEncryptionKey?: string;
+  // From the pending request, after a restart: the key_id that sealed the prompt and its inner ts.
+  promptKeyId?: string;
+  promptTs?: number;
 }
 
 export type ResumePendingRequestResult =
@@ -410,14 +509,12 @@ export interface UseChatReturn {
   chatId: string;
   limitInfo: UsageLimitInfo | null;
   entitlementState: PromptEntitlementState | null;
-  askAi: (prompt: string, options?: AskAiOptions) => Promise<void>;
   buildPromptRequest: (prompt: string, options?: AskAiOptions) => BuildPromptResult;
   sendPromptRequest: (options: SendPromptOptions) => Promise<SendPromptResult | void>;
   resumePendingRequest: (
     options: ResumePendingRequestOptions
   ) => Promise<ResumePendingRequestResult>;
   stop: () => void | Promise<void>;
-  reload: () => void;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   loadChat: (newChatId: string, messages: ChatMessage[]) => void;
   startNewChat: () => void;
@@ -435,6 +532,7 @@ export function useChat({
   onFinish,
   onRequestMeta,
   onJobMeta,
+  onPromptSealed,
 }: UseChatOptions = {}): UseChatReturn {
   const { user, isEncryptedChatWalletSupported } = useAccount();
   const [chatId, setChatId] = useState<string>(id || generateId());
@@ -451,20 +549,20 @@ export function useChat({
     userId: string;
     jobId?: string;
   } | null>(null);
-  const lastPromptRef = useRef<string>('');
   const messagesRef = useRef<ChatMessage[]>([]);
   const activeChatIdRef = useRef(chatId);
   const requestTokenRef = useRef(0);
   const identityKey = `${userId || ''}:${walletAddress?.toLowerCase() || ''}`;
   const identityKeyRef = useRef(identityKey);
+  // Verified-only builds always use encrypted chat V2, so every sealed prompt sends noSave: true.
   const encryptedChatV2Enabled =
-    encryptedChatV2EnabledOverride ?? (Boolean(user?.encryptedChatV2Enabled) || isNewChat);
+    isVerifiedOnlyBuild() || (encryptedChatV2EnabledOverride ?? (Boolean(user?.encryptedChatV2Enabled) || isNewChat));
   const ensureEncryptedChatWalletSupported = useCallback(() => {
     if (!encryptedChatV2Enabled) {
       return;
     }
     if (!isEncryptedChatWalletSupported) {
-      throw new Error('Encrypted chat currently requires your Pryv thirdweb in-app wallet.');
+      throw new Error('Sign in again to use encrypted chat.');
     }
   }, [encryptedChatV2Enabled, isEncryptedChatWalletSupported]);
 
@@ -507,7 +605,6 @@ export function useChat({
     setDataStream(null);
     setLimitInfo(null);
     setEntitlementState(null);
-    lastPromptRef.current = '';
   }, [identityKey]);
 
   const buildPromptRequest = useCallback(
@@ -549,19 +646,14 @@ export function useChat({
 
       const hasImages = attachments.some((a) => a.type === 'image');
       const hasPdfs = attachments.some((a) => a.type === 'pdf');
-      const hasVideos = attachments.some((a) => a.type === 'video');
-
-      if (hasVideos) {
-        if (!sanitizedPiiSettings.skipAll) {
-        }
-        sanitizedPiiSettings.skipAll = true;
+      assertInferenceAllowed();
+      assertMediaAllowed(attachments);
+      if (sanitizedPiiSettings.skipAll || !sanitizedPiiSettings.entities.length) {
+        throw new Error('Enable redaction and select personal data types before sending.');
       }
 
-      const piiEntities = sanitizedPiiSettings.skipAll
-        ? undefined
-        : sanitizedPiiSettings.entities;
-      const skipPiiRedaction = sanitizedPiiSettings.skipAll ? true : undefined;
-      const textConfig = buildPiiTextConfig(!sanitizedPiiSettings.skipAll);
+      const piiEntities = sanitizedPiiSettings.entities;
+      const textConfig = buildPiiTextConfig(true);
       const piiConfig = textConfig ? { text: textConfig } : undefined;
       let effectiveModelId = modelId;
 
@@ -577,10 +669,6 @@ export function useChat({
         effectiveModelId = DEFAULT_WEB_SEARCH_MODEL;
       }
 
-      if (hasVideos && !supportsVideo(effectiveModelId)) {
-        effectiveModelId = DEFAULT_VIDEO_MODEL;
-      }
-
       const model = getModel(effectiveModelId);
       const resolvedReasoning = buildReasoningConfig(
         effectiveModelId,
@@ -589,26 +677,26 @@ export function useChat({
 
       const imageAttachments = attachments
         .filter((a) => a.type === 'image' && a.dataUrl)
-        .slice(0, MAX_VISION_IMAGES)
         .map((a) => ({
           url: a.dataUrl as string,
           detail: 'auto' as const,
         }));
 
-      if (attachments.filter((a) => a.type === 'image').length > MAX_VISION_IMAGES) {
+      if (imageAttachments.length > MAX_VISION_IMAGES) {
+        throw new Error(`Only ${MAX_VISION_IMAGES} images can go with one question. Remove some and try again.`);
       }
 
       const pdfAttachments = attachments
         .filter((a) => a.type === 'pdf' && a.dataUrl)
-        .map((a) => ({
+        .map((a, i) => ({
           base64: extractPdfBase64(a.dataUrl as string),
-          fileName: a.name,
+          fileName: `document-${i + 1}.pdf`,
         }));
 
       const csvAttachments = attachments
         .filter((a) => a.type === 'csv' && typeof a.text === 'string')
-        .map((a) => ({
-          fileName: a.name,
+        .map((a, i) => ({
+          fileName: `table-${i + 1}.csv`,
           text: a.text as string,
           rowCount: a.rowCount,
           columnCount: a.columnCount,
@@ -619,9 +707,9 @@ export function useChat({
         ? ['web_search']
         : undefined;
 
-      const condensedContext = buildCondensedContext(messages);
+      const condensedContext = buildCondensedContext(messages.filter(isPersistableMessage));
 
-      const promptPayload: PromptRequestBase = {
+      const promptPayload: PromptRequestBase = forInference({
         context: condensedContext,
         message: {
           id: userMessage.id,
@@ -636,16 +724,15 @@ export function useChat({
         chatId,
         noSave: encryptedChatV2Enabled,
         encryptedChatV2: encryptedChatV2Enabled,
-        privacyMode: encryptedChatV2Enabled ? 'confidential_compute' : 'legacy_plaintext',
+        privacyMode: 'confidential_compute',
         ...(encryptedChatV2Enabled ? { chatPiiParameters: mergeChatPiiParameters(messages) } : {}),
-        skipPiiRedaction,
         piiEntities,
         piiConfig,
         tools,
         images: imageAttachments.length > 0 ? imageAttachments : undefined,
         pdfs: pdfAttachments.length > 0 ? pdfAttachments : undefined,
         csvs: csvAttachments.length > 0 ? csvAttachments : undefined,
-      };
+      });
 
       return {
         promptPayload,
@@ -658,6 +745,7 @@ export function useChat({
 
   const buildPromptReadRequest = useCallback(
     async (path: string, searchParams?: Record<string, string | undefined>) => {
+      assertInferenceAllowed();
       const url = buildTeeEnclaveUrl(path);
       if (!url) {
         throw new Error('TEE enclave URL not configured');
@@ -680,15 +768,11 @@ export function useChat({
 
       const readAuthMessage = buildAuthMessage('prompt');
       const readSignature = await signMessage(readAuthMessage);
-      attachWalletQueryAuth(
-        requestUrl,
-        resolvedWalletAddress,
-        readAuthMessage,
-        readSignature
-      );
 
       return {
         url: requestUrl.toString(),
+        path,
+        query: searchParams,
         headers: {
           'Content-Type': 'application/json',
           'X-Request-Id': generateUuid(),
@@ -721,6 +805,7 @@ export function useChat({
       }
 
       try {
+        assertInferenceAllowed();
         const authMessage = buildAuthMessage('prompt');
         const signature = await signMessage(authMessage);
         const headers = {
@@ -732,20 +817,26 @@ export function useChat({
           ) as Record<string, string>),
         };
 
-        await fetch(url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            userId: activePrompt.userId,
-            chatId: activePrompt.chatId,
-            requestId: activePrompt.requestId,
-            ...(activePrompt.jobId ? { jobId: activePrompt.jobId } : {}),
-            walletAddress: resolvedWalletAddress,
-            authMessage,
-            message: authMessage,
-            signature,
-          }),
+        const body = JSON.stringify({
+          userId: activePrompt.userId,
+          chatId: activePrompt.chatId,
+          requestId: activePrompt.requestId,
+          ...(activePrompt.jobId ? { jobId: activePrompt.jobId } : {}),
+          walletAddress: resolvedWalletAddress,
+          authMessage,
+          message: authMessage,
+          signature,
         });
+        if (isVerifiedOnlyBuild()) {
+          await sealedTeeFetch({ method: 'POST', path: '/prompt/cancel', headers: headers as Record<string, string>, body });
+        } else {
+          assertPlaintextInferenceAllowed();
+          await fetch(url, {
+            method: 'POST',
+            headers,
+            body,
+          });
+        }
       } catch {
       }
     },
@@ -756,16 +847,31 @@ export function useChat({
     async (
       path: string,
       searchParams?: Record<string, string | undefined>,
-      signal?: AbortSignal
+      signal?: AbortSignal,
+      notBefore?: number,
+      promptKeyId?: string
     ): Promise<PromptJobSnapshot | null> => {
       const { url, headers } = await buildPromptReadRequest(path, searchParams);
-      const res = await fetch(url, {
-        method: 'GET',
-        headers,
-        signal,
-      });
+      let res: { ok: boolean; status: number; text(): Promise<string>; sameKeyAsPrompt?: boolean };
+      if (isVerifiedOnlyBuild()) {
+        res = await sealedTeeFetch({ method: 'GET', path, query: searchParams, headers, signal, notBefore, promptKeyId });
+      } else {
+        assertPlaintextInferenceAllowed();
+        res = await fetch(url, {
+          method: 'GET',
+          headers,
+          signal,
+        });
+      }
 
       if (res.status === 404) {
+        // A sealed 404 for a request status proves the enclave never received the prompt only when
+        // it was sealed under the prompt's own key_id: ledgers are per enclave instance. A
+        // plaintext 404 never gets here: the sealed channel reports it as an unknown outcome
+        // (docs/SEALED_INFERENCE.md, "Sealed request" and "Client modes").
+        if (isVerifiedOnlyBuild() && path.startsWith('/prompt/requests/') && res.sameKeyAsPrompt === true) {
+          throw new PromptNeverReceivedError();
+        }
         return null;
       }
 
@@ -817,12 +923,11 @@ export function useChat({
 
       const lookupDelayMs = [150, 250, 500, 750, 1000, 1500, 2000, 2500];
       let snapshot: PromptJobSnapshot | null = null;
+      // The enclave answers {"status": "received"} for a prompt it received but has not registered
+      // as a job yet: still pending, so keep looking, and never call it missing.
+      let received = false;
 
-      console.info('[Prompt] resume lookup started', {
-        requestId: shortDebugId(resolvedRequestId),
-        chatId: shortDebugId(requestChatId),
-        jobId: shortDebugId(resumedJobId),
-      });
+      if (__DEV__) console.info('[Prompt] resume lookup started');
 
       for (const delayMs of lookupDelayMs) {
         if (
@@ -848,9 +953,23 @@ export function useChat({
             : await fetchPromptJobSnapshot(
                 `/prompt/requests/${encodeURIComponent(resolvedRequestId)}`,
                 { userId: resolvedUserId },
-                runtime.controller.signal
+                runtime.controller.signal,
+                // After a restart the sealed client no longer knows the prompt: its pending record
+                // keeps the prompt's ts (or the send time, a floor) and key_id.
+                options.promptTs ?? options.startedAt,
+                options.promptKeyId
               );
         } catch (error) {
+          // Reported at once, without polling: there is nothing to wait for.
+          if (error instanceof PromptNeverReceivedError) {
+            return {
+              kind: 'failed',
+              requestId: resolvedRequestId,
+              chatId: requestChatId,
+              jobId: resumedJobId,
+              failure: normalizePromptFailure({ error, requestId: resolvedRequestId, fallbackUserMessage: error.message }),
+            };
+          }
           const errorName =
             error && typeof error === 'object'
               ? String((error as { name?: string }).name || '')
@@ -873,14 +992,13 @@ export function useChat({
           };
         }
 
+        if (snapshot?.status === 'received' && !snapshot.jobId) {
+          received = true;
+          snapshot = null;
+        }
+
         if (snapshot) {
-          console.info('[Prompt] resume snapshot loaded', {
-            requestId: shortDebugId(resolvedRequestId),
-            chatId: shortDebugId(requestChatId),
-            jobId: shortDebugId(snapshot.jobId || resumedJobId),
-            status: snapshot.status,
-            encryptedResult: Boolean(snapshot.encryptedResult),
-          });
+          if (__DEV__) console.info('[Prompt] resume snapshot loaded');
           break;
         }
 
@@ -888,14 +1006,10 @@ export function useChat({
       }
 
       if (!snapshot) {
-        console.info('[Prompt] resume snapshot missing', {
-          requestId: shortDebugId(resolvedRequestId),
-          chatId: shortDebugId(requestChatId),
-          jobId: shortDebugId(resumedJobId),
-        });
+        if (__DEV__) console.info('[Prompt] resume snapshot missing');
         return {
           kind: 'needs_reconcile',
-          confirmedMissing: !resumedJobId,
+          confirmedMissing: !resumedJobId && !received,
           requestId: resolvedRequestId,
           chatId: requestChatId,
           jobId: resumedJobId,
@@ -918,11 +1032,7 @@ export function useChat({
 
 
       if (snapshot.status === 'failed') {
-        console.warn('[Prompt] resume snapshot failed', {
-          requestId: shortDebugId(resolvedRequestId),
-          chatId: shortDebugId(requestChatId),
-          jobId: shortDebugId(resumedJobId),
-        });
+        if (__DEV__) console.warn('[Prompt] resume snapshot failed');
         return {
           kind: 'failed',
           requestId: resolvedRequestId,
@@ -937,16 +1047,31 @@ export function useChat({
       }
 
       if (snapshot.status === 'completed') {
-        console.info('[Prompt] resume snapshot completed', {
-          requestId: shortDebugId(resolvedRequestId),
-          chatId: shortDebugId(requestChatId),
-          jobId: shortDebugId(resumedJobId),
-          encryptedResult: Boolean(snapshot.encryptedResult),
-        });
+        if (__DEV__) console.info('[Prompt] resume snapshot completed');
         const completedSnapshot = mergeEncryptedResultIntoSnapshot(
           snapshot,
           options.resultEncryptionKey
         );
+        // Verified-only builds take the answer only from this request's sealed status, under the
+        // assistant message id the request announced, and never from text streamed before an error.
+        if (isVerifiedOnlyBuild()) {
+          if (options.assistantMessageId && completedSnapshot.assistantMessageId !== options.assistantMessageId) {
+            throw new Error('The pending result does not match this account and request.');
+          }
+          if (!completedSnapshot.output?.trim()) {
+            return {
+              kind: 'failed',
+              requestId: resolvedRequestId,
+              chatId: requestChatId,
+              jobId: resumedJobId,
+              failure: normalizePromptFailure({
+                requestId: resolvedRequestId,
+                jobId: resumedJobId,
+                fallbackUserMessage: 'The answer could not be read back. Send the prompt again.',
+              }),
+            };
+          }
+        }
         const completedMessage =
           (await runtime.onSnapshotCompleted(completedSnapshot)) || undefined;
         return {
@@ -959,16 +1084,30 @@ export function useChat({
       }
 
       if (snapshot.status === 'canceled') {
-        console.info('[Prompt] resume snapshot canceled', {
-          requestId: shortDebugId(resolvedRequestId),
-          chatId: shortDebugId(requestChatId),
-          jobId: shortDebugId(resumedJobId),
-        });
+        if (__DEV__) console.info('[Prompt] resume snapshot canceled');
+        // The server makes no encrypted result for a canceled job: its `output` only counts bytes.
+        // Stop already saved what was on screen.
+        if (options.resultEncryptionKey && !snapshot.encryptedResult && !isVerifiedOnlyBuild()) {
+          runtime.setStatusIfActive('ready');
+          return { kind: 'completed', requestId: resolvedRequestId, chatId: requestChatId, jobId: resumedJobId };
+        }
+        const canceledSnapshot = mergeEncryptedResultIntoSnapshot(snapshot, options.resultEncryptionKey);
+        // Verified-only builds: a canceled job has no completed answer to show or store.
+        if (isVerifiedOnlyBuild()) {
+          return {
+            kind: 'failed',
+            requestId: resolvedRequestId,
+            chatId: requestChatId,
+            jobId: resumedJobId,
+            failure: normalizePromptFailure({
+              requestId: resolvedRequestId,
+              jobId: resumedJobId,
+              fallbackUserMessage: 'The answer was stopped before it finished.',
+            }),
+          };
+        }
         const canceledMessage =
-          (await runtime.onSnapshotCompleted(
-            mergeEncryptedResultIntoSnapshot(snapshot, options.resultEncryptionKey),
-            { forcedStop: true }
-          )) || undefined;
+          (await runtime.onSnapshotCompleted(canceledSnapshot, { forcedStop: true })) || undefined;
         return {
           kind: 'completed',
           requestId: resolvedRequestId,
@@ -985,11 +1124,7 @@ export function useChat({
           { userId: resolvedUserId }
         );
       } catch {
-        console.info('[Prompt] resume stream auth unavailable', {
-          requestId: shortDebugId(resolvedRequestId),
-          chatId: shortDebugId(requestChatId),
-          jobId: shortDebugId(resumedJobId),
-        });
+        if (__DEV__) console.info('[Prompt] resume stream auth unavailable');
         return {
           kind: 'needs_reconcile',
           requestId: resolvedRequestId,
@@ -999,18 +1134,16 @@ export function useChat({
       }
 
       runtime.setStatusIfActive('streaming');
-      console.info('[Prompt] resume stream started', {
-        requestId: shortDebugId(resolvedRequestId),
-        chatId: shortDebugId(requestChatId),
-        jobId: shortDebugId(resumedJobId),
-      });
+      if (__DEV__) console.info('[Prompt] resume stream started');
 
       try {
         await runtime.consumeNdjsonStream(
-          streamNdjson(
+          openPromptStream(
             readRequest.url,
             {
               method: 'GET',
+              path: readRequest.path,
+              query: readRequest.query,
               headers: readRequest.headers,
               signal: runtime.controller.signal,
             },
@@ -1023,13 +1156,11 @@ export function useChat({
           error &&
           typeof error === 'object' &&
           String((error as { name?: string }).name || '') === 'AbortError';
-        if (aborted || isRecoverableNdjsonTransportError(error)) {
-          console.info('[Prompt] resume stream needs reconcile', {
-            requestId: shortDebugId(resolvedRequestId),
-            chatId: shortDebugId(requestChatId),
-            jobId: shortDebugId(resumedJobId),
-            reason: aborted ? 'aborted' : 'recoverable_transport',
-          });
+        // A replayed sealed read has an unknown outcome: check the status again later. A dropped
+        // connection says nothing about the job, and reading its stream again is always safe.
+        if (aborted || (error as { name?: string } | null)?.name === 'NdjsonTransportError' ||
+            isSealedReplayError(error) || isSealedOutcomeUnknown(error)) {
+          if (__DEV__) console.info('[Prompt] resume stream needs reconcile');
           return {
             kind: 'needs_reconcile',
             requestId: resolvedRequestId,
@@ -1038,12 +1169,7 @@ export function useChat({
           };
         }
 
-        console.warn('[Prompt] resume stream failed', {
-          requestId: shortDebugId(resolvedRequestId),
-          chatId: shortDebugId(requestChatId),
-          jobId: shortDebugId(resumedJobId),
-          message: error instanceof Error ? error.message : 'Unknown resume stream error',
-        });
+        if (__DEV__) console.warn('[Prompt] resume stream failed');
         return {
           kind: 'failed',
           requestId: resolvedRequestId,
@@ -1057,11 +1183,7 @@ export function useChat({
         };
       }
 
-      console.info('[Prompt] resume stream completed', {
-        requestId: shortDebugId(resolvedRequestId),
-        chatId: shortDebugId(requestChatId),
-        jobId: shortDebugId(resumedJobId),
-      });
+      if (__DEV__) console.info('[Prompt] resume stream completed');
       return {
         kind: 'resumed_stream',
         requestId: resolvedRequestId,
@@ -1190,9 +1312,12 @@ export function useChat({
 
         const resolvedAssistantId = resolveAssistantId(assistant?.id);
         const rawContent = unwrapLinkOnlyCodeFences(assistant?.content ?? streamContent);
-        const replacements = resumeOptions?.piiParameters;
+        const replacements = resolvePiiLabels(
+          resumeOptions?.piiParameters,
+          mergeChatPiiParameters(baseMessagesForSnapshot)
+        );
         const { text: finalContent, segments } = replacements
-          ? hydrateContentWithPii(rawContent, replacements)
+          ? hydrateAnswerWithPii(rawContent, replacements)
           : { text: rawContent, segments: [] as PiiSegment[] };
         const piiRedactionCounts =
           replacements && Object.keys(replacements).length > 0
@@ -1228,15 +1353,24 @@ export function useChat({
           return null;
         }
 
-        updateMessagesIfActive((prev) => dedupeMessagesById([...prev, finalMessage]));
+        updateMessagesIfActive((prev) => withFinalMessage(prev, finalMessage));
         markRequestDone();
         await onFinish?.(finalMessage, {
           chatId: requestChatId,
           requestId: resolvedRequestId,
           submittedUserMessage,
-          baseMessages: baseMessagesForSnapshot,
+          baseMessages: baseMessagesForSnapshot.filter(isPersistableMessage),
         });
         return finalMessage;
+      };
+
+      const markStreamIncomplete = (stoppedEarly = false) => {
+        const partial = streamContent ? buildFinalAssistantMessage(undefined, { forcedStop: true }) : null;
+        streamContent = '';
+        if (partial) {
+          const incomplete = { ...partial, metadata: { ...partial.metadata, stoppedEarly, incomplete: true, localOnly: true } };
+          updateMessagesIfActive((prev) => dedupeMessagesById([...prev, incomplete]));
+        }
       };
 
       const stopCurrentRequest = async () => {
@@ -1251,6 +1385,8 @@ export function useChat({
           activePromptRef.current = null;
         }
 
+        // Verified-only builds store completed answers only (docs/SEALED_INFERENCE.md, "Client modes").
+        if (isVerifiedOnlyBuild()) markStreamIncomplete(true);
         if (streamContent) {
           const finalMessage = await finalizeAssistantMessage(
             {
@@ -1283,7 +1419,8 @@ export function useChat({
                 if (!controller.signal.aborted) {
                   controller.abort();
                 }
-                return;
+                // Left before the answer was complete, so nothing is saved: the request stays pending.
+                throw Object.assign(new Error('The chat was left.'), { name: 'AbortError' });
               }
 
               if (obj?.jobId && typeof obj.jobId === 'string') {
@@ -1317,6 +1454,14 @@ export function useChat({
               }
 
               if (obj?.complete) {
+                if (isVerifiedOnlyBuild()) {
+                  // A completion without this request's encrypted result proves nothing: its
+                  // plaintext is ignored and the outcome stays unknown.
+                  const verified = verifiedPromptResult(obj.encryptedResult, options.resultEncryptionKey, resolvedRequestId, resumedJobId);
+                  if (!verified) throw endedWithoutCompletion();
+                  await finalizeAssistantMessage(verified.assistantMessage, { piiParameters: verified.piiParameters });
+                  return;
+                }
                 const decrypted = decryptPromptCompletionPayload(
                   obj.encryptedResult,
                   options.resultEncryptionKey, resolvedRequestId, resumedJobId
@@ -1329,6 +1474,12 @@ export function useChat({
               }
 
               if (obj?.canceled) {
+                if (isVerifiedOnlyBuild()) {
+                  // Not a completed answer, so the text streamed so far is shown and never stored.
+                  markStreamIncomplete(true);
+                  markRequestDone();
+                  return;
+                }
                 const decrypted = decryptPromptCompletionPayload(
                   obj.encryptedResult,
                   obj.encryptedResult || obj.assistantMessage ? options.resultEncryptionKey : undefined, resolvedRequestId, resumedJobId
@@ -1364,6 +1515,8 @@ export function useChat({
               }
             }
 
+            if (isVerifiedOnlyBuild()) throw endedWithoutCompletion();
+
             if (streamContent) {
               await finalizeAssistantMessage();
               return;
@@ -1386,11 +1539,22 @@ export function useChat({
             ),
         });
 
+        // Verified-only builds: text from a job stream that broke off without a result stays on
+        // screen as an incomplete, local-only message.
+        if ((result.kind === 'failed' || result.kind === 'needs_reconcile') && isVerifiedOnlyBuild() && streamContent) {
+          markStreamIncomplete();
+          setDataStreamIfActive(null);
+        }
         if (result.kind === 'failed') {
           setStatusIfActive('error');
           setDataStreamIfActive(null);
         }
         return result;
+      } catch (error) {
+        // Never leave the chat "submitted": that blocks the composer.
+        setStatusIfActive('error');
+        setDataStreamIfActive(null);
+        throw error;
       } finally {
         if (stopActiveRequestRef.current === stopCurrentRequest) {
           stopActiveRequestRef.current = null;
@@ -1413,6 +1577,23 @@ export function useChat({
       requestId,
       preferAsync: preferAsyncOverride,
     }: SendPromptOptions): Promise<SendPromptResult | void> => {
+      assertInferenceAllowed(promptPayload);
+      assertMediaAllowed(userMessage.attachments ?? []);
+      // Verified-only builds activate encrypted chat V2 (with chat history) before the first prompt.
+      if (isVerifiedOnlyBuild() && !user?.encryptedChatV2Enabled) {
+        throw new Error(verifiedOnlyActivationAllowed(user)
+          ? 'Encrypted chat is still being enabled for this account. Try again in a moment.'
+          : LEGACY_CHATS_NEED_MIGRATION);
+      }
+      const approved = promptPayload.encryptedChatV2
+        ? /^[a-f0-9]{64}$/.test(promptPayload.previewDigest ?? '') && !!promptPayload.previewReceipt
+        : promptPayload.piiDraftId && promptPayload.piiApprovalToken;
+      if (!approved) throw new Error('Review and approve the preview before sending.');
+      // Verified-only builds take an answer only from the encrypted result, so every prompt, async
+      // or streamed, carries the one-time key it is encrypted under.
+      if (isVerifiedOnlyBuild() && typeof promptPayload.resultEncryption?.key !== 'string') {
+        throw new Error('Verified-only prompts must request an encrypted result.');
+      }
       if (limitInfo?.limitReached) {
         throw new Error('Usage limit reached');
       }
@@ -1439,12 +1620,7 @@ export function useChat({
         chatId: requestChatId,
         userId: resolvedUserId,
       };
-      console.info('[Prompt] request started', {
-        requestId: shortDebugId(resolvedRequestId),
-        chatId: shortDebugId(requestChatId),
-        userId: shortDebugId(resolvedUserId),
-        modelId: promptPayload.modelId,
-      });
+      if (__DEV__) console.info('[Prompt] request started');
       let loggedFirstToken = false;
       const setStatusIfActive = (nextStatus: ChatStatus) => {
         setStatus((current) => (isChatActive() && isRequestActive() ? nextStatus : current));
@@ -1493,7 +1669,6 @@ export function useChat({
 
       updateMessagesIfActive((prev) => dedupeMessagesById([...prev, userMessage]));
       setStatusIfActive('submitted');
-      lastPromptRef.current = userMessage.content;
 
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -1503,12 +1678,13 @@ export function useChat({
         }
       };
 
+      const priorPii = mergeChatPiiParameters(baseMessagesForSnapshot);
       const piiCache: Record<string, Record<string, string>> = {};
       const piiCountsByMessageId: Record<string, PiiRedactionCount[]> = {};
       const registerPiiParameters = (assistantId: string, params: Record<string, string>) => {
         piiCache[assistantId] = {
           ...(piiCache[assistantId] || {}),
-          ...params,
+          ...resolvePiiLabels(params, priorPii),
         };
       };
 
@@ -1605,7 +1781,7 @@ export function useChat({
         const resolvedAssistantId = resolveAssistantId(assistant?.id);
         const rawContent = unwrapLinkOnlyCodeFences(assistant?.content ?? streamContent);
         const replacements = getPiiParametersForAssistant(resolvedAssistantId);
-        const { text: finalContent, segments } = hydrateContentWithPii(rawContent, replacements);
+        const { text: finalContent, segments } = hydrateAnswerWithPii(rawContent, replacements);
         const piiRedactionCounts =
           getPiiCountsForMessage(resolvedAssistantId) ??
           (replacements ? summarizePiiPlaceholders(Object.keys(replacements)) : undefined);
@@ -1638,24 +1814,16 @@ export function useChat({
           return null;
         }
 
-        updateMessagesIfActive((prev) => dedupeMessagesById([...prev, finalMessage]));
+        updateMessagesIfActive((prev) => withFinalMessage(prev, finalMessage));
         markRequestDone();
-        console.info('[Prompt] assistant completed', {
-          requestId: shortDebugId(resolvedRequestId),
-          chatId: shortDebugId(requestChatId),
-          assistantMessageId: shortDebugId(finalMessage.id),
-          contentLength: finalMessage.content.length,
-        });
+        if (__DEV__) console.info('[Prompt] assistant completed');
         await onFinish?.(finalMessage, {
           chatId: requestChatId,
           requestId: resolvedRequestId,
           submittedUserMessage: userMessage,
-          baseMessages: baseMessagesForSnapshot,
+          baseMessages: baseMessagesForSnapshot.filter(isPersistableMessage),
         });
-        console.info('[Prompt] finish handlers completed', {
-          requestId: shortDebugId(resolvedRequestId),
-          chatId: shortDebugId(requestChatId),
-        });
+        if (__DEV__) console.info('[Prompt] finish handlers completed');
         return finalMessage;
       };
 
@@ -1669,6 +1837,15 @@ export function useChat({
         await finalizeAssistantMessage(assistant);
       };
 
+      const markStreamIncomplete = (stoppedEarly = false) => {
+        const partial = streamContent ? buildFinalAssistantMessage(undefined, { forcedStop: true }) : null;
+        streamContent = '';
+        if (partial) {
+          const incomplete = { ...partial, metadata: { ...partial.metadata, stoppedEarly, incomplete: true, localOnly: true } };
+          updateMessagesIfActive((prev) => dedupeMessagesById([...prev, incomplete]));
+        }
+      };
+
       const stopCurrentRequest = async () => {
         if (requestStoppedByUser) {
           return;
@@ -1680,6 +1857,10 @@ export function useChat({
         if (activePromptRef.current?.requestId === resolvedRequestId) {
           activePromptRef.current = null;
         }
+        // Stop the stream before anything else: late packets are ignored and the connection is
+        // closed while the partial answer is saved.
+        requestTokenRef.current += 1;
+        abortStream();
 
         if (streamContent) {
           const finalMessage = buildFinalAssistantMessage(
@@ -1692,19 +1873,22 @@ export function useChat({
           );
 
           if (finalMessage) {
+            // Verified-only builds store completed answers only (docs/SEALED_INFERENCE.md, "Client modes").
+            if (isVerifiedOnlyBuild()) finalMessage.metadata = { ...finalMessage.metadata, incomplete: true, localOnly: true };
             streamContent = '';
             setMessages((prev) => {
-              const next = dedupeMessagesById([...prev, finalMessage]);
+              const next = withFinalMessage(prev, finalMessage);
               messagesRef.current = next;
               return next;
             });
             setDataStream(null);
             setStatus('ready');
+            if (!isPersistableMessage(finalMessage)) return;
             await onFinish?.(finalMessage, {
               chatId: requestChatId,
               requestId: resolvedRequestId,
               submittedUserMessage: userMessage,
-              baseMessages: baseMessagesForSnapshot,
+              baseMessages: baseMessagesForSnapshot.filter(isPersistableMessage),
             });
           }
         } else {
@@ -1712,10 +1896,6 @@ export function useChat({
           setDataStream(null);
           setStatus('ready');
         }
-
-        // Invalidate after finalization so any late stream packets are ignored.
-        requestTokenRef.current += 1;
-        abortStream();
       };
 
       stopActiveRequestRef.current = stopCurrentRequest;
@@ -1774,7 +1954,8 @@ export function useChat({
               }
               await handleStreamComplete({
                 id: snapshot.assistantMessageId,
-                content: snapshot.output ?? streamContent,
+                // Verified-only builds never complete a message from text streamed before an error.
+                content: isVerifiedOnlyBuild() ? snapshot.output ?? '' : snapshot.output ?? streamContent,
                 createdAt: snapshot.updatedAt || Date.now(),
               });
               return null;
@@ -1801,6 +1982,27 @@ export function useChat({
         }
 
         return finalizePendingRecovery(resumed.jobId);
+      };
+
+      // Verified-only builds: once the sealed POST /prompt has left, any failure leaves the outcome
+      // unknown (docs/SEALED_INFERENCE.md). Check the request status first. The job stream replays
+      // its output from the start, so resume from empty; if no result turns up, keep the text
+      // already shown as an incomplete, local-only message.
+      const recoverUnknownOutcome = async (): Promise<SendPromptResult | void> => {
+        const shown = streamContent;
+        streamContent = '';
+        const keepShown = () => {
+          streamContent = streamContent || shown;
+          markStreamIncomplete();
+        };
+        try {
+          const result = await attemptInterruptedRecovery();
+          if (result?.mode === 'pending_recovery') keepShown();
+          return result;
+        } catch (recoveryError) {
+          keepShown();
+          throw recoveryError;
+        }
       };
 
       try {
@@ -1845,17 +2047,7 @@ export function useChat({
         if (preferAsync) {
           headers['Prefer'] = 'respond-async';
         }
-        console.info('[Prompt] request signed; sending', {
-          requestId: shortDebugId(resolvedRequestId),
-          chatId: shortDebugId(requestChatId),
-          userId: shortDebugId(resolvedUserId),
-          walletAddress: shortDebugId(resolvedWalletAddress),
-          modelId: promptPayload.modelId,
-        });
-
-        const videoAttachments = userMessage.attachments?.filter((a) => a.type === 'video') || [];
-        if (videoAttachments.length > MAX_VIDEO_FILES) {
-        }
+        if (__DEV__) console.info('[Prompt] request signed; sending');
 
         const { message, modelId, userId: _payloadUserId, chatId: _payloadChatId, ...restPayload } =
           promptPayload;
@@ -1869,26 +2061,6 @@ export function useChat({
           signature,
           ...restPayload,
         };
-
-        let body: any = JSON.stringify(teePayload);
-        if (videoAttachments.length > 0) {
-          const video = videoAttachments[0];
-          if (!video.uri) {
-            throw new Error('Video attachment is missing a file URI');
-          }
-          const form = new FormData();
-          form.append('payload', JSON.stringify(teePayload));
-          form.append(
-            'file',
-            {
-              uri: video.uri,
-              name: video.name || 'video.mp4',
-              type: video.mimeType || 'video/mp4',
-            } as any
-          );
-          body = form;
-          delete headers['Content-Type'];
-        }
 
         consumeNdjsonStream = async (
           ndjsonStream: AsyncGenerator<{ [key: string]: any }>,
@@ -1905,11 +2077,7 @@ export function useChat({
               const previousJobId = jobId;
               jobId = obj.jobId;
               if (previousJobId !== jobId) {
-                console.info('[Prompt] job accepted', {
-                  requestId: shortDebugId(resolvedRequestId),
-                  chatId: shortDebugId(requestChatId),
-                  jobId: shortDebugId(jobId),
-                });
+                if (__DEV__) console.info('[Prompt] job accepted');
               }
               if (activePromptRef.current?.requestId === resolvedRequestId) {
                 activePromptRef.current = {
@@ -1987,6 +2155,17 @@ export function useChat({
             }
 
             if (obj.complete) {
+              if (isVerifiedOnlyBuild()) {
+                // A completion without this request's encrypted result proves nothing: its
+                // plaintext is ignored and the outcome stays unknown.
+                const verified = verifiedPromptResult(obj.encryptedResult, resultEncryptionKey, resolvedRequestId, jobId);
+                if (!verified) throw endedWithoutCompletion();
+                if (verified.piiParameters) {
+                  registerPiiParameters(verified.assistantMessage.id || assistantMessageId || fallbackStreamId, verified.piiParameters);
+                }
+                await handleStreamComplete(verified.assistantMessage);
+                return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
+              }
               const decrypted = decryptPromptCompletionPayload(
                 obj.encryptedResult,
                 resultEncryptionKey, resolvedRequestId, jobId
@@ -2004,6 +2183,12 @@ export function useChat({
             }
 
             if (obj.canceled) {
+              if (isVerifiedOnlyBuild()) {
+                // Not a completed answer, so the text streamed so far is shown and never stored.
+                markStreamIncomplete(true);
+                markRequestDone();
+                return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
+              }
               const decrypted = decryptPromptCompletionPayload(
                 obj.encryptedResult,
                 obj.encryptedResult || obj.assistantMessage ? resultEncryptionKey : undefined, resolvedRequestId, jobId
@@ -2033,7 +2218,10 @@ export function useChat({
               };
             }
 
-            if (obj?.accepted === true && options?.expectAsyncAcceptance) {
+            // Verified-only builds: an authenticated async acceptance ends the stream even when the
+            // request asked to stream, such as the enclave's duplicate acceptance (an earlier job)
+            // for a request id it already received.
+            if (obj?.accepted === true && (options?.expectAsyncAcceptance || isVerifiedOnlyBuild())) {
               if (typeof obj?.jobId === 'string') {
                 jobId = obj.jobId;
                 onJobMeta?.({
@@ -2065,7 +2253,8 @@ export function useChat({
               };
               setLimitInfo(usageLimit);
               markRequestDone();
-              return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
+              // The backend sends this line only instead of an answer, never after one began.
+              return { mode: 'not_sent' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
             }
 
             if (obj.error) {
@@ -2081,7 +2270,7 @@ export function useChat({
                   message: 'Subscription required. Please choose a paid plan to continue.',
                 });
                 markRequestDone();
-                return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
+                return { mode: 'not_sent' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
               }
               hapticErrorOnce();
               streamContent = '';
@@ -2102,6 +2291,8 @@ export function useChat({
             }
           }
 
+          if (isVerifiedOnlyBuild()) throw endedWithoutCompletion();
+
           if (streamContent) {
             await handleStreamComplete();
             return { mode: 'stream' as const, requestId: resolvedRequestId, chatId: requestChatId, jobId };
@@ -2117,13 +2308,15 @@ export function useChat({
         };
 
         return await consumeNdjsonStream(
-          streamNdjson(
+          openPromptStream(
             promptUrl,
             {
               method: 'POST',
+              path: '/prompt',
               headers,
-              body,
+              body: JSON.stringify(teePayload),
               signal: controller.signal,
+              onPromptSealed: (entry) => onPromptSealed?.({ requestId: resolvedRequestId, ...entry }),
             },
             { requestId: resolvedRequestId }
           ),
@@ -2150,7 +2343,7 @@ export function useChat({
             });
             markRequestDone();
           }
-          return;
+          return { mode: 'not_sent' as const, requestId: resolvedRequestId, chatId: requestChatId };
         }
 
         if (statusCode === 503 && errorCode === 'SUBSCRIPTION_CHECK_FAILED') {
@@ -2163,7 +2356,7 @@ export function useChat({
             });
             markRequestDone();
           }
-          return;
+          return { mode: 'not_sent' as const, requestId: resolvedRequestId, chatId: requestChatId };
         }
 
         if (error.name === 'AbortError') {
@@ -2177,19 +2370,23 @@ export function useChat({
 
             return await attemptInterruptedRecovery();
           }
+          // An authenticated SEALED_REPLAY, or any other failure after the sealed request left: the
+          // enclave may have run it, so check the request status instead of reporting a failure.
+          if (isSealedReplayError(error) || isSealedOutcomeUnknown(error)) {
+            return await recoverUnknownOutcome();
+          }
 
+          // A sealed 409 REQUEST_ABANDONED (authenticated: a plaintext one arrives as an unknown
+          // outcome above): the enclave tombstoned this request id, so the prompt never ran.
+          const abandoned = (error as { name?: string; status?: number; code?: string })?.name === 'NdjsonHttpError' &&
+            (error as { status?: number }).status === 409 && (error as { code?: string }).code === 'REQUEST_ABANDONED';
           const promptFailure = normalizePromptFailure({
             error,
             requestId: resolvedRequestId,
             jobId,
+            ...(abandoned ? { fallbackUserMessage: PROMPT_NEVER_RAN_MESSAGE } : {}),
           });
-          console.warn('[Prompt] request failed', {
-            requestId: promptFailure.requestId,
-            jobId: promptFailure.jobId,
-            statusCode: promptFailure.statusCode,
-            code: promptFailure.code,
-            message: promptFailure.rawMessage || promptFailure.userMessage,
-          });
+          if (__DEV__) console.warn('[Prompt] request failed');
           const normalizedError = isPromptFailureError(error)
             ? error
             : createPromptFailureError(promptFailure);
@@ -2214,47 +2411,29 @@ export function useChat({
       limitInfo,
       onFinish,
       onJobMeta,
+      onPromptSealed,
       onRequestMeta,
       resumePendingRequestInternal,
       signMessage,
+      user,
       userId,
       walletAddress,
     ]
   );
 
-  const askAi = useCallback(
-    async (prompt: string, options: AskAiOptions = {}) => {
-      const { attachments = [], webSearch = false } = options;
-      const trimmedPrompt = prompt.trim();
-      if (!trimmedPrompt && attachments.length === 0) {
-        return;
-      }
-
-      const { promptPayload, userMessage, sanitizedPiiSettings } = buildPromptRequest(
-        prompt,
-        options
-      );
-
-      if (sanitizedPiiSettings.skipAll) {
-      } else {
-      }
-
-
-      if (webSearch) {
-      }
-
-      if (attachments.length > 0) {
-      }
-
-      await sendPromptRequest({ promptPayload, userMessage });
-    },
-    [buildPromptRequest, sendPromptRequest]
-  );
-
+  // Stop locally first. The cancel request (signature, possibly a sealed attestation) runs in the
+  // background and never delays it.
   const stop = useCallback(async () => {
-    await cancelPromptRequest();
+    const activePrompt = activePromptRef.current;
+    const sendCancel = () => {
+      if (activePrompt) void cancelPromptRequest(activePrompt).catch(() => {});
+    };
     if (stopActiveRequestRef.current) {
-      await stopActiveRequestRef.current();
+      // The stream is aborted synchronously when this starts; the cancel goes out before the
+      // partial answer is saved.
+      const saving = stopActiveRequestRef.current();
+      sendCancel();
+      await saving;
       return;
     }
 
@@ -2265,13 +2444,8 @@ export function useChat({
     activePromptRef.current = null;
     setStatus('ready');
     setDataStream(null);
+    sendCancel();
   }, [cancelPromptRequest]);
-
-  const reload = useCallback(() => {
-    if (lastPromptRef.current) {
-      askAi(lastPromptRef.current);
-    }
-  }, [askAi]);
 
   const loadChat = useCallback((newChatId: string, newMessages: ChatMessage[]) => {
     const dedupedMessages = dedupeMessagesById(newMessages);
@@ -2300,12 +2474,10 @@ export function useChat({
     chatId,
     limitInfo,
     entitlementState,
-    askAi,
     buildPromptRequest,
     sendPromptRequest,
     resumePendingRequest,
     stop,
-    reload,
     setMessages,
     loadChat,
     startNewChat,

@@ -3,7 +3,9 @@ import { Platform } from 'react-native';
 import { createSpeechToTextEngine } from '@/lib/speechToText';
 import { takePreloadedSpeechToTextEngine } from '@/lib/speechToText/preload';
 import type { SpeechToTextDownloadProgress, SpeechToTextEngine } from '@/lib/speechToText/types';
+import { VOICE_MODEL } from '@/lib/speechToText/voiceModel';
 import { DEFAULT_WHISPER_LANGUAGE } from '@/constants/whisperLanguages';
+import { deleteTemporaryMedia } from '@/utils/temporaryMedia';
 
 export type SpeechToTextStatus = 'idle' | 'loading' | 'recording' | 'transcribing' | 'error';
 
@@ -26,11 +28,6 @@ type ExpoAudioModule = {
   AndroidAudioEncoder: { DEFAULT: unknown };
   IOSAudioQuality: { HIGH: unknown };
 };
-
-const DEFAULT_WEB_MODEL_ID = 'Xenova/whisper-base';
-const DEFAULT_NATIVE_MODEL_ID = 'ggml-base';
-const DEFAULT_NATIVE_MODEL_FILE = 'ggml-base.bin';
-const DEFAULT_NATIVE_MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main';
 
 const normalizeUrl = (value?: string): string | undefined => {
   const trimmed = value?.trim();
@@ -78,15 +75,11 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
   const [language, setLanguage] = useState(DEFAULT_WHISPER_LANGUAGE);
   const [modelDownloadProgress, setModelDownloadProgress] = useState<SpeechToTextDownloadProgress | null>(null);
 
-  const webModelId = useMemo(() => {
-    return process.env.EXPO_PUBLIC_ASR_WEB_MODEL_ID?.trim() || DEFAULT_WEB_MODEL_ID;
-  }, []);
-  const webModelBaseUrl = useMemo(() => normalizeUrl(process.env.EXPO_PUBLIC_ASR_WEB_MODEL_BASE_URL), []);
   const nativeModelBaseUrl = useMemo(
-    () => normalizeUrl(process.env.EXPO_PUBLIC_ASR_MODEL_BASE_URL) || DEFAULT_NATIVE_MODEL_BASE_URL,
+    () => normalizeUrl(process.env.EXPO_PUBLIC_ASR_MODEL_BASE_URL) || VOICE_MODEL.baseUrl,
     []
   );
-  const modelBaseUrl = Platform.OS === 'web' ? webModelBaseUrl : nativeModelBaseUrl;
+  const modelBaseUrl = Platform.OS === 'web' ? undefined : nativeModelBaseUrl;
 
   const ensureAudioModule = useCallback(async (): Promise<ExpoAudioModule> => {
     if (audioModuleRef.current) {
@@ -116,16 +109,13 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       return;
     }
 
-    const isWeb = Platform.OS === 'web';
     await engineRef.current.init({
-      modelId: isWeb ? webModelId : DEFAULT_NATIVE_MODEL_ID,
-      baseUrl: isWeb ? webModelBaseUrl : nativeModelBaseUrl,
-      wasmPath: isWeb && webModelBaseUrl ? `${webModelBaseUrl}/wasm/` : undefined,
-      modelFileName: isWeb ? undefined : DEFAULT_NATIVE_MODEL_FILE,
-      allowRemoteModels: isWeb ? !webModelBaseUrl : undefined,
+      modelId: VOICE_MODEL.id,
+      baseUrl: nativeModelBaseUrl,
+      modelFileName: VOICE_MODEL.fileName,
       onModelDownloadProgress: (progress) => setModelDownloadProgress(progress),
     });
-  }, [nativeModelBaseUrl, webModelBaseUrl, webModelId]);
+  }, [nativeModelBaseUrl]);
 
   const startRecording = useCallback(async () => {
     if (status !== 'idle' && status !== 'error') {
@@ -187,6 +177,7 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       return;
     }
 
+    let uri: string | null = null;
     try {
       if (Platform.OS === 'web') {
         const recorder = mediaRecorderRef.current;
@@ -226,7 +217,7 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
         throw new Error('Recording not initialized.');
       }
       await recording.stopAndUnloadAsync();
-      const uri = recording.getURI();
+      uri = recording.getURI();
       recordingRef.current = null;
 
       setModelDownloadProgress(null);
@@ -246,6 +237,8 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       setModelDownloadProgress(null);
       setStatus('error');
       setError(err instanceof Error ? err.message : 'Failed to transcribe audio.');
+    } finally {
+      await deleteTemporaryMedia([{ uri }]);
     }
   }, [ensureEngineReady, language, onTranscription, status]);
 
@@ -262,6 +255,7 @@ export const useSpeechToText = ({ onTranscription }: UseSpeechToTextOptions) => 
       } catch {
         // Ignore cleanup errors.
       }
+      await deleteTemporaryMedia([{ uri: recordingRef.current?.getURI() }]);
       recordingRef.current = null;
     }
     setStatus('idle');

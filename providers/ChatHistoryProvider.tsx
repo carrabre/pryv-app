@@ -20,6 +20,7 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
     hasResolvedAuth,
     isWalletAutoConnecting,
     canSignAuthenticatedRequests,
+    user,
   } = useAccount();
   const walletAddress = account?.address?.trim();
 
@@ -55,6 +56,7 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
     signMessage: walletAddress ? signHistoryMessage : undefined,
   });
   const { fetchChatHistory } = chatHistoryData;
+  const hasUserRecord = Boolean(user);
   
   // Auto-fetch chat history when user authenticates
   const lastPrefetchKeyRef = React.useRef<string>('');
@@ -64,7 +66,8 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (!hasResolvedAuth || isWalletAutoConnecting) {
+    // A new account activates encrypted chat on this first load, which needs its account record.
+    if (!hasResolvedAuth || isWalletAutoConnecting || !hasUserRecord) {
       return;
     }
 
@@ -85,6 +88,7 @@ export function ChatHistoryProvider({ children }: { children: ReactNode }) {
     canSignAuthenticatedRequests,
     fetchChatHistory,
     hasResolvedAuth,
+    hasUserRecord,
     isAuthenticated,
     isWalletAutoConnecting,
     userHash,

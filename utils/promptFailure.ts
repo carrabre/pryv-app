@@ -24,6 +24,22 @@ export interface PromptJobSnapshotLike {
 }
 
 const DEFAULT_FAILURE_MESSAGE = 'Generation failed. Please retry.';
+// The answer arrived, but the encrypted chat could not be stored.
+export const CHAT_SAVE_FAILED = 'CHAT_SAVE_FAILED';
+// The connection stayed away for too long to keep waiting.
+export const PROMPT_UNREACHABLE = 'PROMPT_UNREACHABLE';
+// Neither says anything about the answer itself: the pending request stays, and opening its chat
+// again continues.
+export const isContinuedOnOpen = (failure?: { code?: unknown } | null): boolean =>
+  failure?.code === CHAT_SAVE_FAILED || failure?.code === PROMPT_UNREACHABLE;
+
+// Verified-only builds: the enclave never ran the prompt. A sealed 404 for its request status
+// (PROMPT_NEVER_RECEIVED) tombstones the request id, and a sealed 409 REQUEST_ABANDONED refuses a
+// prompt sent under such an id. Definitive, never an unknown outcome: the user sends the prompt
+// again, under a new request id.
+export const PROMPT_NEVER_RAN_MESSAGE = 'This prompt was not sent. Send it again.';
+export const isPromptNeverRan = (failure?: { code?: unknown } | null): boolean =>
+  failure?.code === 'PROMPT_NEVER_RECEIVED' || failure?.code === 'REQUEST_ABANDONED';
 const DEFAULT_INTERRUPTED_MESSAGE = 'Connection interrupted. Please retry.';
 
 const readTrimmedString = (value: unknown): string | undefined => {

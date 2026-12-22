@@ -128,20 +128,6 @@ export function buildWalletAuthHeaders(
   };
 }
 
-export function attachWalletQueryAuth(
-  url: URL,
-  walletAddress: string,
-  authMessage: string,
-  signature: string
-): void {
-  url.searchParams.set('walletAddress', walletAddress.trim());
-  url.searchParams.set('message', authMessage);
-  url.searchParams.set('signature', signature);
-}
-
-export const ALLOW_LEGACY_AUTH_QUERY =
-  (process.env.EXPO_PUBLIC_ALLOW_LEGACY_AUTH_QUERY || '').toLowerCase() === 'true';
-
 /**
  * Generate UUID v4
  */

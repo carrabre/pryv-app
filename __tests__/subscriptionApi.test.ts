@@ -6,7 +6,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
-process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.pryv.ai';
+process.env.EXPO_PUBLIC_TEE_ENCLAVE_URL = 'https://api.example.com';
 
 import type { SubscriptionStatusResponse } from '@/subscriptions/api';
 
@@ -231,7 +231,7 @@ describe('subscription api helpers', () => {
     }
   });
 
-  it('sends wallet auth headers and compatibility query params when fetching subscription status', async () => {
+  it('keeps wallet authentication out of subscription status URLs', async () => {
     const originalFetch = global.fetch;
     const signMessage = jest.fn().mockResolvedValue('signature');
     const responsePayload = {
@@ -257,11 +257,9 @@ describe('subscription api helpers', () => {
       expect(parsedUrl.searchParams.get('userId')).toBe('user-hash');
       expect(parsedUrl.searchParams.get('refresh')).toBeNull();
       expect(parsedUrl.searchParams.get('appleEnvironment')).toBeNull();
-      expect(parsedUrl.searchParams.get('walletAddress')).toBe(
-        '0x0000000000000000000000000000000000000009'
-      );
-      expect(parsedUrl.searchParams.get('message')).toContain('action=subscription_status');
-      expect(parsedUrl.searchParams.get('signature')).toBe('signature');
+      for (const key of ['walletAddress', 'message', 'signature']) {
+        expect(parsedUrl.searchParams.has(key)).toBe(false);
+      }
       expect(requestInit?.headers).toMatchObject({
         Accept: 'application/json',
         'x-wallet-address': '0x0000000000000000000000000000000000000009',
@@ -331,7 +329,7 @@ describe('subscription api helpers', () => {
       expect(global.fetch).toHaveBeenCalledTimes(1);
       const [requestUrl, requestInit] = (global.fetch as jest.Mock).mock.calls[0];
 
-      expect(String(requestUrl)).toBe('https://api.pryv.ai/apple-iap/verify');
+      expect(String(requestUrl)).toBe('https://api.example.com/apple-iap/verify');
       expect(requestInit?.headers).toMatchObject({
         'Content-Type': 'application/json',
         Accept: 'application/json',
@@ -365,7 +363,7 @@ describe('subscription api helpers', () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: jest.fn().mockResolvedValue({
-        url: 'https://billing.stripe.com/session/test',
+        url: 'https://api.example.com/session/test',
       }),
     }) as typeof global.fetch;
 
@@ -377,7 +375,7 @@ describe('subscription api helpers', () => {
           signMessage,
           returnUrl: 'pryvapp://manage',
         })
-      ).resolves.toBe('https://billing.stripe.com/session/test');
+      ).resolves.toBe('https://api.example.com/session/test');
 
       expect(signMessage).toHaveBeenCalledWith(
         expect.stringContaining('action=stripe_create_portal_session')
@@ -386,7 +384,7 @@ describe('subscription api helpers', () => {
       const [requestUrl, requestInit] = (global.fetch as jest.Mock).mock.calls[0];
 
       expect(String(requestUrl)).toBe(
-        'https://api.pryv.ai/api/mobile/create-portal-session'
+        'https://api.example.com/api/mobile/create-portal-session'
       );
       expect(requestInit?.headers).toMatchObject({
         'Content-Type': 'application/json',

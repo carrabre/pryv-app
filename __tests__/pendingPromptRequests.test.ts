@@ -169,4 +169,14 @@ describe('pendingPromptRequests', () => {
     expect(normalized?.resultEncryptionKey).toBe('result-key');
     expect(normalized?.replayEnvelope?.algorithm).toBe('xchacha20poly1305');
   });
+
+  it('keeps the key_id that sealed the prompt and its ts, and drops malformed ones', () => {
+    const base = { requestId: 'req-sealed', userId: 'user-1', chatId: 'chat-1', startedAt: 100, updatedAt: 200, status: 'reconnecting' as const };
+    const kept = mergePendingPromptRequest(normalizePendingPromptRequest(base)!, { ...base, promptKeyId: 'ab'.repeat(8), promptTs: 1766000000123 });
+    expect(kept).toMatchObject({ promptKeyId: 'ab'.repeat(8), promptTs: 1766000000123 });
+    // A later patch without them keeps them.
+    expect(mergePendingPromptRequest(kept, { ...base, status: 'failed' })).toMatchObject({ promptKeyId: 'ab'.repeat(8), promptTs: 1766000000123 });
+    expect(normalizePendingPromptRequest({ ...base, promptKeyId: 'not hex', promptTs: -1 })).not.toHaveProperty('promptKeyId');
+    expect(normalizePendingPromptRequest({ ...base, promptKeyId: 'not hex', promptTs: -1 })).not.toHaveProperty('promptTs');
+  });
 });

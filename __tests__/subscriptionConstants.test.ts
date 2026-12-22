@@ -58,10 +58,10 @@ describe('subscription purchase platform', () => {
       isLoopback: false,
     });
 
-    expect(resolveSubscriptionApiTarget('https://api.pryv.ai/')).toEqual({
-      baseUrl: 'https://api.pryv.ai',
-      host: 'api.pryv.ai',
-      target: 'api.pryv.ai',
+    expect(resolveSubscriptionApiTarget('https://api.example.com/')).toEqual({
+      baseUrl: 'https://api.example.com',
+      host: 'api.example.com',
+      target: 'api.example.com',
       isMissing: false,
       isLoopback: false,
     });
@@ -75,9 +75,9 @@ describe('subscription purchase platform', () => {
       isLoopback: true,
     });
 
-    expect(resolveSubscriptionApiTarget('http://192.168.1.44:5002')).toMatchObject({
-      host: '192.168.1.44',
-      target: '192.168.1.44',
+    expect(resolveSubscriptionApiTarget('http://dev-backend.local:5002')).toMatchObject({
+      host: 'dev-backend.local',
+      target: 'dev-backend.local',
       isMissing: false,
       isLoopback: true,
     });

@@ -24,6 +24,12 @@ describe('offline recovery interoperability', () => {
     expect(openOfflineBackup(made.token, made.recoveryKey).chats[0].messages[0]).toMatchObject({ metadata: { attachmentId: 'ref' } });
   });
 
+  it('refuses unknown encrypted fields instead of retaining wallet-dependent data', () => {
+    const changed = JSON.parse(JSON.stringify(source));
+    changed.chats[0].document.extra = changed.chats[0].document.messages[0].content;
+    expect(() => createOfflineBackup(changed, source.userId, hexToBytes(fixture.wrapKey))).toThrow('Unsupported encrypted field');
+  });
+
   it.each(['2', 'v2'])('recovers indexed documents using the TEE’s legacy %s version marker', (version) => {
     const legacy = {
       ...source,

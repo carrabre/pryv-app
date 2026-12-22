@@ -41,7 +41,7 @@ const readTrimmedString = (value: unknown): string | undefined => {
   return trimmed || undefined;
 };
 
-const buildHttpError = (status: number, statusText: string, responseText: string): NdjsonHttpError => {
+export const buildHttpError = (status: number, statusText: string, responseText: string): NdjsonHttpError => {
   const error = new Error(`HTTP ${status}: ${statusText}`) as NdjsonHttpError;
   error.name = 'NdjsonHttpError';
   error.status = status;

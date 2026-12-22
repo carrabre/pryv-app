@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Shared cryptography test vectors, and a Clerk publishable key for a made-up domain"
+paths = ['''(?:^|/)__tests__/fixtures/(?:account-keys|sealed)-v1-vectors\.json$''']
+regexTarget = "line"
+regexes = ['''pk_test_dG''']

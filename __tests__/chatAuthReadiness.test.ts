@@ -47,7 +47,7 @@ describe('mobile chat read auth readiness', () => {
       })
     ).toEqual({
       status: 'blocked',
-      message: 'Reconnect your Pryv thirdweb in-app wallet to decrypt chat messages.',
+      message: 'Sign in again to decrypt chat messages.',
     });
   });
 

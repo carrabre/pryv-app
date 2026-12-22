@@ -1,59 +1,51 @@
 {
-	"cli": {
-		"version": ">= 9.1.0"
-	},
-	"build": {
-		"local": {
-			"android": {
-				"buildType": "apk"
-			},
-			"ios": {
-				"simulator": true
-			},
-			"env": {
-				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
-				"EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW": "true",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
-			}
-		},
-		"development": {
-			"env": {
-				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
-				"EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW": "true",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
-			},
-			"developmentClient": true,
-			"distribution": "internal"
-		},
-		"preview": {
-			"env": {
-				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
-			},
-			"distribution": "internal"
-		},
-		"testflight": {
-			"env": {
-				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
-			}
-		},
-		"production": {
-			"env": {
-				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Production",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
-			}
-		},
-		"production-debug": {
-			"extends": "production",
-			"env": {
-				"EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Production",
-				"EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai",
-				"EXPO_PUBLIC_APPLE_IAP_DEBUG_PANEL": "true"
-			}
-		}
-	},
-	"submit": {
-		"production": {}
-	}
+  "cli": {
+    "version": ">= 9.1.0"
+  },
+  "build": {
+    "local": {
+      "android": {
+        "buildType": "apk"
+      },
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
+        "EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW": "true",
+        "EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
+      }
+    },
+    "development": {
+      "env": {
+        "EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
+        "EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW": "true",
+        "EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
+      },
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "env": {
+        "EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
+        "EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
+      },
+      "distribution": "internal"
+    },
+    "testflight": {
+      "env": {
+        "EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Sandbox",
+        "EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://dev.pryv.ai"
+      }
+    },
+    "production": {
+      "env": {
+        "EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT": "Production",
+        "EXPO_PUBLIC_TEE_ENCLAVE_URL": "https://api.pryv.ai"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
 }

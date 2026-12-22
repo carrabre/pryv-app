@@ -24,6 +24,9 @@ import Toast from 'react-native-toast-message';
 
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
+import { useChatContext } from '@/providers/ChatProvider';
+import { useAccount } from '@/providers/AccountProvider';
+import { loadAccountKeysState } from '@/lib/chat/accountKeysClient';
 import { ChatHistoryItem } from '@/components/chat/ChatHistoryItem';
 import { AccountPanel } from '@/components/chat/AccountPanel';
 import { LottieLoading } from '@/components/LottieLoading';
@@ -69,6 +72,8 @@ export function ChatDrawer({
   const [pinningChatIds, setPinningChatIds] = useState<Record<string, true>>({});
   const [deletingChatIds, setDeletingChatIds] = useState<Record<string, true>>({});
   const { chatHistory, isLoading, refreshHistory, setChatPinned, deleteChat } = useChatHistoryContext();
+  const { clearPendingRequestForChat, abandonAllPromptWork } = useChatContext();
+  const { account, user } = useAccount();
 
   const background = useThemeColor({}, 'surfaceOverlay');
   const surface = useThemeColor({}, 'surface');
@@ -113,6 +118,32 @@ export function ChatDrawer({
   useEffect(() => {
     translateX.value = isOpen ? 0 : -panelWidth;
   }, [isOpen, panelWidth, translateX]);
+
+  // Until the user has an account key, only this phone can open the chats: say so where they are
+  // listed, before the phone is lost.
+  const [chatsOnlyHere, setChatsOnlyHere] = useState(false);
+  const canCreateAccountKey =
+    isOpen && Boolean(user?.encryptedChatV2Enabled) && chatHistory.some((chat) => !chat.isPlaceholder);
+  useEffect(() => {
+    if (!canCreateAccountKey || !userId || !account?.address) {
+      setChatsOnlyHere(false);
+      return;
+    }
+    let current = true;
+    loadAccountKeysState({
+      userHash: userId,
+      walletAddress: account.address,
+      signMessage: (message) => account.signMessage({ message }),
+    }).then(
+      (state) => {
+        if (current) setChatsOnlyHere(state.storageEpoch === 'legacy');
+      },
+      () => {}
+    );
+    return () => {
+      current = false;
+    };
+  }, [account, canCreateAccountKey, userId]);
 
   const displayChats = useMemo(() => {
     if (!currentChatId) {
@@ -220,6 +251,8 @@ export function ChatDrawer({
       setDeletingChatIds((prev) => ({ ...prev, [chat.id]: true }));
       try {
         await deleteChat(userId, chat.id);
+        // A pending request for the deleted chat must not resume and save it again.
+        await clearPendingRequestForChat(chat.id).catch(() => undefined);
         if (currentChatId === chat.id) {
           onNewChat();
         }
@@ -244,7 +277,7 @@ export function ChatDrawer({
         });
       }
     },
-    [currentChatId, deleteChat, onNewChat, streamingChatId, userId]
+    [clearPendingRequestForChat, currentChatId, deleteChat, onNewChat, streamingChatId, userId]
   );
 
   const handleDeleteChat = useCallback(
@@ -420,6 +453,19 @@ export function ChatDrawer({
                   }
                 />
 
+                {chatsOnlyHere ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={handleFooterPress}
+                    style={[styles.keyHint, { backgroundColor: surfaceElevated, borderColor: border }]}
+                  >
+                    <Text style={[styles.keyHintText, { color: text }]}>
+                      Your chats open only on this phone. Create an account key and save its recovery key, so that you
+                      do not lose them with the phone.
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
                 <TouchableOpacity
                   onPress={handleFooterPress}
                   style={[
@@ -443,6 +489,8 @@ export function ChatDrawer({
                 mode={panel === 'subscription' ? 'subscription' : 'account'}
                 onClose={onClose}
                 onRequireAuth={onRequireAuth}
+                onBeforeDeleteAllChats={abandonAllPromptWork}
+                onAfterDeleteAllChats={onNewChat}
               />
             )}
           </Animated.View>
@@ -585,6 +633,16 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
+  },
+  keyHint: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 10,
+  },
+  keyHintText: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   accountFooter: {
     marginTop: 'auto',

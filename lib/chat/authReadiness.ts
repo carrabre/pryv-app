@@ -34,8 +34,8 @@ export function resolveMobileChatReadAuthState({
     return {
       status: 'blocked',
       message: encryptedChatV2Enabled
-        ? 'Reconnect your Pryv thirdweb in-app wallet to decrypt chat messages.'
-        : 'Reconnect your wallet to load chat messages.',
+        ? 'Sign in again to decrypt chat messages.'
+        : 'Sign in again to load chat messages.',
     };
   }
 

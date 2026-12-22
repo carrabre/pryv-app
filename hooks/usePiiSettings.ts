@@ -6,7 +6,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  DEFAULT_PII_ENTITIES,
   DEFAULT_PII_SETTINGS,
+  PII_ENTITIES_ADDED_IN_V2,
   PII_SETTINGS_STORAGE_KEY,
   type PiiSettings,
   type PiiEntity,
@@ -17,16 +19,21 @@ const getDefaultSettings = (): PiiSettings => ({
   entities: [...DEFAULT_PII_SETTINGS.entities],
 });
 
-export const sanitizeStoredPiiSettings = (
-  next?: Partial<PiiSettings> & { requireApproval?: boolean }
-): PiiSettings => {
+const STORED_VERSION = 2;
+type StoredPiiSettings = Partial<PiiSettings> & { requireApproval?: boolean; version?: number };
+
+export const sanitizeStoredPiiSettings = (next?: StoredPiiSettings): PiiSettings => {
   if (!next || !Array.isArray(next.entities)) {
     return getDefaultSettings();
   }
 
+  // The enclave refuses a request that names a type it does not know. A type that is newer than the
+  // saved settings is hidden: the user never chose to send it.
+  const known = next.entities.filter((entity) => DEFAULT_PII_ENTITIES.includes(entity));
+  const added = next.version === STORED_VERSION || next.skipAll ? [] : PII_ENTITIES_ADDED_IN_V2;
   return {
     skipAll: !!next.skipAll,
-    entities: next.entities as PiiEntity[],
+    entities: [...new Set<PiiEntity>([...known, ...added])],
   };
 };
 
@@ -57,7 +64,7 @@ export function usePiiSettings(userId?: string): UsePiiSettingsReturn {
   const persistSettings = useCallback(async (next: PiiSettings) => {
     applySettings(next);
     try {
-      await AsyncStorage.setItem(storageKey, JSON.stringify(next));
+      await AsyncStorage.setItem(storageKey, JSON.stringify({ ...next, version: STORED_VERSION }));
     } catch (error) {
     }
   }, [applySettings, storageKey]);
@@ -73,12 +80,12 @@ export function usePiiSettings(userId?: string): UsePiiSettingsReturn {
         }
       }
       if (stored) {
-        const parsed = JSON.parse(stored) as Partial<PiiSettings> & { requireApproval?: boolean };
+        const parsed = JSON.parse(stored) as StoredPiiSettings;
         if (parsed && Array.isArray(parsed.entities)) {
           const sanitized = sanitizeStoredPiiSettings(parsed);
           applySettings(sanitized);
-          if ('requireApproval' in parsed) {
-            await AsyncStorage.setItem(storageKey, JSON.stringify(sanitized));
+          if (parsed.version !== STORED_VERSION) {
+            await AsyncStorage.setItem(storageKey, JSON.stringify({ ...sanitized, version: STORED_VERSION }));
           }
           return;
         }

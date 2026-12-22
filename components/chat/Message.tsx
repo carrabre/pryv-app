@@ -12,6 +12,7 @@ import { useThemeColor } from '@/hooks/useThemeColor';
 import type { ChatMessage, StreamData, PiiSegment } from '@/hooks/useChat';
 import { PiiHighlight } from '@/components/chat/PiiHighlight';
 import { PiiRedactionSummary } from '@/components/chat/PiiRedactionSummary';
+import { hydrateContentWithPii, labelPiiSegments } from '@/utils/piiSegments';
 
 export interface MessageProps {
   message?: ChatMessage;
@@ -149,7 +150,7 @@ const encodeMetaValue = (value: string) => encodeURIComponent(value ?? '');
 const decodeMetaValue = (value: string) => {
   try {
     return decodeURIComponent(value);
-  } catch (error) {
+  } catch {
     return value;
   }
 };
@@ -235,7 +236,139 @@ const parseMarkedContent = (content: string | undefined): (string | ParsedMarker
   return parts;
 };
 
-const createMarkdownRules = () => ({
+type PiiValues = Record<string, string>;
+
+function readableAddress(address: string) {
+  try {
+    return decodeURIComponent(address);
+  } catch {
+    return address;
+  }
+}
+
+/**
+ * An address gets the value of a label only where that sends nothing to a place the model chose: the
+ * user's own link, as in [text](<URL_1>), and the recipient of a mail or phone link.
+ */
+function linkAddress(address: string, values: PiiValues) {
+  const readable = readableAddress(address);
+  const own = `<${readable.replace(/^<|>$/g, '')}>`;
+  if (/^<URL_\d+>$/.test(own)) return values[own] || address;
+  const [, scheme, recipient] = /^(mailto:(?=<EMAIL)|(?:tel|sms):(?=<PHONE))(<\w+_\d+>)(?:\?.*)?$/i.exec(readable) ?? [];
+  if (!values[recipient]) return address;
+  const query = address.indexOf('?');
+  return `${scheme}${values[recipient].replace(/\s/g, '')}${query < 0 ? '' : address.slice(query)}`;
+}
+
+/**
+ * The real values go in after the answer is parsed as Markdown, and only into visible text and code.
+ * The model, or a page it read, chooses the addresses in an answer: a value inside one would leave
+ * the phone with the request for it. Images are never loaded, because loading one is such a request.
+ */
+function createAnswerMarkdown(values: PiiValues) {
+  const instance = MarkdownIt({
+    typographer: true,
+    linkify: true,
+  });
+
+  instance.linkify.add('pryvapp:', 'http:');
+  instance.linkify.add('pryv:', 'http:');
+
+  instance.core.ruler.push('pryv_values', (state: any) => {
+    const plain = (text: string) => hydrateContentWithPii(text, values).text;
+    for (const block of state.tokens) {
+      if (block.type === 'fence' || block.type === 'code_block') block.content = plain(block.content);
+      let openLinks = 0;
+      block.children = block.children?.flatMap((token: any) => {
+        openLinks += token.type === 'link_open' ? 1 : token.type === 'link_close' ? -1 : 0;
+        if (token.type === 'text') {
+          const { text, segments } = hydrateContentWithPii(token.content, values);
+          token.content = insertPiiMarkersIntoContent(text, segments);
+        } else if (token.type === 'code_inline') {
+          token.content = plain(token.content);
+        } else if (token.type === 'image') {
+          const address = String(token.attrGet('src') ?? '');
+          const host = /^(?:https?:)?\/\/([^/?#]+)/i.exec(address)?.[1];
+          const label = new state.Token('text', '', 0);
+          label.content = `[${['Image', plain(token.content), host && `from ${host}`].filter(Boolean).join(' ')}]`;
+          if (openLinks > 0) return [label];
+          const open = new state.Token('link_open', 'a', 1);
+          open.attrSet('href', address);
+          return [open, label, new state.Token('link_close', 'a', -1)];
+        }
+        return [token];
+      }) ?? block.children;
+    }
+  });
+
+  return instance;
+}
+
+const createLinkRule = (values: PiiValues) =>
+  function link(node: any, children: React.ReactNode[], _parent: any, styles: any) {
+    const url = linkAddress(String(node?.attributes?.href ?? '').trim(), values);
+
+    const copyUrl = async () => {
+      if (!url) return;
+      try {
+        await Clipboard.setStringAsync(url);
+        const preview = url.length > 60 ? `${url.slice(0, 57)}…` : url;
+        Toast.show({
+          type: 'success',
+          text1: 'Link copied',
+          text2: preview,
+          position: 'bottom',
+          visibilityTime: 2000,
+        });
+      } catch {
+        Alert.alert('Copy failed', 'Unable to copy link to clipboard right now.');
+      }
+    };
+
+    const openUrl = async () => {
+      try {
+        const supported = await Linking.canOpenURL(url);
+        if (!supported) {
+          Alert.alert('Cannot open link', `Unable to open: ${url}`);
+          return;
+        }
+        await Linking.openURL(url);
+      } catch {
+        Alert.alert('Error', 'Failed to open link');
+      }
+    };
+
+    // The model chose this address, so the user sees all of it, undecoded, before it is opened.
+    const askBeforeOpening = () => {
+      if (!url) return;
+      const readable = readableAddress(url);
+      // Shorter values, such as a year, are part of too many ordinary addresses.
+      const holdsValue = Object.values(values).some((value) => value.length >= 5 && readable.includes(value));
+      Alert.alert(
+        'Open this link?',
+        `${holdsValue ? 'The address contains personal details from this chat.\n\n' : ''}${url}`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Copy', onPress: () => void copyUrl() },
+          { text: 'Open', onPress: () => void openUrl() },
+        ]
+      );
+    };
+
+    return (
+      <Text
+        key={node.key}
+        accessibilityRole="link"
+        style={styles.link}
+        onPress={askBeforeOpening}
+        onLongPress={Platform.OS !== 'web' ? copyUrl : undefined}
+      >
+        {children}
+      </Text>
+    );
+  };
+
+const createMarkdownRules = (values: PiiValues) => ({
   text: (node: any, _children: React.ReactNode, _parent: any, styles: any, inheritedStyles = {}) => {
     const fragments = parseMarkedContent(node.content);
     return (
@@ -255,60 +388,11 @@ const createMarkdownRules = () => ({
       </Text>
     );
   },
-  link: (node: any, children: React.ReactNode[], _parent: any, styles: any) => {
-    const href: string =
-      node?.attributes?.href ??
-      node?.attributes?.src ??
-      node?.attributes?.url ??
-      '';
-
-    // Best-effort fallback: sometimes the child text is the URL itself.
-    const fallbackText =
-      typeof children?.[0] === 'string' ? (children[0] as string) : '';
-    const url = String(href || fallbackText || '').trim();
-
-    const openUrl = async () => {
-      if (!url) return;
-      try {
-        const supported = await Linking.canOpenURL(url);
-        if (!supported) {
-          Alert.alert('Cannot open link', `Unable to open: ${url}`);
-          return;
-        }
-        await Linking.openURL(url);
-      } catch (error) {
-        Alert.alert('Error', 'Failed to open link');
-      }
-    };
-
-    const copyUrl = async () => {
-      if (!url) return;
-      try {
-        await Clipboard.setStringAsync(url);
-        const preview = url.length > 60 ? `${url.slice(0, 57)}…` : url;
-        Toast.show({
-          type: 'success',
-          text1: 'Link copied',
-          text2: preview,
-          position: 'bottom',
-          visibilityTime: 2000,
-        });
-      } catch (error) {
-        Alert.alert('Copy failed', 'Unable to copy link to clipboard right now.');
-      }
-    };
-
-    return (
-      <Text
-        key={node.key}
-        style={styles.link}
-        onPress={openUrl}
-        onLongPress={Platform.OS !== 'web' ? copyUrl : undefined}
-      >
-        {children}
-      </Text>
-    );
-  },
+  link: createLinkRule(values),
+  // The library's name for a link around a line break.
+  blocklink: createLinkRule(values),
+  // Not reached, because images are links by now. The library's own rule would load them.
+  image: () => null,
 });
 
 export const Message = React.memo(function Message({ message, dataStream }: MessageProps) {
@@ -330,11 +414,15 @@ export const Message = React.memo(function Message({ message, dataStream }: Mess
   const displayContent = dataStream ? streamContent : messageContent;
   const activePiiSegments = dataStream?.piiSegments ?? message?.metadata?.piiSegments;
   const activePiiCounts = dataStream?.piiRedactionCounts ?? message?.metadata?.piiRedactionCounts;
-  const markdownRules = React.useMemo(() => createMarkdownRules(), []);
-  const contentWithMarkers = React.useMemo(
-    () => insertPiiMarkersIntoContent(displayContent, activePiiSegments),
+  const labelled = React.useMemo(
+    () => labelPiiSegments(displayContent, activePiiSegments),
     [displayContent, activePiiSegments]
   );
+  // A question keeps its labels: they show what the model was sent. By content, so that a streamed
+  // answer does not build a new parser for every chunk.
+  const valuesJson = JSON.stringify(isUser ? {} : { ...message?.metadata?.piiParameters, ...labelled.values });
+  const values = React.useMemo(() => JSON.parse(valuesJson) as PiiValues, [valuesJson]);
+  const markdownRules = React.useMemo(() => createMarkdownRules(values), [values]);
 
   const assistantMarkdownStyles = React.useMemo(
     () =>
@@ -358,17 +446,7 @@ export const Message = React.memo(function Message({ message, dataStream }: Mess
     [brandBlue, text, userQuoteBackground, userQuoteBorder]
   );
 
-  const markdownItInstance = React.useMemo(() => {
-    const instance = MarkdownIt({
-      typographer: true,
-      linkify: true,
-    });
-
-    instance.linkify.add('pryvapp:', 'http:');
-    instance.linkify.add('pryv:', 'http:');
-
-    return instance;
-  }, []);
+  const markdownItInstance = React.useMemo(() => createAnswerMarkdown(values), [values]);
 
   const renderMarkdownContent = (content: string, isUserMessage: boolean = false) => {
     return (
@@ -441,7 +519,14 @@ export const Message = React.memo(function Message({ message, dataStream }: Mess
           )}
 
           {/* Text content */}
-          {renderMarkdownContent(contentWithMarkers, isUser)}
+          {renderMarkdownContent(labelled.text, isUser)}
+          {!isUser && message?.metadata?.incomplete && (
+            <Text accessibilityRole="alert" style={[styles.incompleteNote, { color: text }]}>
+              {message.metadata.stoppedEarly
+                ? 'Stopped. This answer is not saved.'
+                : 'Incomplete response: the connection ended before the reply finished.'}
+            </Text>
+          )}
           {!isUser &&
             ((activePiiSegments && activePiiSegments.length > 0) ||
               (activePiiCounts && activePiiCounts.length > 0)) && (
@@ -457,6 +542,12 @@ export const Message = React.memo(function Message({ message, dataStream }: Mess
 });
 
 const styles = StyleSheet.create({
+  incompleteNote: {
+    fontSize: 13,
+    fontStyle: 'italic',
+    marginTop: 6,
+    opacity: 0.75,
+  },
   container: {
     width: '100%',
     paddingHorizontal: 16,

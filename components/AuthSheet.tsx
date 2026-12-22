@@ -11,24 +11,22 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useConnect } from 'thirdweb/react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { chain, client, createAuthWallet, type PryvSocialAuthOption } from '@/lib/thirdweb';
 import {
-  getFriendlyThirdwebAuthErrorMessage,
   isValidEmailAddress,
   sendEmailCode,
-} from '@/lib/thirdwebAuth';
+  signInErrorMessage,
+  signInWithProvider,
+  type EmailCodeAttempt,
+  type SocialProvider,
+} from '@/lib/auth/signIn';
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { useAccount } from '@/providers/AccountProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import {
   LockIcon,
   LogoApple,
-  LogoFacebook,
   LogoGoogle,
-  LogoTelegram,
-  LogoX,
   XIcon,
 } from '@/components/icons';
 import { PryvBrandBall } from '@/components/chat/PryvBrandBall';
@@ -40,11 +38,11 @@ interface AuthSheetProps {
 }
 
 type EmailPanelState = 'closed' | 'request' | 'verify';
-type PendingMethod = PryvSocialAuthOption | 'email-send' | 'email-verify' | null;
+type PendingMethod = SocialProvider | 'email-send' | 'email-verify' | null;
 
 const EMAIL_CODE_LENGTH = 6;
 const SOCIAL_AUTH_TILES: readonly {
-  provider: PryvSocialAuthOption;
+  provider: SocialProvider;
   label: string;
   renderIcon: (isDarkMode: boolean) => ReactNode;
 }[] = [
@@ -59,25 +57,6 @@ const SOCIAL_AUTH_TILES: readonly {
     renderIcon: (isDarkMode) => (
       <LogoApple size={24} color={isDarkMode ? '#F4F4F5' : '#111111'} />
     ),
-  },
-  {
-    provider: 'facebook',
-    label: 'Continue with Facebook',
-    renderIcon: () => <LogoFacebook size={24} />,
-  },
-  {
-    provider: 'x',
-    label: 'Continue with X',
-    renderIcon: (isDarkMode) => (
-      <View style={[styles.xBadge, isDarkMode && styles.xBadgeDark]}>
-        <LogoX size={14} color="#FFFFFF" />
-      </View>
-    ),
-  },
-  {
-    provider: 'telegram',
-    label: 'Continue with Telegram',
-    renderIcon: () => <LogoTelegram size={24} />,
   },
 ];
 
@@ -120,38 +99,7 @@ function SocialAuthTile({
   );
 }
 
-function isDismissedAuthError(error: unknown) {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-
-  const message = error.message.toLowerCase();
-  return (
-    message.includes('popup') ||
-    message.includes('user closed') ||
-    message.includes('cancelled') ||
-    message.includes('canceled') ||
-    message.includes('rejected') ||
-    message.includes('sign in cancelled')
-  );
-}
-
-function getProviderName(provider: PryvSocialAuthOption) {
-  switch (provider) {
-    case 'google':
-      return 'Google';
-    case 'apple':
-      return 'Apple';
-    case 'facebook':
-      return 'Facebook';
-    case 'x':
-      return 'X';
-    case 'telegram':
-      return 'Telegram';
-    default:
-      return 'that provider';
-  }
-}
+const PROVIDER_NAMES: Record<SocialProvider, string> = { google: 'Google', apple: 'Apple' };
 
 export function AuthSheet({
   showScrim = true,
@@ -161,13 +109,13 @@ export function AuthSheet({
   const { colorScheme } = useTheme();
   const insets = useSafeAreaInsets();
   const { account, hasResolvedAuth, isLoading, isWalletAutoConnecting } = useAccount();
-  const { connect, isConnecting } = useConnect();
   const scrollViewRef = useRef<ScrollView>(null);
   const emailInputRef = useRef<TextInput>(null);
   const codeInputRef = useRef<TextInput>(null);
   const [emailPanelState, setEmailPanelState] = useState<EmailPanelState>('closed');
   const [pendingMethod, setPendingMethod] = useState<PendingMethod>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [emailAttempt, setEmailAttempt] = useState<EmailCodeAttempt | null>(null);
   const [emailAddress, setEmailAddress] = useState('');
   const [verificationCode, setVerificationCode] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
@@ -187,7 +135,7 @@ export function AuthSheet({
 
   const showAuthProgress =
     isLoading || !hasResolvedAuth || isWalletAutoConnecting || Boolean(account);
-  const isBusy = pendingMethod !== null || isConnecting || showAuthProgress;
+  const isBusy = pendingMethod !== null || showAuthProgress;
   const normalizedEmail = emailAddress.trim();
   const hasSocialProviders = SOCIAL_AUTH_TILES.length > 0;
 
@@ -247,7 +195,7 @@ export function AuthSheet({
     setAuthError(null);
   };
 
-  const handleSocialAuth = async (provider: PryvSocialAuthOption) => {
+  const handleSocialAuth = async (provider: SocialProvider) => {
     if (isBusy) {
       return;
     }
@@ -258,26 +206,9 @@ export function AuthSheet({
     setEmailNotice(null);
 
     try {
-      const wallet = createAuthWallet();
-      await wallet.connect({
-        chain,
-        client,
-        strategy: provider,
-      });
-
-      const activeWallet = await connect(wallet);
-      if (!activeWallet) {
-        throw new Error('Unable to finalize sign-in. Please try again.');
-      }
+      await signInWithProvider(provider);
     } catch (error) {
-      if (!isDismissedAuthError(error)) {
-        setAuthError(
-          getFriendlyThirdwebAuthErrorMessage(
-            error,
-            `Unable to continue with ${getProviderName(provider)}. Please try again.`
-          )
-        );
-      }
+      setAuthError(signInErrorMessage(error, `Unable to continue with ${PROVIDER_NAMES[provider]}. Please try again.`));
     } finally {
       setPendingMethod(null);
     }
@@ -299,14 +230,14 @@ export function AuthSheet({
     setEmailNotice(null);
 
     try {
-      await sendEmailCode(client, normalizedEmail);
+      setEmailAttempt(await sendEmailCode(normalizedEmail));
       setEmailAddress(normalizedEmail);
       setVerificationCode('');
       setEmailPanelState('verify');
       setEmailNotice(`We sent a 6-digit code to ${normalizedEmail}.`);
     } catch (error) {
       setEmailError(
-        getFriendlyThirdwebAuthErrorMessage(
+        signInErrorMessage(
           error,
           'Unable to send a verification code right now. Please try again.'
         )
@@ -322,9 +253,9 @@ export function AuthSheet({
     }
 
     const normalizedCode = verificationCode.trim();
-    if (!isValidEmailAddress(normalizedEmail)) {
+    if (!emailAttempt) {
       setEmailPanelState('request');
-      setEmailError('Enter a valid email address to continue.');
+      setEmailError('Request a new code to continue.');
       return;
     }
 
@@ -338,22 +269,10 @@ export function AuthSheet({
     setEmailError(null);
 
     try {
-      const wallet = createAuthWallet();
-      await wallet.connect({
-        chain,
-        client,
-        strategy: 'email',
-        email: normalizedEmail,
-        verificationCode: normalizedCode,
-      });
-
-      const activeWallet = await connect(wallet);
-      if (!activeWallet) {
-        throw new Error('Unable to finalize sign-in. Please try again.');
-      }
+      await emailAttempt.verify(normalizedCode);
     } catch (error) {
       setEmailError(
-        getFriendlyThirdwebAuthErrorMessage(
+        signInErrorMessage(
           error,
           'That code did not work. Check the email and try again.'
         )
@@ -759,18 +678,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  xBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#000000',
-  },
-  xBadgeDark: {
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
   },
   emailEntryButton: {
     minHeight: 66,

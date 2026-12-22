@@ -35,6 +35,7 @@ describe('PII preview normalization', () => {
       draftDigest: 'digest-1',
       expiresAt: 12345,
       stateless: false,
+      previewDigestSupported: false,
       encryptedChatV2: false,
       preview: {
         provider: 'openai',
@@ -166,5 +167,13 @@ describe('PII preview normalization', () => {
       delimiter: null,
       name: 'contacts.csv',
     });
+  });
+
+  it('reads what the enclave says it sends besides the text', () => {
+    const preview = (more: object) => normalizePiiPreviewResponse({ preview: { modelId: 'gpt-6.2-sol', ...more } });
+    expect(preview({ urls: ['https://a.example/'], context: ' User: <PERSON_1> ' })).toMatchObject({ urls: ['https://a.example/'], context: 'User: <PERSON_1>' });
+    expect(preview({ urls: null, context: null })).toMatchObject({ urls: [], context: '' });
+    // An older enclave says nothing: piiPreview() then shows what the app sent.
+    expect(preview({})).not.toHaveProperty('context');
   });
 });

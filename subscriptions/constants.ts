@@ -125,7 +125,8 @@ export function isAppleIapLocalBackendAllowed(
 export const APPLE_IAP_ALLOW_LOCAL_BACKEND = isAppleIapLocalBackendAllowed();
 export const STRIPE_CHECKOUT_ENABLED =
   process.env.EXPO_PUBLIC_STRIPE_CHECKOUT_ENABLED !== 'false';
-export const STRIPE_PORTAL_RETURN_URL = 'https://pryv.xyz/manage';
+export const STRIPE_PORTAL_RETURN_URL =
+  process.env.EXPO_PUBLIC_STRIPE_PORTAL_RETURN_URL || 'https://pryv.xyz/manage';
 
 const normalizeSubscriptionApiBase = (value?: string | null) =>
   (value || '').trim().replace(/\/+$/, '');

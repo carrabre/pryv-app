@@ -38,8 +38,8 @@ import { AuthSheet } from '@/components/AuthSheet';
 import { ChevronDownIcon, LockIcon, SunIcon, MoonIcon, MenuIcon } from '@/components/icons';
 import type { ModelId } from '@/constants/models';
 import { DEFAULT_MODEL, supportsWebSearch, chatModels } from '@/constants/models';
-import { buildTeeEnclaveUrl, MAX_PDF_PAGES, TEE_ENCLAVE_URL } from '@/constants/api';
-import { DEFAULT_PII_SETTINGS, type PiiEntity, type PiiSettings } from '@/constants/pii';
+import { buildTeeEnclaveUrl, MAX_PDF_PAGES, MAX_VISION_IMAGES, TEE_ENCLAVE_URL } from '@/constants/api';
+import { type PiiEntity, type PiiSettings } from '@/constants/pii';
 import {
   buildReasoningConfig,
   getGpt54ReasoningEffort,
@@ -47,8 +47,8 @@ import {
   type Gpt54ReasoningEffort,
 } from '@/lib/ai/reasoning';
 import type { Attachment } from '@/utils/attachments';
-import { getAttachmentPlaceholder } from '@/utils/attachmentPlaceholders';
-import { hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
+import { assertInferenceAllowed, assertPreviewBinding, isVerifiedOnlyBuild } from '@/lib/pii/inferencePolicy';
+import { hydrateAnswerWithPii, hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
 import { getPiiPreviewParameters, getPiiPreviewText } from '@/utils/piiPreview';
 import {
   buildApiHeaders,
@@ -74,11 +74,18 @@ import { dedupeMessagesById } from '@/utils/chatHydration';
 import { isRecoverableNdjsonTransportError } from '@/utils/ndjson';
 import { shouldPreferAsyncPrompt } from '@/utils/chatRequestPolicy';
 import {
+  CHAT_SAVE_FAILED,
   getPromptFailureMessage,
+  isContinuedOnOpen,
+  isPromptNeverRan,
   normalizePromptFailure,
+  PROMPT_NEVER_RAN_MESSAGE,
+  PROMPT_UNREACHABLE,
   type PromptFailureInfo,
   type PromptJobSnapshotLike,
 } from '@/utils/promptFailure';
+import { hasStoredAnswer } from '@/utils/recoveredAnswer';
+import { bindAuthMessageToBody } from '@/lib/chat/accountKeys';
 import {
   createPromptResultEncryption,
   decryptPromptOutboxEnvelope,
@@ -91,7 +98,6 @@ import {
   clearQueuedPromptForChat,
   getQueuedPromptAttachmentIssues,
   loadQueuedPromptForChat,
-  saveQueuedPromptForChat,
   type QueuedPromptDraft,
 } from '@/utils/queuedPrompts';
 
@@ -100,6 +106,10 @@ const WALLET_RECONNECTING_MESSAGE =
 const SUBSCRIPTION_CHECKING_MESSAGE =
   'Checking your subscription status. Please wait a moment.';
 const INTERRUPTED_PROMPT_MESSAGE = 'Connection interrupted. Please retry.';
+const UNREACHABLE_PROMPT_FAILURE = {
+  code: PROMPT_UNREACHABLE,
+  userMessage: 'The connection to Pryv was lost. Your question is kept: open this chat again to continue.',
+};
 
 interface InlinePiiPreviewState {
   preview: PiiPreviewResponse | null;
@@ -138,8 +148,6 @@ export default function ChatScreen() {
   const lastDistanceFromBottomRef = useRef(0);
   const lastStreamActivityAtRef = useRef<number>(0);
   const resumeGraceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const streamStartAtRef = useRef<number | null>(null);
-  const firstStreamTokenLoggedRef = useRef(false);
   const thinkingVisibilityRef = useRef<boolean | null>(null);
   const {
     account,
@@ -156,13 +164,13 @@ export default function ChatScreen() {
   } = useSubscriptionContext();
   const { colorScheme, setThemeMode } = useTheme();
   const chatIdRef = useRef<string | null>(null);
-  const lastPromptTitleRef = useRef('New chat');
   const inFlightChatIdRef = useRef<string | null>(null);
   const inFlightUserMessageIdRef = useRef<string | null>(null);
   const inFlightStartedAtRef = useRef<number | null>(null);
   const resumeReconcileInProgressRef = useRef(false);
   const pendingRecoveryInProgressRef = useRef(false);
   const autoRecoveredRequestIdRef = useRef<string | null>(null);
+  const sendingRequestIdRef = useRef<string | null>(null);
   const chatSelectionInFlightRef = useRef<string | null>(null);
   const routeChatSelectionInFlightRef = useRef<string | null>(null);
   const lastHandledRouteChatIdRef = useRef<string | null>(null);
@@ -178,6 +186,8 @@ export default function ChatScreen() {
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessagePreview, setEditingMessagePreview] = useState<string | null>(null);
+  // The conversation as it was before Edit cut it, for Cancel.
+  const beforeEditRef = useRef<ChatHookMessage[] | null>(null);
   const [inlinePreviewState, setInlinePreviewState] = useState<InlinePiiPreviewState | null>(null);
   const [asyncPending, setAsyncPending] = useState(false);
   const [queuedPrompt, setQueuedPrompt] = useState<QueuedPromptDraft | null>(null);
@@ -186,7 +196,6 @@ export default function ChatScreen() {
     branchedFromMessageId: string | null;
   } | null>(null);
   const isWalletReadyForChat = canSignAuthenticatedRequests;
-  const queuedAutoDispatchKeyRef = useRef<string | null>(null);
   const debugPromptDispatchKeyRef = useRef<string | null>(null);
 
   const buildPiiAuthPayload = useCallback(
@@ -413,16 +422,11 @@ export default function ChatScreen() {
     return trimmed || undefined;
   }, [params?.debugPromptNonce]);
 
+  // Only clears the parameters: replacing the route would remount this screen and lose what the link
+  // just opened.
   const clearShellRouteParams = useCallback(() => {
-    if (normalizedRouteChatId) {
-      router.replace({
-        pathname: '/chat',
-        params: { chatId: normalizedRouteChatId },
-      });
-      return;
-    }
-    router.replace('/chat');
-  }, [normalizedRouteChatId, router]);
+    router.setParams({ panel: undefined, overlay: undefined, debugPrompt: undefined, debugPromptNonce: undefined });
+  }, [router]);
 
   const handleHideInlinePreview = useCallback((draftText: string) => {
     setInput(draftText);
@@ -432,20 +436,6 @@ export default function ChatScreen() {
   const invalidateInlinePreview = useCallback(() => {
     setInlinePreviewState((current) => (current ? null : current));
   }, []);
-
-  const getEffectivePiiSettings = useCallback(
-    (attachments: Attachment[]) => {
-      const hasVideoAttachments = attachments.some((attachment) => attachment.type === 'video');
-      if (!hasVideoAttachments) {
-        return piiSettings;
-      }
-      return {
-        ...piiSettings,
-        skipAll: true,
-      };
-    },
-    [piiSettings]
-  );
 
   const buildPreviewDraftRequest = useCallback(
     (
@@ -661,23 +651,6 @@ export default function ChatScreen() {
     return firstLine.length > 60 ? `${firstLine.slice(0, 57)}…` : firstLine;
   }, []);
 
-  const ensureAttachmentPrompt = useCallback(
-    (content: string, draftReq: PromptRequestBase | null, attachments?: Attachment[]) => {
-      if (content.trim().length > 0) {
-        return content;
-      }
-      const hasImages = Boolean((draftReq as any)?.images?.length);
-      const hasPdfs = Boolean((draftReq as any)?.pdfs?.length);
-      const hasCsvs = Boolean((draftReq as any)?.csvs?.length);
-      const hasVideos = Boolean(attachments?.some((attachment) => attachment.type === 'video'));
-      if (!hasImages && !hasPdfs && !hasCsvs && !hasVideos) {
-        return content;
-      }
-      return getAttachmentPlaceholder({ hasImages, hasPdfs, hasCsvs, hasVideos });
-    },
-    []
-  );
-
   const deriveTitleFromMessages = useCallback(
     (chatMessages: { role: 'user' | 'assistant'; content: string }[]) => {
       const firstUserMessage = chatMessages.find((msg) => msg.role === 'user' && msg.content?.trim());
@@ -713,40 +686,11 @@ export default function ChatScreen() {
 
   // Log chat status changes
   useEffect(() => {
-  }, [status]);
-
-  useEffect(() => {
-    if (status === 'streaming') {
-      if (streamStartAtRef.current === null) {
-        streamStartAtRef.current = Date.now();
-        firstStreamTokenLoggedRef.current = false;
-      }
-      return;
-    }
-    streamStartAtRef.current = null;
-    firstStreamTokenLoggedRef.current = false;
-  }, [status]);
-
-  useEffect(() => {
     if (thinkingVisibilityRef.current === shouldShowThinking) {
       return;
     }
     thinkingVisibilityRef.current = shouldShowThinking;
   }, [asyncPending, dataStream, shouldShowThinking, status]);
-
-  // Log messages changes
-  useEffect(() => {
-  }, [messages]);
-
-  // Log dataStream changes
-  useEffect(() => {
-    if (dataStream && !firstStreamTokenLoggedRef.current) {
-      firstStreamTokenLoggedRef.current = true;
-      const now = Date.now();
-      const streamStartAt = streamStartAtRef.current;
-      const submitStartedAt = inFlightStartedAtRef.current;
-    }
-  }, [dataStream]);
 
   useEffect(() => {
     if (limitInfo?.limitReached) {
@@ -899,6 +843,34 @@ export default function ChatScreen() {
     return null;
   }, []);
 
+  // The answer arrived. If it could not be saved, ChatProvider kept its pending request as failed:
+  // say so, and keep it.
+  const settlePendingRequest = useCallback(
+    async (requestId: string, requestChatId: string) => {
+      setAsyncPending(false);
+      const unsaved = getPendingRequestForChat(requestChatId, { includeFailed: true });
+      if (unsaved?.requestId === requestId && unsaved.errorInfo?.code === CHAT_SAVE_FAILED && unsaved.status === 'failed') {
+        setPromptStatus({ type: 'error', message: getPromptFailureMessage(unsaved.errorInfo, unsaved.lastError) });
+        return;
+      }
+      await clearPendingRequest(requestId);
+      setPromptStatus(null);
+    },
+    [clearPendingRequest, getPendingRequestForChat]
+  );
+
+  // Waiting for an answer goes on while its chat is open in the foreground, until Stop or a newer
+  // wait (after a return to the app) ends it. Two at once would abort each other's reads.
+  const waitTicketRef = useRef(0);
+  const waitingFor = useCallback((requestChatId: string) => {
+    const ticket = ++waitTicketRef.current;
+    return () => appStateRef.current === 'active' && chatIdRef.current === requestChatId && waitTicketRef.current === ticket;
+  }, []);
+  const stopGenerating = useCallback(() => {
+    waitTicketRef.current += 1;
+    return stop();
+  }, [stop]);
+
   const handleAsyncAcceptedPrompt = useCallback(
     async (request: {
       requestId: string;
@@ -921,18 +893,10 @@ export default function ChatScreen() {
         message: 'Generating…',
       });
 
-      console.info('[Prompt] async accepted; resume requested', {
-        requestId: request.requestId,
-        chatId: request.chatId,
-        jobId: request.jobId,
-      });
+      if (__DEV__) console.info('[Prompt] async accepted; resume requested');
 
       if (appStateRef.current !== 'active') {
-        console.info('[Prompt] async resume deferred; app inactive', {
-          requestId: request.requestId,
-          chatId: request.chatId,
-          jobId: request.jobId,
-        });
+        if (__DEV__) console.info('[Prompt] async resume deferred; app inactive');
         return;
       }
 
@@ -942,7 +906,8 @@ export default function ChatScreen() {
       const maxWaitMs = 240000;
       let resumeJobId = request.jobId;
 
-      while (Date.now() - startedAt < maxWaitMs && appStateRef.current === 'active') {
+      const stillWaiting = waitingFor(request.chatId);
+      while (Date.now() - startedAt < maxWaitMs && stillWaiting()) {
         const resumeResult = await resumePendingRequest({
           requestId: request.requestId,
           chatId: request.chatId,
@@ -954,17 +919,10 @@ export default function ChatScreen() {
         });
 
         resumeJobId = resumeResult.jobId || resumeJobId;
-        console.info('[Prompt] async resume result', {
-          requestId: request.requestId,
-          chatId: request.chatId,
-          jobId: resumeJobId,
-          kind: resumeResult.kind,
-        });
+        if (__DEV__) console.info('[Prompt] async resume result');
 
         if (resumeResult.kind === 'completed' || resumeResult.kind === 'resumed_stream') {
-          await clearPendingRequest(request.requestId);
-          setAsyncPending(false);
-          setPromptStatus(null);
+          await settlePendingRequest(request.requestId, request.chatId);
           return;
         }
 
@@ -985,13 +943,20 @@ export default function ChatScreen() {
         status: 'accepted',
         jobId: resumeJobId,
       });
+      if (stillWaiting()) {
+        await stop();
+        await failPendingPrompt(request.requestId, { error: UNREACHABLE_PROMPT_FAILURE, jobId: resumeJobId });
+      }
     },
     [
-      clearPendingRequest,
+      failPendingPrompt,
       markPendingRequestFailed,
       patchPendingRequest,
       presentPromptFailure,
       resumePendingRequest,
+      settlePendingRequest,
+      stop,
+      waitingFor,
     ]
   );
 
@@ -1015,16 +980,14 @@ export default function ChatScreen() {
         getPendingRequestForChat(chatId)?.requestId || latestPendingRequest?.requestId || null,
     };
 
-    if (!encryptedChatV2Enabled) {
-      await saveQueuedPromptForChat(nextQueuedPrompt);
-    }
+    // Unapproved drafts can contain raw PII. Keep them in this chat session only.
     setQueuedPrompt(nextQueuedPrompt);
     setInput('');
     setDraftAttachments([]);
     setWebSearchEnabled(false);
     setPromptStatus({
       type: 'success',
-      message: queuedPrompt ? 'Queued follow-up updated.' : 'Queued follow-up saved.',
+      message: 'Follow-up kept in this session. Review it before sending.',
     });
   }, [
     chatId,
@@ -1034,19 +997,17 @@ export default function ChatScreen() {
     latestPendingRequest,
     piiSettings.entities,
     piiSettings.skipAll,
-    queuedPrompt,
     selectedModel,
     selectedReasoningEffort,
-    encryptedChatV2Enabled,
     userHash,
     webSearchEnabled,
   ]);
 
   const restoreQueuedPrompt = useCallback(async () => {
-    if (!queuedPrompt) {
+    if (!queuedPrompt || queuedPrompt.userId !== userHash || queuedPrompt.chatId !== chatId) {
       return;
     }
-
+    invalidateInlinePreview();
     setInput(queuedPrompt.text);
     setDraftAttachments(queuedPrompt.attachments);
     setWebSearchEnabled(queuedPrompt.webSearch);
@@ -1071,7 +1032,7 @@ export default function ChatScreen() {
         message: `Re-attach ${attachmentIssues.join(', ')} before sending this queued follow-up.`,
       });
     }
-  }, [chatId, encryptedChatV2Enabled, piiSettings, queuedPrompt, setPiiSettings, userHash]);
+  }, [chatId, encryptedChatV2Enabled, invalidateInlinePreview, piiSettings, queuedPrompt, setPiiSettings, userHash]);
 
   const discardQueuedPrompt = useCallback(async () => {
     if (!encryptedChatV2Enabled) {
@@ -1099,6 +1060,7 @@ export default function ChatScreen() {
         }
         return;
       }
+      // Existing legacy drafts remain readable until reviewed or discarded.
       const nextQueuedPrompt = await loadQueuedPromptForChat(userHash || undefined, chatId);
       if (!cancelled) {
         setQueuedPrompt(nextQueuedPrompt);
@@ -1201,6 +1163,7 @@ export default function ChatScreen() {
       );
 
       try {
+        assertInferenceAllowed(nextDraftReq);
         const authPayload = await buildPiiAuthPayload('pii_preview');
         const preview = await piiPreview({ ...nextDraftReq, ...authPayload }, { requestId });
         setSelectedModel(nextDraftReq.modelId as ModelId);
@@ -1243,18 +1206,27 @@ export default function ChatScreen() {
   );
 
   const handleRequestPreview = useCallback(async () => {
+    if (isSubscriptionGatePending || piiSettingsLoading) return;
+    if (isSubscriptionBlocked) {
+      openSubscriptionPaywall();
+      return;
+    }
     await requestInlinePreview({
       prompt: input,
       attachments: draftAttachments,
       webSearch: webSearchEnabled,
       modelId: selectedModel,
       reasoningEffort: selectedReasoningEffort,
-      nextSettings: getEffectivePiiSettings(draftAttachments),
+      nextSettings: piiSettings,
       knobs: DEFAULT_PII_PREVIEW_KNOBS,
     });
   }, [
     draftAttachments,
-    getEffectivePiiSettings,
+    piiSettings,
+    piiSettingsLoading,
+    isSubscriptionGatePending,
+    isSubscriptionBlocked,
+    openSubscriptionPaywall,
     input,
     requestInlinePreview,
     selectedModel,
@@ -1262,216 +1234,14 @@ export default function ChatScreen() {
     webSearchEnabled,
   ]);
 
-  const submitPromptDraft = useCallback(
-    async (draft?: {
-      prompt?: string;
-      attachments?: Attachment[];
-      webSearch?: boolean;
-      modelId?: ModelId;
-      reasoningEffort?: Gpt54ReasoningEffort;
-      piiSettings?: PiiSettings;
-      clearComposer?: boolean;
-    }) => {
-      const attachments = draft?.attachments ?? draftAttachments;
-      const webSearch = draft?.webSearch ?? webSearchEnabled;
-      const prompt = draft?.prompt ?? input;
-
-      if (prompt.trim().length === 0 && attachments.length === 0) {
-        return false;
-      }
-
-      if (isSubscriptionGatePending) {
-        setPromptStatus({
-          type: 'info',
-          message: SUBSCRIPTION_CHECKING_MESSAGE,
-        });
-        return false;
-      }
-
-      if (isSubscriptionBlocked) {
-        openSubscriptionPaywall();
-        return false;
-      }
-
-      if (!isWalletReadyForChat) {
-        setPromptStatus({
-          type: 'info',
-          message: WALLET_RECONNECTING_MESSAGE,
-        });
-        return false;
-      }
-
-      const submittedChatId = chatId;
-      const effectivePiiSettings =
-        draft?.piiSettings ?? getEffectivePiiSettings(attachments);
-      const modelId = draft?.modelId ?? selectedModel;
-      const reasoningEffort = draft?.reasoningEffort ?? selectedReasoningEffort;
-      const shouldClearComposer = draft?.clearComposer !== false;
-
-      setAsyncPending(false);
-
-      const wasEditingMessageId = editingMessageId;
-      const optimisticTitle = buildChatTitle(prompt);
-      lastPromptTitleRef.current = optimisticTitle;
-      if (submittedChatId) {
-        registerPendingTitle(submittedChatId, optimisticTitle);
-        const now = Date.now();
-        upsertLocalChat({
-          id: submittedChatId,
-          title: optimisticTitle,
-          createdAt: now,
-          updatedAt: now,
-          isPlaceholder: true,
-        });
-      }
-
-      if (editingMessageId) {
-        setEditingMessageId(null);
-        setEditingMessagePreview(null);
-      }
-
-      let submittedRequestId: string | null = null;
-
-      try {
-        const { promptPayload, userMessage } = buildPromptRequest(prompt, {
-          modelId,
-          reasoning: buildReasoningConfig(modelId, reasoningEffort),
-          attachments,
-          webSearch,
-          piiSettings: effectivePiiSettings,
-        });
-        const requestId = generateUuid();
-        submittedRequestId = requestId;
-        const resultEncryption = encryptedChatV2Enabled
-          ? createPromptResultEncryption()
-          : null;
-        const promptPayloadForSend: PromptRequest = {
-          ...(promptPayload as PromptRequest),
-          ...(resultEncryption ? { resultEncryption } : {}),
-        };
-        const preferAsync = getPromptPreferAsync();
-        setPromptStatus(null);
-        setSelectedModel(modelId);
-        setSelectedReasoningEffort(reasoningEffort);
-        await clearPendingRequestForChat(submittedChatId);
-        const replay = buildPendingReplay(
-          promptPayloadForSend,
-          userMessage,
-          resultEncryption?.key
-        );
-        await rememberPendingRequest({
-          requestId,
-          chatId: submittedChatId,
-          userMessageId: userMessage.id,
-          startedAt: userMessage.createdAt,
-          requestMode: preferAsync ? 'async' : 'stream',
-          resultEncryptionKey: resultEncryption?.key,
-          ...replay,
-          title: optimisticTitle,
-        });
-        if (shouldClearComposer) {
-          setInput('');
-          setDraftAttachments([]);
-        }
-        inFlightChatIdRef.current = submittedChatId;
-        inFlightUserMessageIdRef.current = userMessage.id;
-        inFlightStartedAtRef.current = userMessage.createdAt;
-
-        const result = await sendPromptRequest({
-          promptPayload: promptPayloadForSend,
-          userMessage,
-          requestId,
-          preferAsync,
-        });
-        if (wasEditingMessageId) {
-          setEditingMessageId(null);
-          setEditingMessagePreview(null);
-        }
-        if (result?.mode === 'pending_recovery') {
-          await markPendingRequestRecovering(requestId, {
-            jobId: result.jobId,
-          });
-        } else if (result?.mode === 'async') {
-          await handleAsyncAcceptedPrompt({
-            requestId,
-            chatId: submittedChatId,
-            jobId: result.jobId,
-            userMessageId: userMessage.id,
-            startedAt: userMessage.createdAt,
-            resultEncryptionKey: resultEncryption?.key,
-          });
-        } else {
-          setAsyncPending(false);
-          await clearPendingRequest(requestId);
-        }
-        return true;
-      } catch (error) {
-        const caughtError = error as { name?: string };
-        const recoverableTransportError = isRecoverableNdjsonTransportError(error);
-        const shouldRecoverPendingAbort =
-          caughtError?.name === 'AbortError' &&
-          Boolean(submittedRequestId) &&
-          (appStateRef.current !== 'active' || backgroundAbortedRef.current);
-
-        if ((recoverableTransportError || shouldRecoverPendingAbort) && submittedRequestId) {
-          await markPendingRequestRecovering(submittedRequestId);
-          return true;
-        }
-
-        if (caughtError?.name === 'AbortError') {
-          setAsyncPending(false);
-          if (submittedRequestId) {
-            await clearPendingRequest(submittedRequestId);
-          } else {
-            await clearPendingRequestForChat(submittedChatId);
-          }
-        } else if (submittedRequestId) {
-          await failPendingPrompt(submittedRequestId, { error });
-        } else {
-          presentPromptFailure(normalizePromptFailure({ error }));
-        }
-        return false;
-      }
-    },
-    [
-      buildPromptRequest,
-      buildChatTitle,
-      chatId,
-      clearPendingRequest,
-      clearPendingRequestForChat,
-      draftAttachments,
-      editingMessageId,
-      encryptedChatV2Enabled,
-      failPendingPrompt,
-      buildPendingReplay,
-      getEffectivePiiSettings,
-      getPromptPreferAsync,
-      handleAsyncAcceptedPrompt,
-      input,
-      isSubscriptionBlocked,
-      isSubscriptionGatePending,
-      isWalletReadyForChat,
-      markPendingRequestRecovering,
-      openSubscriptionPaywall,
-      presentPromptFailure,
-      registerPendingTitle,
-      rememberPendingRequest,
-      selectedModel,
-      selectedReasoningEffort,
-      sendPromptRequest,
-      upsertLocalChat,
-      webSearchEnabled,
-    ]
-  );
-
   const handleSubmit = useCallback(async () => {
     if (status === 'streaming' || status === 'submitted') {
       await queueCurrentDraft();
       return;
     }
 
-    await submitPromptDraft();
-  }, [queueCurrentDraft, status, submitPromptDraft]);
+    await handleRequestPreview();
+  }, [queueCurrentDraft, status, handleRequestPreview]);
 
   useEffect(() => {
     if (!__DEV__ || !normalizedDebugPrompt) {
@@ -1497,35 +1267,8 @@ export default function ChatScreen() {
     }
 
     debugPromptDispatchKeyRef.current = dispatchKey;
-    console.info('[PromptDebug] submitting debug prompt', {
-      nonce: normalizedDebugPromptNonce,
-      chatId,
-      promptLength: normalizedDebugPrompt.length,
-    });
-
-    void submitPromptDraft({
-      prompt: normalizedDebugPrompt,
-      attachments: [],
-      webSearch: false,
-      clearComposer: true,
-    })
-      .then((sent) => {
-        console.info('[PromptDebug] debug prompt completed', {
-          nonce: normalizedDebugPromptNonce,
-          chatId,
-          sent,
-        });
-        if (sent) {
-          clearShellRouteParams();
-        }
-      })
-      .catch((error) => {
-        console.warn('[PromptDebug] debug prompt failed', {
-          nonce: normalizedDebugPromptNonce,
-          chatId,
-          message: error instanceof Error ? error.message : 'Unknown debug prompt error',
-        });
-      });
+    setInput(normalizedDebugPrompt);
+    clearShellRouteParams();
   }, [
     chatId,
     clearShellRouteParams,
@@ -1537,7 +1280,6 @@ export default function ChatScreen() {
     normalizedDebugPrompt,
     normalizedDebugPromptNonce,
     status,
-    submitPromptDraft,
     userHash,
   ]);
 
@@ -1597,10 +1339,8 @@ export default function ChatScreen() {
         rawPayload = await FileSystem.readAsStringAsync(triggerUri, {
           encoding: FileSystem.EncodingType.UTF8,
         });
-      } catch (error) {
-        console.warn('[PromptDebug] failed to read debug prompt file', {
-          message: error instanceof Error ? error.message : 'Unknown file read error',
-        });
+      } catch {
+        if (__DEV__) console.warn('[PromptDebug] failed to read debug prompt file');
         return;
       }
 
@@ -1609,16 +1349,14 @@ export default function ChatScreen() {
       let parsed: { prompt?: unknown; nonce?: unknown } | null = null;
       try {
         parsed = JSON.parse(rawPayload);
-      } catch (error) {
-        console.warn('[PromptDebug] debug prompt file was not valid JSON', {
-          message: error instanceof Error ? error.message : 'Invalid JSON',
-        });
+      } catch {
+        if (__DEV__) console.warn('[PromptDebug] debug prompt file was not valid JSON');
         return;
       }
 
       const prompt = typeof parsed?.prompt === 'string' ? parsed.prompt.trim() : '';
       if (!prompt) {
-        console.warn('[PromptDebug] debug prompt file did not include a prompt');
+        if (__DEV__) console.warn('[PromptDebug] debug prompt file did not include a prompt');
         return;
       }
 
@@ -1630,48 +1368,9 @@ export default function ChatScreen() {
 
       debugPromptDispatchKeyRef.current = dispatchKey;
       isDispatching = true;
-      console.info('[PromptDebug] submitting file prompt', {
-        nonce,
-        chatId,
-        promptLength: prompt.length,
-      });
-      await writeDebugPromptResult({
-        status: 'submitting',
-        nonce,
-        chatId,
-        promptLength: prompt.length,
-      });
-
       try {
-        const sent = await submitPromptDraft({
-          prompt,
-          attachments: [],
-          webSearch: false,
-          clearComposer: true,
-        });
-        console.info('[PromptDebug] file prompt completed', {
-          nonce,
-          chatId,
-          sent,
-        });
-        await writeDebugPromptResult({
-          status: sent ? 'sent' : 'not_sent',
-          nonce,
-          chatId,
-          sent,
-        });
-      } catch (error) {
-        console.warn('[PromptDebug] file prompt failed', {
-          nonce,
-          chatId,
-          message: error instanceof Error ? error.message : 'Unknown debug prompt error',
-        });
-        await writeDebugPromptResult({
-          status: 'failed',
-          nonce,
-          chatId,
-          message: error instanceof Error ? error.message : 'Unknown debug prompt error',
-        });
+        setInput(prompt);
+        await writeDebugPromptResult({ status: 'awaiting_review', nonce });
       } finally {
         isDispatching = false;
       }
@@ -1694,7 +1393,6 @@ export default function ChatScreen() {
     isSubscriptionGatePending,
     isWalletReadyForChat,
     status,
-    submitPromptDraft,
     userHash,
   ]);
 
@@ -1704,9 +1402,9 @@ export default function ChatScreen() {
     }
 
     await discardQueuedPrompt();
-    await stop();
-    await submitPromptDraft();
-  }, [discardQueuedPrompt, draftAttachments.length, input, stop, submitPromptDraft]);
+    await stopGenerating();
+    await handleRequestPreview();
+  }, [discardQueuedPrompt, draftAttachments.length, input, stopGenerating, handleRequestPreview]);
 
   const handleInlineRepreview = useCallback(
     async ({
@@ -1722,21 +1420,13 @@ export default function ChatScreen() {
       nextModelId: ModelId;
       nextReasoningEffort: Gpt54ReasoningEffort;
     }) => {
-      const hasVideoAttachments = draftAttachments.some((attachment) => attachment.type === 'video');
-      const effectiveNextSettings = hasVideoAttachments
-        ? {
-            ...nextSettings,
-            skipAll: true,
-          }
-        : nextSettings;
-
       await requestInlinePreview({
         prompt: nextDraftText,
         attachments: draftAttachments,
         webSearch: webSearchEnabled,
         modelId: nextModelId,
         reasoningEffort: nextReasoningEffort,
-        nextSettings: effectiveNextSettings,
+        nextSettings,
         knobs: nextKnobs,
         preserveCurrent: true,
         persistSettings: true,
@@ -1745,8 +1435,9 @@ export default function ChatScreen() {
     [draftAttachments, requestInlinePreview, webSearchEnabled]
   );
 
-  const handlePreviewSend = useCallback(async (draftText: string) => {
-    if (!inlinePreviewState?.preview || !inlinePreviewState.draftReq) {
+  const handlePreviewSend = useCallback(async () => {
+    if (!inlinePreviewState?.preview || !inlinePreviewState.draftReq ||
+        inlinePreviewState.isPreviewing || inlinePreviewState.isApproving || inlinePreviewState.isSending) {
       return;
     }
 
@@ -1782,29 +1473,15 @@ export default function ChatScreen() {
     const requestId = previewState.requestId || generateUuid();
     const piiParameters = getPiiPreviewParameters(preview);
     const redactedPrompt = getPiiPreviewText(preview, draftReq);
-    const resolvedContent = ensureAttachmentPrompt(
-      draftText,
-      draftReq,
-      draftAttachments
-    );
-    const nextDraftReq: PromptRequestBase = {
-      ...(draftReq as PromptRequestBase),
-      message: {
-        ...draftReq.message,
-        content: resolvedContent,
-      },
-    };
-    const optimisticTitle = buildChatTitle(draftText);
+    const optimisticTitle = buildChatTitle(redactedPrompt);
     const hasPiiParameters = Object.keys(piiParameters).length > 0;
     const wasEditingMessageId = editingMessageId;
 
-    lastPromptTitleRef.current = optimisticTitle;
     setInlinePreviewState((current) =>
       current
         ? {
             ...current,
             requestId,
-            draftReq: nextDraftReq,
             isApproving: true,
             isSending: false,
             errorMessage: null,
@@ -1813,8 +1490,13 @@ export default function ChatScreen() {
     );
 
     try {
-      const shouldBypassApproval = preview.stateless === true || preview.encryptedChatV2 === true;
-      const approval = shouldBypassApproval
+      assertInferenceAllowed(draftReq);
+      assertPreviewBinding(draftReq, preview);
+      if (draftReq.chatId !== chatId || draftReq.userId !== userHash ||
+          Boolean(draftReq.encryptedChatV2) !== Boolean(encryptedChatV2Enabled)) {
+        throw new Error('The account or chat changed. Refresh the preview.');
+      }
+      const approval = encryptedChatV2Enabled
         ? null
         : await (async () => {
             const authPayload = await buildPiiAuthPayload('pii_approve');
@@ -1828,29 +1510,17 @@ export default function ChatScreen() {
             );
           })();
 
-      const promptReq: PromptRequest = {
-        ...(nextDraftReq as PromptRequest),
-        ...(approval
-          ? {
-              piiDraftId: approval.draftId,
-              piiApprovalToken: approval.approvalToken,
-            }
-          : {}),
-        ...(encryptedChatV2Enabled
-          ? {
-              encryptedChatV2: true,
-              privacyMode: 'confidential_compute',
-              chatPiiParameters: piiParameters,
-            }
-          : {}),
-        csvs: undefined,
-      };
+      // Reuse the exact reviewed inputs. A stateless TEE rebuilds the
+      // provider payload and checks its digest before inference.
+      const promptReq: PromptRequest = approval
+        ? { ...draftReq, piiDraftId: approval.draftId, piiApprovalToken: approval.approvalToken, csvs: undefined }
+        : { ...draftReq, previewDigest: preview.draftDigest, previewReceipt: preview.previewReceipt };
 
       const userMessage: ChatHookMessage = {
-        id: nextDraftReq.message.id,
+        id: draftReq.message.id,
         role: 'user',
         content: redactedPrompt,
-        createdAt: nextDraftReq.message.createdAt,
+        createdAt: draftReq.message.createdAt,
         attachments: draftAttachments.length > 0 ? draftAttachments : undefined,
         metadata: hasPiiParameters
           ? {
@@ -1901,6 +1571,9 @@ export default function ChatScreen() {
         userMessage,
         resultEncryption?.key
       );
+      // Saving the pending request triggers automatic recovery. Recovering a prompt still being sent
+      // asks for its status first, and the enclave then refuses the prompt as never received.
+      sendingRequestIdRef.current = requestId;
       await rememberPendingRequest({
         requestId,
         chatId: submittedChatId,
@@ -1916,7 +1589,22 @@ export default function ChatScreen() {
         userMessage,
         requestId,
         preferAsync,
+      }).finally(() => {
+        sendingRequestIdRef.current = null;
       });
+
+      if (result?.mode === 'not_sent') {
+        // Nothing ran: keep the reviewed draft, and take the question off the screen again.
+        setMessages((prev) => prev.filter((message) => message.id !== userMessage.id));
+        setAsyncPending(false);
+        await clearPendingRequest(requestId);
+        setInlinePreviewState((current) =>
+          current && current.requestId === requestId
+            ? { ...current, requestId: generateUuid(), isApproving: false, isSending: false }
+            : current
+        );
+        return;
+      }
 
       if (wasEditingMessageId) {
         setEditingMessageId(null);
@@ -1940,13 +1628,13 @@ export default function ChatScreen() {
           resultEncryptionKey: resultEncryption?.key,
         });
       } else if (result?.mode === 'stream') {
-        setAsyncPending(false);
-        await clearPendingRequest(requestId);
+        await settlePendingRequest(requestId, submittedChatId);
       } else {
         setAsyncPending(false);
         await clearPendingRequest(requestId);
       }
     } catch (error) {
+      sendingRequestIdRef.current = null;
       const caughtError = error as { name?: string };
       const recoverableTransportError = isRecoverableNdjsonTransportError(error);
       const shouldRecoverPendingAbort =
@@ -1985,10 +1673,14 @@ export default function ChatScreen() {
       }
 
       await failPendingPrompt(requestId, { error });
+      // The enclave never ran it and tombstoned this request id: sending again needs a new one. The
+      // preview receipt is bound to the user message, not to the request id.
+      const neverRan = isPromptNeverRan(error as { code?: unknown });
       setInlinePreviewState((current) =>
         current && current.requestId === requestId
           ? {
               ...current,
+              ...(neverRan ? { requestId: generateUuid() } : {}),
               isApproving: false,
               isSending: false,
               errorMessage: formatPiiError(error),
@@ -2004,7 +1696,7 @@ export default function ChatScreen() {
     clearPendingRequestForChat,
     draftAttachments,
     editingMessageId,
-    ensureAttachmentPrompt,
+    userHash,
     encryptedChatV2Enabled,
     failPendingPrompt,
     buildPendingReplay,
@@ -2021,6 +1713,8 @@ export default function ChatScreen() {
     rememberPendingRequest,
     resetInlinePreviewState,
     sendPromptRequest,
+    setMessages,
+    settlePendingRequest,
     upsertLocalChat,
   ]);
 
@@ -2038,9 +1732,17 @@ export default function ChatScreen() {
         return;
       }
       invalidateInlinePreview();
-      setDraftAttachments((current) => [...current, ...nextAttachments]);
+      let imagesLeft = MAX_VISION_IMAGES - draftAttachments.filter((attachment) => attachment.type === 'image').length;
+      const added = nextAttachments.filter((attachment) => attachment.type !== 'image' || imagesLeft-- > 0);
+      if (added.length < nextAttachments.length) {
+        setPromptStatus({
+          type: 'error',
+          message: `Only ${MAX_VISION_IMAGES} images can go with one question, so ${nextAttachments.length - added.length} were not added.`,
+        });
+      }
+      setDraftAttachments((current) => [...current, ...added]);
     },
-    [invalidateInlinePreview]
+    [draftAttachments, invalidateInlinePreview]
   );
 
   const handleRemoveDraftAttachment = useCallback(
@@ -2097,24 +1799,32 @@ export default function ChatScreen() {
         return;
       }
 
-      if (status === 'streaming' || status === 'submitted') {
-        stop();
-      }
+      // Also ends the recovery of an earlier question. Its answer would be saved with the conversation
+      // that is cut below, which deletes the messages before it.
+      void stopGenerating();
+      setAsyncPending(false);
+      void clearPendingRequestForChat(chatId);
 
       resetInlinePreviewState();
       setEditingMessageId(message.id);
       setEditingMessagePreview(message.content);
-      setInput(message.content);
+      // The stored question holds labels such as <PERSON_1>. Edit the original words: cutting the
+      // conversation below also drops the only record of what the labels stand for.
+      setInput(hydrateContentWithPii(message.content, message.metadata?.piiParameters).text);
       setPromptStatus({
         type: 'info',
         message: 'Editing previous message — send to regenerate response',
       });
 
+      if (!editingMessageId) {
+        beforeEditRef.current = null;
+      }
       setMessages((prev) => {
         const targetIndex = prev.findIndex((m) => m.id === message.id);
         if (targetIndex === -1) {
           return prev;
         }
+        beforeEditRef.current ??= prev;
         return prev.slice(0, targetIndex);
       });
 
@@ -2122,14 +1832,26 @@ export default function ChatScreen() {
       shouldAutoScrollRef.current = true;
       setShowScrollToBottom(false);
     },
-    [resetInlinePreviewState, setMessages, status, stop, setPromptStatus, setShowScrollToBottom]
+    [chatId, clearPendingRequestForChat, editingMessageId, resetInlinePreviewState, setMessages, stopGenerating, setPromptStatus, setShowScrollToBottom]
   );
 
   const handleCancelEdit = useCallback(() => {
+    // Edit cut the conversation. Without this, the next save would delete the cut messages for good.
+    if (beforeEditRef.current) {
+      setMessages(beforeEditRef.current);
+      setInput('');
+    }
     setEditingMessageId(null);
     setEditingMessagePreview(null);
     setPromptStatus(null);
-  }, []);
+  }, [setMessages]);
+
+  // An edit belongs to its chat, and opening a chat again may recover its pending request again.
+  useEffect(() => {
+    setEditingMessageId(null);
+    setEditingMessagePreview(null);
+    autoRecoveredRequestIdRef.current = null;
+  }, [chatId]);
 
   const mapApiMessagesToChatMessages = useCallback(
     (
@@ -2166,7 +1888,7 @@ export default function ChatScreen() {
 
         if (baseMessage.role === 'assistant' && typeof baseMessage.content === 'string') {
           if (replacements) {
-            const { text, segments } = hydrateContentWithPii(baseMessage.content, replacements);
+            const { text, segments } = hydrateAnswerWithPii(baseMessage.content, replacements);
             if (chatIdValue && segments.length > 0) {
               cacheMessagePiiSegments(chatIdValue, baseMessage.id, segments);
             }
@@ -2174,14 +1896,11 @@ export default function ChatScreen() {
             return {
               ...baseMessage,
               content: text,
-              metadata:
-                segments.length > 0
-                  ? {
-                      assistantMessageId: msg.id,
-                      piiParameters: replacements,
-                      piiSegments: segments,
-                    }
-                  : undefined,
+              metadata: {
+                assistantMessageId: msg.id,
+                piiParameters: replacements,
+                piiSegments: segments.length > 0 ? segments : undefined,
+              },
             };
           }
 
@@ -2302,14 +2021,32 @@ export default function ChatScreen() {
 
     chatSelectionInFlightRef.current = selectedChatId;
     try {
-      const chatData = await fetchChat(userHash, selectedChatId);
+      let notStored = false;
+      const chatData = await fetchChat(userHash, selectedChatId, () => { notStored = true; });
+      if (!chatData) {
+        // Not stored yet: a first question whose answer was interrupted lives only in this device's
+        // retry storage. Opening it lets the recovery below finish it. A stored chat that could not be
+        // read must not open like that: saving the answer would delete its earlier messages.
+        const pending = notStored ? getPendingRequestForChat(selectedChatId, { includeFailed: true }) : undefined;
+        const replay = pending ? readPendingReplay(pending) : null;
+        if (replay) {
+          loadChat(selectedChatId, [replay.userMessage]);
+          return true;
+        }
+        setPromptStatus({
+          type: 'error',
+          message: notStored
+            ? 'This chat was not saved, so there is nothing to open.'
+            : 'This chat could not be loaded. Open it again in a moment.',
+        });
+      }
       return applyFetchedChatData(selectedChatId, chatData);
     } finally {
       if (chatSelectionInFlightRef.current === selectedChatId) {
         chatSelectionInFlightRef.current = null;
       }
     }
-  }, [applyFetchedChatData, chatReadAuthDecision, fetchChat, userHash]);
+  }, [applyFetchedChatData, chatReadAuthDecision, fetchChat, getPendingRequestForChat, loadChat, readPendingReplay, userHash]);
 
   const handleSelectChat = useCallback((selectedChatId: string) => {
     resetInlinePreviewState();
@@ -2351,7 +2088,14 @@ export default function ChatScreen() {
           if (!url) {
             throw new Error('TEE enclave URL not configured.');
           }
-          const authMessage = buildAuthMessage('chat_write');
+          // chat_branch is body-bound: the signature covers these exact bytes, auth in headers.
+          const body = JSON.stringify({
+            userId: userHash,
+            sourceChatId: chatId,
+            branchFromMessageId: message.id,
+            newChatId,
+          });
+          const authMessage = bindAuthMessageToBody(buildAuthMessage('chat_branch'), body);
           const signature = await account.signMessage({ message: authMessage });
           const response = await fetch(url, {
             method: 'POST',
@@ -2363,16 +2107,7 @@ export default function ChatScreen() {
                 signature
               ) as Record<string, string>),
             },
-            body: JSON.stringify({
-              userId: userHash,
-              sourceChatId: chatId,
-              branchFromMessageId: message.id,
-              newChatId,
-              walletAddress: account.address,
-              authMessage,
-              message: authMessage,
-              signature,
-            }),
+            body,
           });
 
           if (!response.ok) {
@@ -2396,6 +2131,15 @@ export default function ChatScreen() {
   );
 
   const handleNewChat = () => {
+    // As when switching chats: this screen saves the answer, and an encrypted chat is stored nowhere
+    // else before that.
+    if (statusRef.current === 'streaming' || statusRef.current === 'submitted') {
+      setPromptStatus({
+        type: 'info',
+        message: 'Finish or stop the current response before starting a new chat.',
+      });
+      return;
+    }
     resetInlinePreviewState();
     setPromptStatus(null);
     setChatLineage(null);
@@ -2405,57 +2149,39 @@ export default function ChatScreen() {
     startNewChat();
   };
 
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+
   const handleStopStreaming = async () => {
-    await stop();
+    await stopGenerating();
     setAsyncPending(false);
+    setPromptStatus(null);
+    // The server keeps no text of a stopped answer, so opening the chat again could not save it.
+    let unsaved = getPendingRequestForChat(chatId, { includeFailed: true })?.errorInfo?.code === CHAT_SAVE_FAILED;
     void clearPendingRequestForChat(chatId);
+    const shown = messagesRef.current;
+    const last = shown.filter((message) => !message.metadata?.incomplete).pop();
+    if (encryptedChatV2Enabled && userHash && last?.role === 'user') {
+      // Stopped before the first word, or in a verified-only build: no answer saved the question.
+      await saveEncryptedChatSnapshot({ userId: userHash, chatId, messages: shown, title: buildChatTitle(last.content), onlyAdds: true })
+        .catch(() => { unsaved = true; });
+    }
+    if (unsaved && chatIdRef.current === chatId) {
+      setPromptStatus({
+        type: 'error',
+        message: 'Chat storage is unavailable, so your last question is not saved yet. It is saved with your next question in this chat.',
+      });
+    }
   };
 
+  // Default builds only: verified-only builds never take an answer from a stored chat copy.
   const hasAssistantAfterAnchor = useCallback(
     (
       messageList: any[] | undefined | null,
       anchorMessageId?: string | null,
-      anchorStartedAt?: number | null
-    ): boolean => {
-      const list = Array.isArray(messageList) ? messageList : [];
-      if (list.length === 0) {
-        return false;
-      }
-
-      if (anchorMessageId) {
-        const anchorIdx = list.findIndex((message) => message?.id === anchorMessageId);
-        if (anchorIdx >= 0) {
-          return list.slice(anchorIdx + 1).some(
-            (message) =>
-              (message?.role === 'assistant' || message?.role === 'Assistant') &&
-              typeof message?.content === 'string' &&
-              message.content.trim().length > 0
-          );
-        }
-      }
-
-      if (typeof anchorStartedAt === 'number' && anchorStartedAt > 0) {
-        return list.some((message) => {
-          if (!(message?.role === 'assistant' || message?.role === 'Assistant')) {
-            return false;
-          }
-          const createdAt =
-            typeof message?.createdAt === 'number' ? message.createdAt : 0;
-          return (
-            createdAt >= anchorStartedAt &&
-            typeof message?.content === 'string' &&
-            message.content.trim().length > 0
-          );
-        });
-      }
-
-      return list.some(
-        (message) =>
-          (message?.role === 'assistant' || message?.role === 'Assistant') &&
-          typeof message?.content === 'string' &&
-          message.content.trim().length > 0
-      );
-    },
+      anchorStartedAt?: number | null,
+      assistantMessageId?: string | null
+    ): boolean => hasStoredAnswer(messageList, { assistantMessageId, anchorMessageId, anchorStartedAt }),
     []
   );
 
@@ -2472,7 +2198,7 @@ export default function ChatScreen() {
         pendingRequest.userMessageId || inFlightUserMessageIdRef.current;
       const anchorStartedAt =
         pendingRequest.startedAt || inFlightStartedAtRef.current;
-      if (!hasAssistantAfterAnchor(messageList ?? messages, anchorMessageId, anchorStartedAt)) {
+      if (!hasAssistantAfterAnchor(messageList ?? messages, anchorMessageId, anchorStartedAt, pendingRequest.assistantMessageId)) {
         return false;
       }
 
@@ -2537,9 +2263,6 @@ export default function ChatScreen() {
     const anchorChatId = trackedRequest.chatId || inFlightChatIdRef.current;
     const anchorMessageId = trackedRequest.userMessageId || inFlightUserMessageIdRef.current;
     const anchorStartedAt = trackedRequest.startedAt || inFlightStartedAtRef.current;
-    const requestId = trackedRequest.requestId || generateUuid();
-
-
     if (anchorChatId && anchorChatId !== chatId) {
       // User navigated to a different chat; don't reconcile the wrong one.
       return;
@@ -2558,6 +2281,15 @@ export default function ChatScreen() {
     const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
     try {
+      // Verified-only builds take an answer only from the request's encrypted result, never from
+      // a stored chat copy: the outcome stays unknown, and the next recovery reads the status again.
+      if (isVerifiedOnlyBuild()) {
+        await failPendingPrompt(trackedRequest.requestId, {
+          error: new Error('Connection interrupted. Please retry.'),
+          fallbackUserMessage: 'Connection interrupted. Please retry.',
+        });
+        return;
+      }
       if (await clearResolvedPendingRequest(trackedRequest)) {
         return;
       }
@@ -2575,7 +2307,6 @@ export default function ChatScreen() {
       const maxWaitMs = 240000; // aligns with PROMPT_JOB_MAX_RUNTIME_MS in backend
       const fastWindowMs = 20000;
 
-      let attempt = 0;
       while (Date.now() - startedAt < maxWaitMs) {
         // Poll cadence:
         // - first ~20s: every 1–2s
@@ -2586,19 +2317,17 @@ export default function ChatScreen() {
           (inFastWindow ? 1000 : 3000) +
           Math.floor(Math.random() * (inFastWindow ? 1000 : 2000));
 
-        const currentReadDecision = chatReadAuthDecisionRef.current;
-        if (currentReadDecision.status === 'pending') {
-          attempt += 1;
+        const currentChatReadAuthDecision = chatReadAuthDecisionRef.current;
+        if (currentChatReadAuthDecision.status === 'pending') {
           await sleep(nextDelay);
           continue;
         }
-        if (currentReadDecision.status === 'blocked') {
-          throw new Error(currentReadDecision.message);
+        if (currentChatReadAuthDecision.status === 'blocked') {
+          throw new Error(currentChatReadAuthDecision.message);
         }
 
         const chatData = await fetchChat(userHash, chatId);
         if (!chatData?.messages || chatData.messages.length === 0) {
-          attempt += 1;
           await sleep(nextDelay);
           continue;
         }
@@ -2606,11 +2335,11 @@ export default function ChatScreen() {
         const hasAssistant = hasAssistantAfterAnchor(
           chatData.messages,
           anchorMessageId,
-          anchorStartedAt
+          anchorStartedAt,
+          trackedRequest.assistantMessageId
         );
 
         if (!hasAssistant) {
-          attempt += 1;
           await sleep(nextDelay);
           continue;
         }
@@ -2663,28 +2392,16 @@ export default function ChatScreen() {
     ) => {
       if (!pendingRequest || pendingRequest.userId !== recoveryOwnerRef.current || pendingRecoveryInProgressRef.current) {
         if (pendingRequest && pendingRecoveryInProgressRef.current) {
-          console.info('[Prompt] recovery skipped; already running', {
-            requestId: pendingRequest.requestId,
-            chatId: pendingRequest.chatId,
-            jobId: pendingRequest.jobId,
-          });
+          if (__DEV__) console.info('[Prompt] recovery skipped; already running');
         }
         return;
       }
       if (pendingRequest.chatId !== chatId) {
-        console.info('[Prompt] recovery skipped; chat mismatch', {
-          requestId: pendingRequest.requestId,
-          pendingChatId: pendingRequest.chatId,
-          activeChatId: chatId,
-        });
+        if (__DEV__) console.info('[Prompt] recovery skipped; chat mismatch');
         return;
       }
       if (chatReadAuthDecision.status === 'pending') {
-        console.info('[Prompt] recovery deferred; auth pending', {
-          requestId: pendingRequest.requestId,
-          chatId: pendingRequest.chatId,
-          jobId: pendingRequest.jobId,
-        });
+        if (__DEV__) console.info('[Prompt] recovery deferred; auth pending');
         return;
       }
       if (chatReadAuthDecision.status === 'blocked') {
@@ -2699,16 +2416,11 @@ export default function ChatScreen() {
       }
 
       pendingRecoveryInProgressRef.current = true;
-      console.info('[Prompt] recovery started', {
-        requestId: pendingRequest.requestId,
-        chatId: pendingRequest.chatId,
-        jobId: pendingRequest.jobId,
-        status: pendingRequest.status,
-        trigger,
-      });
+      if (__DEV__) console.info('[Prompt] recovery started');
       try {
         if (
           pendingRequest.status === 'failed' &&
+          !isContinuedOnOpen(pendingRequest.errorInfo) &&
           !isInterruptedPromptFailure(
             pendingRequest.errorInfo,
             pendingRequest.lastError || 'Generation failed. Please retry.'
@@ -2732,7 +2444,8 @@ export default function ChatScreen() {
           });
         }
 
-        if (await clearResolvedPendingRequest(pendingRequest)) {
+        // Verified-only builds read the sealed request or job status before any stored copy.
+        if (!isVerifiedOnlyBuild() && await clearResolvedPendingRequest(pendingRequest)) {
           return;
         }
 
@@ -2747,7 +2460,11 @@ export default function ChatScreen() {
           messages.find((message) => message.id === pendingRequest.userMessageId);
 
         if (pendingRequest.userId !== recoveryOwnerRef.current) return;
-        const resumeResult = await resumePendingRequest({
+        if (submittedUserMessage) {
+          // After a restart the stored chat does not have the question yet.
+          setMessages((prev) => prev.some((message) => message.id === submittedUserMessage.id) ? prev : [...prev, submittedUserMessage]);
+        }
+        const resumeOptions = {
           requestId: pendingRequest.requestId,
           chatId: pendingRequest.chatId,
           jobId: pendingRequest.jobId,
@@ -2756,37 +2473,29 @@ export default function ChatScreen() {
           submittedUserMessage,
           startedAt: pendingRequest.startedAt,
           resultEncryptionKey: pendingRequest.resultEncryptionKey,
-        });
-
-        if (resumeResult.kind === 'completed') {
-          console.info('[Prompt] recovery completed from snapshot', {
-            requestId: pendingRequest.requestId,
-            chatId: pendingRequest.chatId,
-            jobId: resumeResult.jobId || pendingRequest.jobId,
-          });
-          await clearPendingRequest(pendingRequest.requestId);
-          setAsyncPending(false);
-          setPromptStatus(null);
-          return;
+          promptKeyId: pendingRequest.promptKeyId,
+          promptTs: pendingRequest.promptTs,
+        };
+        const stillWaiting = waitingFor(pendingRequest.chatId);
+        let resumeResult = await resumePendingRequest(resumeOptions);
+        // The server never stores an encrypted chat, so waiting for a stored copy cannot help. Ask
+        // for the request again until the server answers.
+        const retryUntil = Date.now() + 240000;
+        while (encryptedChatV2Enabled && resumeResult.kind === 'needs_reconcile' && !resumeResult.confirmedMissing &&
+               stillWaiting() && Date.now() < retryUntil) {
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+          if (!stillWaiting() || pendingRequest.userId !== recoveryOwnerRef.current) break;
+          resumeResult = await resumePendingRequest({ ...resumeOptions, jobId: resumeResult.jobId || resumeOptions.jobId });
         }
 
-        if (resumeResult.kind === 'resumed_stream') {
-          console.info('[Prompt] recovery completed from stream', {
-            requestId: pendingRequest.requestId,
-            chatId: pendingRequest.chatId,
-            jobId: resumeResult.jobId || pendingRequest.jobId,
-          });
-          setAsyncPending(false);
-          setPromptStatus(null);
+        if (resumeResult.kind === 'completed' || resumeResult.kind === 'resumed_stream') {
+          if (__DEV__) console.info('[Prompt] recovery completed');
+          await settlePendingRequest(pendingRequest.requestId, pendingRequest.chatId);
           return;
         }
 
         if (resumeResult.kind === 'failed') {
-          console.warn('[Prompt] recovery failed from job', {
-            requestId: pendingRequest.requestId,
-            chatId: pendingRequest.chatId,
-            jobId: resumeResult.jobId || pendingRequest.jobId,
-          });
+          if (__DEV__) console.warn('[Prompt] recovery failed from job');
           await markPendingRequestFailed(
             pendingRequest.requestId,
             resumeResult.failure
@@ -2795,13 +2504,11 @@ export default function ChatScreen() {
           return;
         }
 
-        if (resumeResult.kind === 'needs_reconcile' && resumeResult.confirmedMissing && replay && (pendingRequest.retryCount || 0) < 2) {
-          console.info('[Prompt] recovery replaying request', {
-            requestId: pendingRequest.requestId,
-            chatId: pendingRequest.chatId,
-            jobId: pendingRequest.jobId,
-            retryCount: pendingRequest.retryCount || 0,
-          });
+        // Never in verified-only builds: a status read that found nothing tombstones the request id,
+        // so a replay under it would be refused (409 REQUEST_ABANDONED).
+        if (resumeResult.kind === 'needs_reconcile' && resumeResult.confirmedMissing && replay && !isVerifiedOnlyBuild() &&
+            (pendingRequest.retryCount || 0) < 2) {
+          if (__DEV__) console.info('[Prompt] recovery replaying request');
           const saved = await patchPendingRequest(pendingRequest.requestId, {
             status: 'reconnecting',
             retryCount: (pendingRequest.retryCount || 0) + 1,
@@ -2825,12 +2532,7 @@ export default function ChatScreen() {
           }
 
           if (replayResult?.mode === 'async' || replayResult?.mode === 'pending_recovery') {
-            console.info('[Prompt] recovery replay accepted', {
-              requestId: pendingRequest.requestId,
-              chatId: pendingRequest.chatId,
-              jobId: replayResult.jobId || pendingRequest.jobId,
-              mode: replayResult.mode,
-            });
+            if (__DEV__) console.info('[Prompt] recovery replay accepted');
             await handleAsyncAcceptedPrompt({
               requestId: pendingRequest.requestId,
               chatId: pendingRequest.chatId,
@@ -2844,42 +2546,41 @@ export default function ChatScreen() {
           }
 
           if (replayResult?.mode === 'stream') {
-            console.info('[Prompt] recovery replay completed as stream', {
-              requestId: pendingRequest.requestId,
-              chatId: pendingRequest.chatId,
-              jobId: replayResult.jobId || pendingRequest.jobId,
-            });
-            await clearPendingRequest(pendingRequest.requestId);
-            setAsyncPending(false);
-            setPromptStatus(null);
+            if (__DEV__) console.info('[Prompt] recovery replay completed as stream');
+            await settlePendingRequest(pendingRequest.requestId, pendingRequest.chatId);
             return;
           }
         }
 
-        console.info('[Prompt] recovery falling back to chat reconcile', {
-          requestId: pendingRequest.requestId,
-          chatId: pendingRequest.chatId,
-          jobId: pendingRequest.jobId,
-        });
+        if (encryptedChatV2Enabled) {
+          if (stillWaiting() && pendingRequest.userId === recoveryOwnerRef.current) {
+            await stop();
+            await failPendingPrompt(pendingRequest.requestId, resumeResult.confirmedMissing
+              ? { fallbackUserMessage: PROMPT_NEVER_RAN_MESSAGE }
+              : { error: UNREACHABLE_PROMPT_FAILURE, jobId: resumeResult.jobId });
+          } else {
+            // Left for another chat or app: the next visit continues.
+            await patchPendingRequest(pendingRequest.requestId, { status: 'reconnecting', jobId: resumeResult.jobId });
+          }
+          return;
+        }
+
+        if (__DEV__) console.info('[Prompt] recovery falling back to chat reconcile');
         await reconcileChatAfterResume(trigger, options);
       } catch (error) {
         if (pendingRequest.userId === recoveryOwnerRef.current) {
           await failPendingPrompt(pendingRequest.requestId, { error });
         }
       } finally {
-        console.info('[Prompt] recovery finished', {
-          requestId: pendingRequest.requestId,
-          chatId: pendingRequest.chatId,
-          jobId: pendingRequest.jobId,
-        });
+        if (__DEV__) console.info('[Prompt] recovery finished');
         pendingRecoveryInProgressRef.current = false;
       }
     },
     [
       chatId,
       chatReadAuthDecision,
-      clearPendingRequest,
       clearResolvedPendingRequest,
+      encryptedChatV2Enabled,
       failPendingPrompt,
       isInterruptedPromptFailure,
       markPendingRequestFailed,
@@ -2892,6 +2593,10 @@ export default function ChatScreen() {
       reconcileChatAfterResume,
       resumePendingRequest,
       sendPromptRequest,
+      setMessages,
+      settlePendingRequest,
+      stop,
+      waitingFor,
     ]
   );
 
@@ -2936,6 +2641,9 @@ export default function ChatScreen() {
       return;
     }
 
+    if (sendingRequestIdRef.current === pendingRequest.requestId) {
+      return;
+    }
     if (autoRecoveredRequestIdRef.current === pendingRequest.requestId) {
       return;
     }
@@ -2955,76 +2663,6 @@ export default function ChatScreen() {
     pendingRequestsReady,
     recoverPendingRequest,
     status,
-    userHash,
-  ]);
-
-  useEffect(() => {
-    if (!queuedPrompt || !pendingRequestsReady || !userHash) {
-      if (!queuedPrompt) {
-        queuedAutoDispatchKeyRef.current = null;
-      }
-      return;
-    }
-    if (queuedPrompt.userId !== userHash || queuedPrompt.chatId !== chatId) {
-      return;
-    }
-    if (status !== 'ready') {
-      return;
-    }
-
-    const pendingForChat = getPendingRequestForChat(chatId, { includeFailed: true });
-    if (pendingForChat) {
-      return;
-    }
-
-    const dispatchKey = `${queuedPrompt.chatId}:${queuedPrompt.waitForRequestId || 'none'}`;
-    if (queuedAutoDispatchKeyRef.current === dispatchKey) {
-      return;
-    }
-    queuedAutoDispatchKeyRef.current = dispatchKey;
-
-    const attachmentIssues = getQueuedPromptAttachmentIssues(queuedPrompt);
-    if (attachmentIssues.length > 0) {
-      setPromptStatus({
-        type: 'error',
-        message: `Queued follow-up is waiting on ${attachmentIssues.join(', ')}. Open it to re-attach those files.`,
-      });
-      return;
-    }
-
-    void (async () => {
-      const submitted = await submitPromptDraft({
-        prompt: queuedPrompt.text,
-        attachments: queuedPrompt.attachments,
-        webSearch: queuedPrompt.webSearch,
-        modelId: queuedPrompt.modelId,
-        reasoningEffort: queuedPrompt.reasoningEffort,
-        piiSettings: {
-          ...DEFAULT_PII_SETTINGS,
-          skipAll: queuedPrompt.skipPiiRedaction,
-          entities: queuedPrompt.skipPiiRedaction
-            ? DEFAULT_PII_SETTINGS.entities
-            : queuedPrompt.piiEntities || DEFAULT_PII_SETTINGS.entities,
-        },
-        clearComposer: false,
-      });
-      if (!submitted) {
-        queuedAutoDispatchKeyRef.current = null;
-        return;
-      }
-      if (!encryptedChatV2Enabled) {
-        await clearQueuedPromptForChat(userHash, chatId);
-      }
-      setQueuedPrompt(null);
-    })();
-  }, [
-    chatId,
-    encryptedChatV2Enabled,
-    getPendingRequestForChat,
-    pendingRequestsReady,
-    queuedPrompt,
-    status,
-    submitPromptDraft,
     userHash,
   ]);
 
@@ -3114,6 +2752,14 @@ export default function ChatScreen() {
     }
   }, [dataStream, status]);
 
+  // The timer below outlives re-renders: ChatProvider re-reads the pending requests on every return to
+  // the app, which re-runs that effect within milliseconds.
+  const recoverPendingRequestRef = useRef(recoverPendingRequest);
+  recoverPendingRequestRef.current = recoverPendingRequest;
+  useEffect(() => () => {
+    if (resumeGraceTimerRef.current) clearTimeout(resumeGraceTimerRef.current);
+  }, []);
+
   useEffect(() => {
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
       const previousState = appStateRef.current;
@@ -3151,9 +2797,7 @@ export default function ChatScreen() {
 
         resumeGraceTimerRef.current = setTimeout(() => {
           resumeGraceTimerRef.current = null;
-          const activePendingRequest =
-            getPendingRequestForChat(chatId, { includeFailed: true }) ||
-            (latestPendingRequest?.chatId === chatId ? latestPendingRequest : undefined);
+          const activePendingRequest = getPendingRequestForChat(chatIdRef.current ?? '', { includeFailed: true });
           if (!activePendingRequest) {
             return;
           }
@@ -3165,7 +2809,7 @@ export default function ChatScreen() {
             return;
           }
 
-          void recoverPendingRequest(
+          void recoverPendingRequestRef.current(
             activePendingRequest,
             activePendingRequest.requestMode === 'async' ? 'async_accept' : 'resume',
             { silent: true }
@@ -3175,14 +2819,8 @@ export default function ChatScreen() {
     };
 
     const subscription = AppState.addEventListener('change', handleAppStateChange);
-    return () => {
-      subscription.remove();
-      if (resumeGraceTimerRef.current) {
-        clearTimeout(resumeGraceTimerRef.current);
-        resumeGraceTimerRef.current = null;
-      }
-    };
-  }, [chatId, getPendingRequestForChat, latestPendingRequest, recoverPendingRequest, status]);
+    return () => subscription.remove();
+  }, [chatId, getPendingRequestForChat, latestPendingRequest, status]);
 
   // Allow push/deeplink to select a chat directly: /chat?chatId=...
   useEffect(() => {
@@ -3469,7 +3107,7 @@ export default function ChatScreen() {
               <View style={[styles.queuedBanner, { backgroundColor: card, borderColor: border }]}>
                 <View style={styles.queuedBannerTextWrap}>
                   <Text style={[styles.queuedBannerLabel, { color: brandBlue }]}>
-                    Queued Follow-Up
+                    Queued for review
                   </Text>
                   <Text numberOfLines={1} style={[styles.queuedBannerPreview, { color: subtleText }]}>
                     {queuedPromptSummary}
@@ -3483,7 +3121,7 @@ export default function ChatScreen() {
                     }}
                     style={[styles.queuedBannerButton, { borderColor: border }]}
                   >
-                    <Text style={[styles.queuedBannerButtonText, { color: text }]}>Edit</Text>
+                    <Text style={[styles.queuedBannerButtonText, { color: text }]}>Review</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => {
@@ -3526,14 +3164,12 @@ export default function ChatScreen() {
               onPreviewRepreview={(args) => {
                 void handleInlineRepreview(args);
               }}
-              onPreviewSend={(draftText) => {
-                void handlePreviewSend(draftText);
-              }}
+              onPreviewSend={handlePreviewSend}
               status={status}
               disabled={
                 !isAuthenticated || isAnotherChatStreaming
               }
-              sendDisabled={!isWalletReadyForChat || isSubscriptionGatePending}
+              sendDisabled={!isWalletReadyForChat || isSubscriptionGatePending || piiSettingsLoading}
               onPressPiiSettings={() => setShowPiiModal(true)}
               piiEnabled={piiEnabled}
               piiCount={piiSettings.entities.length}

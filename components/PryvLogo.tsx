@@ -1,5 +1,6 @@
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 interface PryvLogoProps {
@@ -8,8 +9,6 @@ interface PryvLogoProps {
   glow?: boolean;
   radius?: number;
 }
-
-const pryvLogoMark = require('../assets/images/pryv-logo-mark.png');
 
 export function PryvLogo({
   size = 84,
@@ -21,26 +20,29 @@ export function PryvLogo({
 
   return (
     <View
+      accessibilityLabel="Application icon"
       style={[
         styles.outer,
         glow && {
-          shadowColor: '#6DD8FF',
-          shadowOpacity: 0.28,
-          shadowRadius: size * 0.2,
-          shadowOffset: { width: 0, height: size * 0.05 },
-          elevation: 8,
+          shadowColor: '#278BC0',
+          shadowOpacity: 0.2,
+          shadowRadius: size * 0.18,
+          shadowOffset: { width: 0, height: size * 0.04 },
+          elevation: 6,
         },
-        { width: size, height: size },
+        {
+          borderRadius: resolvedRadius,
+          height: size,
+          width: size,
+        },
         style,
       ]}
     >
-      <View style={[styles.inner, { borderRadius: resolvedRadius }]}>
-        <Image
-          source={pryvLogoMark}
-          resizeMode="contain"
-          style={[styles.image, { borderRadius: resolvedRadius }]}
-        />
-      </View>
+      <MaterialCommunityIcons
+        color="#FFFFFF"
+        name="shield-lock-outline"
+        size={Math.round(size * 0.62)}
+      />
     </View>
   );
 }
@@ -48,15 +50,8 @@ export function PryvLogo({
 const styles = StyleSheet.create({
   outer: {
     alignItems: 'center',
+    backgroundColor: '#278BC0',
     justifyContent: 'center',
-  },
-  inner: {
-    width: '100%',
-    height: '100%',
     overflow: 'hidden',
-  },
-  image: {
-    width: '100%',
-    height: '100%',
   },
 });

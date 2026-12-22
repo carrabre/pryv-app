@@ -229,7 +229,7 @@ const extractPlaceholderOccurrences = (promptText: string, rawPrompt: string) =>
   const parts = splitPromptParts(promptText);
   if (parts.length === 0) return null;
 
-  const occurrences: Array<{ placeholder: string; value: string }> = [];
+  const occurrences: { placeholder: string; value: string }[] = [];
   let rawIndex = 0;
 
   for (let index = 0; index < parts.length; index += 1) {
@@ -1136,7 +1136,7 @@ export function PiiApprovalModal({
       const supported = await Linking.canOpenURL(url);
       if (!supported) return;
       await Linking.openURL(url);
-    } catch (error) {
+    } catch {
     }
   };
 

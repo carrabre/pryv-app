@@ -20,11 +20,12 @@ jest.mock('@/providers/AccountProvider', () => ({
 }));
 
 jest.mock('@/constants/api', () => ({
-  buildTeeEnclaveUrl: jest.fn((path: string) => `https://tee.test${path}`),
+  buildTeeEnclaveUrl: jest.fn(
+    (path: string) => `https://api.example.com/${path.replace(/^\/+/, '')}`
+  ),
 }));
 
 jest.mock('@/utils/api', () => ({
-  attachWalletQueryAuth: jest.fn(),
   buildAuthMessage: jest.fn((action: string) => `auth:${action}`),
   buildWalletAuthHeaders: jest.fn(() => ({ 'x-auth-sig': 'sig' })),
 }));
