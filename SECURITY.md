@@ -7,10 +7,10 @@ with their next release.
 
 ## Reporting a vulnerability
 
-Do not open a public issue, discussion or pull request for a suspected vulnerability. Email
-privacy@pryv.ai, the address that Pryv's terms of use give for security reports, and put "Security" in the
-subject. If this repository's **Security** tab offers "Report a vulnerability", you can use that form
-instead.
+Do not open a public issue, discussion or pull request for a suspected vulnerability. Use GitHub's private
+form: open this repository's **Security** tab and choose **Report a vulnerability** ([direct
+link](https://github.com/carrabre/pryv-app/security/advisories/new)). Only the maintainers can read what you
+send.
 
 Include the affected commit or version, impact, reproduction steps, and any suggested mitigation. Remove
 session tokens, signatures, account identifiers, chat content, store receipts, and other personal data.

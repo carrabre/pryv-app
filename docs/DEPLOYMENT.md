@@ -19,7 +19,8 @@ server in `backend/` is for loopback only and must never be deployed.
 6. Run `npm run check` and build the exact release revision in a clean environment. Apple accepts only
    uploads built with Xcode 26 or newer (since 28 April 2026).
 7. Test sign-in, a chat and a purchase with a release build on a real iPhone and a real Android phone.
-   On Android, check that Clerk can be reached at all ([transport](POST_QUANTUM.md#transport)).
+   On Android, check that sign-in works with your production address. The app reaches only servers with
+   hybrid key exchange, and Clerk's had it on 22 December 2026 ([transport](POST_QUANTUM.md#transport)).
 
 Every production iOS and Android build runs the [release gate](CONFIGURATION.md#release-gate). It stops
 without an HTTPS backend address or a sign-in key, or with a placeholder.
