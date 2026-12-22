@@ -45,7 +45,7 @@
     "@noble/post-quantum": "0.7.1",
     "@react-native-async-storage/async-storage": "2.1.2",
     "@react-native-community/netinfo": "11.4.1",
-    "@react-navigation/native": "^7.1.6",
+    "@react-navigation/native": "^7.5.4",
     "assert": "2.1.0",
     "buffer": "6.0.3",
     "events": "3.3.0",
