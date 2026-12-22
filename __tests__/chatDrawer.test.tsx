@@ -4,10 +4,12 @@ import { Text } from 'react-native';
 
 const mockLoadState = jest.fn();
 let mockHistory: { id: string; title: string; isPlaceholder?: boolean }[] = [];
+let mockNotice: string | null = null;
+let mockUser: { encryptedChatV2Enabled: boolean; hasLegacyChats?: boolean } = { encryptedChatV2Enabled: true };
 const mockAccount = { address: '0xabc', signMessage: async () => '0x' };
 jest.mock('@/lib/chat/accountKeysClient', () => ({ loadAccountKeysState: () => mockLoadState() }));
-jest.mock('@/providers/AccountProvider', () => ({ useAccount: () => ({ account: mockAccount, user: { encryptedChatV2Enabled: true } }) }));
-jest.mock('@/providers/ChatHistoryProvider', () => ({ useChatHistoryContext: () => ({ chatHistory: mockHistory, refreshHistory: () => {} }) }));
+jest.mock('@/providers/AccountProvider', () => ({ useAccount: () => ({ account: mockAccount, user: mockUser }) }));
+jest.mock('@/providers/ChatHistoryProvider', () => ({ useChatHistoryContext: () => ({ chatHistory: mockHistory, olderChatsNotice: mockNotice, refreshHistory: () => {} }) }));
 jest.mock('@/providers/ChatProvider', () => ({ useChatContext: () => ({}) }));
 jest.mock('@/components/chat/AccountPanel', () => ({ AccountPanel: () => null }));
 jest.mock('@/components/chat/ChatHistoryItem', () => ({ ChatHistoryItem: () => null }));
@@ -29,15 +31,16 @@ jest.mock('react-native-reanimated', () => ({
 // eslint-disable-next-line import/first
 import { ChatDrawer } from '@/components/ChatDrawer';
 
-const hint = async (props: object = {}) => {
+const shows = async (text: RegExp, props: object = {}) => {
   let tree!: renderer.ReactTestRenderer;
   await act(async () => {
     tree = renderer.create(<ChatDrawer isOpen panel="history" isAuthenticated userId={'a'.repeat(64)} onClose={() => {}} onPanelChange={() => {}} onSelectChat={() => {}} onNewChat={() => {}} {...props} />);
   });
-  const shown = tree.root.findAllByType(Text).some((node) => /open only on this phone/.test([node.props.children].flat().join('')));
+  const shown = tree.root.findAllByType(Text).some((node) => text.test([node.props.children].flat().join('')));
   await act(async () => { tree.unmount(); });
   return shown;
 };
+const hint = () => shows(/open only on this phone/);
 
 it('suggests a recovery key while only this phone can open the chats', async () => {
   mockLoadState.mockResolvedValue({ storageEpoch: 'legacy', manifest: null });
@@ -48,4 +51,17 @@ it('suggests a recovery key while only this phone can open the chats', async () 
   expect(await hint()).toBe(false);
   mockLoadState.mockRejectedValue(new Error('offline'));
   expect(await hint()).toBe(false);
+});
+
+it('names an older chat that keeps the others from moving, and says that readable originals remain', async () => {
+  mockLoadState.mockResolvedValue({ storageEpoch: 'legacy', manifest: null });
+  mockHistory = [{ id: 'chat-1', title: 'First chat' }];
+  expect(await shows(/Your older chat “Taxes” could not be read/)).toBe(false);
+  mockNotice = 'Your older chat “Taxes” could not be read.';
+  expect(await shows(/Your older chat “Taxes” could not be read/)).toBe(true);
+
+  const originals = /older chats also stay readable on Pryv’s server/;
+  expect(await shows(originals)).toBe(false);
+  mockUser = { encryptedChatV2Enabled: true, hasLegacyChats: true };
+  expect(await shows(originals)).toBe(true);
 });

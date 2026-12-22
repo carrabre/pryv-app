@@ -71,7 +71,7 @@ export function ChatDrawer({
   const [searchQuery, setSearchQuery] = useState('');
   const [pinningChatIds, setPinningChatIds] = useState<Record<string, true>>({});
   const [deletingChatIds, setDeletingChatIds] = useState<Record<string, true>>({});
-  const { chatHistory, isLoading, refreshHistory, setChatPinned, deleteChat } = useChatHistoryContext();
+  const { chatHistory, isLoading, olderChatsNotice, refreshHistory, setChatPinned, deleteChat } = useChatHistoryContext();
   const { clearPendingRequestForChat, abandonAllPromptWork } = useChatContext();
   const { account, user } = useAccount();
 
@@ -453,6 +453,12 @@ export function ChatDrawer({
                   }
                 />
 
+                {olderChatsNotice ? (
+                  <View style={[styles.keyHint, { backgroundColor: surfaceElevated, borderColor: border }]}>
+                    <Text accessibilityRole="alert" style={[styles.keyHintText, { color: text }]}>{olderChatsNotice}</Text>
+                  </View>
+                ) : null}
+
                 {chatsOnlyHere ? (
                   <TouchableOpacity
                     accessibilityRole="button"
@@ -462,6 +468,9 @@ export function ChatDrawer({
                     <Text style={[styles.keyHintText, { color: text }]}>
                       Your chats open only on this phone. Create an account key and save its recovery key, so that you
                       do not lose them with the phone.
+                      {user?.hasLegacyChats
+                        ? ' Until then, your older chats also stay readable on Pryv’s server. After that, Pryv deletes the readable originals.'
+                        : null}
                     </Text>
                   </TouchableOpacity>
                 ) : null}

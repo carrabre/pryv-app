@@ -46,6 +46,7 @@ import {
   DEFAULT_GPT_5_4_REASONING_EFFORT,
   type Gpt54ReasoningEffort,
 } from '@/lib/ai/reasoning';
+import { describeReplacedMessages } from '@/utils/editNotice';
 import type { Attachment } from '@/utils/attachments';
 import { assertInferenceAllowed, assertPreviewBinding, isVerifiedOnlyBuild } from '@/lib/pii/inferencePolicy';
 import { hydrateAnswerWithPii, hydrateContentWithPii, summarizePiiPlaceholders } from '@/utils/piiSegments';
@@ -2151,6 +2152,11 @@ export default function ChatScreen() {
 
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  // Edit takes the later messages off the screen, so the user cannot see what sending will replace.
+  // The server only adds to a plaintext chat, so nothing is replaced there.
+  const editNotice = editingMessageId && encryptedChatV2Enabled
+    ? describeReplacedMessages(beforeEditRef.current ?? messages, editingMessageId)
+    : null;
 
   const handleStopStreaming = async () => {
     await stopGenerating();
@@ -3090,6 +3096,9 @@ export default function ChatScreen() {
                     >
                       {editingMessagePreview}
                     </Text>
+                  ) : null}
+                  {editNotice ? (
+                    <Text style={[styles.editingPreview, { color: text }]}>{editNotice}</Text>
                   ) : null}
                 </View>
                 <TouchableOpacity

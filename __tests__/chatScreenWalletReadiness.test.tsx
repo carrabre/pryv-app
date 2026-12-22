@@ -1642,6 +1642,25 @@ describe('ChatScreen wallet readiness', () => {
       expect(chat.messages).toEqual(longer);
     });
 
+    it('says before an edit is sent how many later messages it replaces', async () => {
+      const notice = (replaced: string) => `Sending this edit replaces the question and ${replaced}. They stay saved until the new answer is complete. To keep them, cancel and use Branch instead.`;
+      const actionsOf = (id: string) => mockMessageActions.mock.calls.map(([props]) => props).filter((props) => props.message.id === id).at(-1);
+      mockUseChatHistoryContext.mockReturnValue({ ...mockUseChatHistoryContext(), encryptedChatV2Enabled: true });
+      const { chat, shows, show, press } = await open();
+      expect(shows(notice('the 3 messages after it'))).toBe(false);
+      await act(async () => { actionsOf('u1').onEdit(conversation[0]); });
+      await show();
+      // They are off the screen by now.
+      expect(chat.messages).toEqual([]);
+      expect(shows(notice('the 3 messages after it'))).toBe(true);
+      await press('Cancel');
+      await show();
+      expect(shows(notice('the 3 messages after it'))).toBe(false);
+      await act(async () => { actionsOf('u2').onEdit(conversation[2]); });
+      await show();
+      expect(shows(notice('the message after it'))).toBe(true);
+    });
+
     it('ends the wait for an answer when an earlier question is edited, or its save would delete the cut messages', async () => {
       const pending = { requestId: 'req-3', userId: 'a'.repeat(64), chatId: 'chat-1', status: 'accepted' };
       const { chat } = await open({ getPendingRequestForChat: jest.fn().mockReturnValue(pending) });
