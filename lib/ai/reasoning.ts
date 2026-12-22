@@ -3,9 +3,12 @@ import { DEFAULT_MODEL, Models, resolveModelId, type ModelId } from '@/constants
 export const GPT_5_5_MODEL_ID = 'gpt-6.3-astra' as const;
 export const GPT_5_4_MODEL_ID = 'gpt-6.2-sol' as const;
 export const LEGACY_GPT_5_4_PRO_MODEL_ID = 'gpt-5.4-pro' as const;
-export const DEFAULT_GPT_5_4_REASONING_EFFORT = 'none' as const;
+// Sent when nothing is chosen, as on the web. Sending nothing would leave it to the provider, which
+// uses medium or high for most models.
+export const DEFAULT_GPT_5_4_REASONING_EFFORT = 'low' as const;
 export const GPT_5_4_REASONING_EFFORTS = [
   'none',
+  'minimal',
   'low',
   'medium',
   'high',

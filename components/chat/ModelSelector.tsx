@@ -161,7 +161,7 @@ export function ModelSelector({
                 testID="model-selector-search"
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                placeholder="Filter 13 models..."
+                placeholder={`Filter ${chatModels.length} models...`}
                 placeholderTextColor={subtext}
                 autoCapitalize="none"
                 autoCorrect={false}

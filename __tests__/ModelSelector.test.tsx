@@ -27,7 +27,7 @@ describe('ModelSelector', () => {
     jest.clearAllMocks();
   });
 
-  it('renders all 13 Dec 2026 models grouped by provider in a ScrollView and supports search & selection', () => {
+  it('renders all 17 Dec 2026 models grouped by provider in a ScrollView and supports search & selection', () => {
     const onSelectModel = jest.fn();
     let tree!: renderer.ReactTestRenderer;
 
@@ -62,14 +62,14 @@ describe('ModelSelector', () => {
       tree.root.findAllByProps({ testID: 'model-selector-item-gpt-6.2-sol' })
     ).toHaveLength(0);
     const sonnetItem = tree.root.findByProps({
-      testID: 'model-selector-item-claude-sonnet-5-5',
+      testID: 'model-selector-item-claude-sonnet-5-6',
     });
 
     act(() => {
       sonnetItem.props.onPress();
     });
 
-    expect(onSelectModel).toHaveBeenCalledWith('claude-sonnet-5-5');
+    expect(onSelectModel).toHaveBeenCalledWith('claude-sonnet-5-6');
     expect(mockHapticLight).toHaveBeenCalled();
   });
 });

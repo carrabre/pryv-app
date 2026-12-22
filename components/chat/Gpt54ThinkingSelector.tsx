@@ -4,6 +4,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View 
 import { useThemeColor } from '@/hooks/useThemeColor';
 import { ChevronDownIcon, CheckIcon, XIcon } from '@/components/icons';
 import {
+  DEFAULT_GPT_5_4_REASONING_EFFORT,
   getSupportedReasoningEfforts,
   isGptReasoningModelId,
   type Gpt54ReasoningEffort,
@@ -13,6 +14,7 @@ import { hapticLight } from '@/utils/haptics';
 
 const EFFORT_LABELS: Record<Gpt54ReasoningEffort, string> = {
   none: 'None',
+  minimal: 'Minimal',
   low: 'Low',
   medium: 'Medium',
   high: 'High',
@@ -21,7 +23,8 @@ const EFFORT_LABELS: Record<Gpt54ReasoningEffort, string> = {
 };
 
 const EFFORT_DESCRIPTIONS: Record<Gpt54ReasoningEffort, string> = {
-  none: 'Fastest responses with the least extra thinking.',
+  none: 'Leaves the effort to the provider.',
+  minimal: 'Fastest responses with the least extra thinking.',
   low: 'Adds a small amount of extra reasoning.',
   medium: 'Balanced default for harder prompts.',
   high: 'More deliberate thinking for difficult work.',
@@ -94,7 +97,7 @@ export function Gpt54ThinkingSelector({
       >
         <Text style={styles.triggerLabel}>Thinking</Text>
         <Text style={styles.triggerText} numberOfLines={1}>
-          {selectedItem?.label || items[0]?.label || 'Medium'}
+          {selectedItem?.label || EFFORT_LABELS[DEFAULT_GPT_5_4_REASONING_EFFORT]}
         </Text>
         <ChevronDownIcon size={14} color="#FFFFFF" />
       </TouchableOpacity>

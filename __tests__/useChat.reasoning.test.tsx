@@ -201,19 +201,20 @@ describe('useChat reasoning payloads', () => {
         content: 'Reason inside the TEE',
       },
     });
-    expect(prompt.promptPayload.reasoning).toBeUndefined();
+    // Nothing was chosen: the level that the selector shows is sent, not left to the provider.
+    expect(prompt.promptPayload.reasoning).toEqual({ effort: 'low' });
   });
 
   it('forwards valid reasoning efforts for Anthropic models and normalizes legacy aliases', async () => {
     const getChat = await renderUseChat();
 
     const prompt = getChat().buildPromptRequest('Keep it simple', {
-      modelId: 'claude-sonnet-5-5',
+      modelId: 'claude-sonnet-5-6',
       reasoning: { effort: 'high' },
     });
 
     expect(prompt.promptPayload).toMatchObject({
-      modelId: 'claude-sonnet-5-5',
+      modelId: 'claude-sonnet-5-6',
       provider: 'anthropic',
       reasoning: { effort: 'high' },
     });

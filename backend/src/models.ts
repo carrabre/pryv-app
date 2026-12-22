@@ -1,5 +1,7 @@
 export type SupportedModelProvider = 'openai' | 'xai' | 'anthropic' | 'google';
-export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+// 'none' is accepted and means no setting: the provider then uses its own default, and most models
+// still think. So no model lists it.
+export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type Gpt54ReasoningEffort = ReasoningEffort;
 
 export interface ReasoningConfig {
@@ -16,7 +18,7 @@ export interface SupportedModel {
   readonly reasoningEfforts: readonly ReasoningEffort[];
 }
 
-export const SUPPORTED_MODELS_LAST_UPDATED = '2026-12-15';
+export const SUPPORTED_MODELS_LAST_UPDATED = '2026-12-22';
 export const DEFAULT_MODEL_ID = 'gpt-6.2-sol' as const;
 export const GPT_5_5_MODEL_ID = 'gpt-6.3-astra' as const;
 export const GPT_5_4_MODEL_ID = 'gpt-6.2-sol' as const;
@@ -30,6 +32,7 @@ export const GPT_5_4_REASONING_EFFORTS = [
 ] as const satisfies readonly ReasoningEffort[];
 export const ALL_REASONING_EFFORTS = [
   'none',
+  'minimal',
   'low',
   'medium',
   'high',
@@ -55,7 +58,7 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
   },
   {
     id: 'gpt-6.1-terra',
@@ -64,7 +67,7 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
   },
   {
     id: 'gpt-6-luna',
@@ -73,7 +76,7 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
   },
   {
     id: 'claude-fable-5-2',
@@ -82,7 +85,16 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
+  },
+  {
+    id: 'claude-opus-5-6',
+    name: 'Claude Opus 5.6',
+    provider: 'anthropic',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
   },
   {
     id: 'claude-opus-5-5',
@@ -91,7 +103,16 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
+  },
+  {
+    id: 'claude-sonnet-5-6',
+    name: 'Claude Sonnet 5.6',
+    provider: 'anthropic',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
   },
   {
     id: 'claude-sonnet-5-5',
@@ -100,7 +121,7 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
   },
   {
     id: 'claude-haiku-5-5',
@@ -109,7 +130,7 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] as const,
   },
   {
     id: 'gemini-4-carbon',
@@ -118,7 +139,7 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high'] as const,
+    reasoningEfforts: ['low', 'medium', 'high'] as const,
   },
   {
     id: 'gemini-4-neon',
@@ -127,7 +148,16 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'] as const,
+  },
+  {
+    id: 'gemini-helium',
+    name: 'Gemini Helium',
+    provider: 'google',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    reasoningEfforts: ['minimal', 'low', 'medium', 'high', 'xhigh'] as const,
   },
   {
     id: 'gemini-4-hydrogen',
@@ -136,7 +166,16 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'] as const,
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash-Lite',
+    provider: 'google',
+    supportsVision: true,
+    supportsPdf: true,
+    supportsWebSearch: true,
+    reasoningEfforts: ['minimal', 'low', 'medium', 'high'] as const,
   },
   {
     id: 'grok-4.7',
@@ -145,7 +184,7 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'] as const,
   },
   {
     id: 'grok-4.3',
@@ -154,7 +193,7 @@ export const SUPPORTED_MODELS = [
     supportsVision: true,
     supportsPdf: true,
     supportsWebSearch: true,
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh'] as const,
+    reasoningEfforts: ['low', 'medium', 'high', 'xhigh'] as const,
   },
 ] as const satisfies readonly SupportedModel[];
 
@@ -166,16 +205,16 @@ export const SUPPORTED_MODEL_IDS: SupportedModelId[] = SUPPORTED_MODELS.map((mod
 export const GPT_REASONING_MODEL_IDS = SUPPORTED_MODEL_IDS;
 
 export const LEGACY_MODEL_ALIASES: Record<string, SupportedModelId> = {
-  'gpt-5.6': 'gpt-6.3-astra',
-  'gpt-5.6-sol': 'gpt-6.3-astra',
-  'gpt-5.5': 'gpt-6.3-astra',
+  'gpt-5.6': 'gpt-6.2-sol',
+  'gpt-5.6-sol': 'gpt-6.2-sol',
+  'gpt-5.5': 'gpt-6.2-sol',
   'gpt-5.5-pro': 'gpt-6.3-astra',
   'gpt-5.6-terra': 'gpt-6.2-sol',
   'gpt-5.4': 'gpt-6.2-sol',
-  'gpt-5.4-pro': 'gpt-6.2-sol',
   'gpt-5.3': 'gpt-6.2-sol',
   'gpt-5.2': 'gpt-6.2-sol',
   'gpt-5.1': 'gpt-6.2-sol',
+  'gpt-5.4-pro': 'gpt-6.2-sol',
   'gpt-5.6-luna': 'gpt-6-luna',
   'gpt-5.4-mini': 'gpt-6-luna',
   'gpt-5.4-nano': 'gpt-6-luna',
@@ -185,16 +224,15 @@ export const LEGACY_MODEL_ALIASES: Record<string, SupportedModelId> = {
   'claude-opus-4-5': 'claude-opus-5-5',
   'claude-sonnet-5': 'claude-sonnet-5-5',
   'claude-sonnet-4-6': 'claude-sonnet-5-5',
-  'claude-sonnet-4-5': 'claude-sonnet-5-5',
+  'claude-sonnet-4-5': 'claude-sonnet-5-6',
   'claude-fable-5': 'claude-fable-5-2',
-  'gemini-3.1-pro-preview': 'gemini-4-neon',
-  'gemini-3.1-pro': 'gemini-4-neon',
-  'gemini-3-pro-preview': 'gemini-4-neon',
-  'gemini-2.5-pro': 'gemini-4-neon',
-  'gemini-3.8-flash': 'gemini-4-hydrogen',
-  'gemini-3-flash-preview': 'gemini-4-hydrogen',
-  'gemini-3.5-flash-lite': 'gemini-4-hydrogen',
-  'gemini-2.5-flash': 'gemini-4-hydrogen',
+  'gemini-3.1-pro-preview': 'gemini-helium',
+  'gemini-3.1-pro': 'gemini-helium',
+  'gemini-3-pro-preview': 'gemini-helium',
+  'gemini-2.5-pro': 'gemini-helium',
+  'gemini-3.8-flash': 'gemini-helium',
+  'gemini-3-flash-preview': 'gemini-3.5-flash-lite',
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
   'grok-4.6': 'grok-4.7',
   'grok-4.5': 'grok-4.7',
   'grok-4-1-fast-reasoning': 'grok-4.3',

@@ -21,6 +21,10 @@
   long.
 - A value that was hidden earlier in an encrypted chat stays hidden when a later question or
   table repeats it, and keeps its label.
+- Models: Claude Opus 5.6 and Sonnet 5.6, Gemini Helium and Gemini 3.5 Flash-Lite are new. Thinking
+  levels are those that the provider has, with "Max" for all OpenAI models. "None" is gone:
+  it sent no setting, and the model still thought, at a level of the provider's choice. The app
+  now starts with "Low", as the web does. Older saved models no longer lead to more expensive ones.
 - Verified-only builds never store an answer that was stopped.
 - The voice model is pinned by its digest. The app no longer asks for notifications.
 - Removed generated build output, internal documentation, private screenshots,

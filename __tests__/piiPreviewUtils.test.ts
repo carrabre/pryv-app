@@ -39,7 +39,7 @@ describe('PII preview normalization', () => {
       encryptedChatV2: false,
       preview: {
         provider: 'openai',
-        modelId: 'gpt-6.3-astra',
+        modelId: 'gpt-6.2-sol',
         reasoning: undefined,
         cleanPrompt: 'Call <PHONE_NUMBER_1> please.',
         contentForModel: [
