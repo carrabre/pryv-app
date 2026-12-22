@@ -69,7 +69,9 @@ The mobile writer uses the offline V3 format shared with the TEE reference. It c
 
 For a web backup awaiting confirmation, open the JWE on the mobile recovery screen. Enter the displayed 16-character restore code in the original web dialog. The app only displays the code after authenticated decryption and inventory validation. The code confirms access to that snapshot. It cannot attest that two distinct devices were involved.
 
-The existing live archive stays in V2. The legacy-to-V2 migration checks the encrypted copy before activation and retains the legacy source for independent recovery. A V3 backup cannot erase copies of older data or retroactively change the protection of older backups.
+The existing live archive stays in V2. A V3 backup cannot erase copies of older data or retroactively change the protection of older backups.
+
+Chats from before encrypted storage are readable on the server. The app moves them when the chat list loads (`lib/chat/plaintextUpgrade.ts`): it writes each encrypted copy conditionally, reads it back, compares every message and label, and only then turns on encrypted storage. Until the user has an account key, the readable originals stay on the server, because before that only the key in this phone's Keychain opens the copies. The chat list says so. Once the chats open with an account key, a later pass compares every original with its copy again and deletes the originals, at the earliest a minute after encrypted storage was turned on and never while a prompt of this phone runs. It adds what a copy lacks, and deletes nothing it could not compare. An interrupted or failed pass deletes nothing and is repeated later. If one chat cannot be read, no chat moves: the list names it, the others can still be opened, and the user can delete it or contact support.
 
 ## Production release evidence
 

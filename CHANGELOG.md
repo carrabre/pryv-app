@@ -12,7 +12,11 @@
   conversation, and an edited question replaces the turns after it only once its answer is
   complete: Stop deletes nothing. Moving chats to an account key goes on when its panel
   closes, and a new recovery key can be created. The app says when only this phone can open
-  the chats.
+  the chats, and before an edit is sent, how many later messages it replaces.
+- Chats from before encrypted storage: once they open with an account key, the app compares
+  every readable original on the server with its encrypted copy and deletes it. Retiring the
+  device key compares them too; until now it deleted them unchecked. If one chat cannot be
+  read, the chat list names it.
 - Answers: images are never loaded, real values never enter a link address, and links ask
   before they open.
 - Preview: five new types are hidden by default (passwords and keys, user names, national

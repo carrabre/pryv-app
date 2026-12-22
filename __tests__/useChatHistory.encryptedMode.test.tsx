@@ -30,6 +30,8 @@ jest.mock('@/utils/api', () => ({
   buildWalletAuthHeaders: jest.fn(() => ({ 'x-auth-sig': 'sig' })),
 }));
 
+jest.mock('@/utils/pendingPromptRequests', () => ({ loadPendingPromptRequests: async () => [] }));
+
 async function renderUseChatHistory(options?: {
   walletAddress?: string;
   hasSigner?: boolean;

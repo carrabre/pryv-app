@@ -29,6 +29,8 @@ let mockAccountState: {
 
 jest.mock('@/providers/AccountProvider', () => ({ useAccount: () => mockAccountState }));
 
+jest.mock('@/utils/pendingPromptRequests', () => ({ loadPendingPromptRequests: async () => [] }));
+
 jest.mock('@/constants/api', () => ({
   buildTeeEnclaveUrl: jest.fn((path: string) => `https://api.example.com/${path.replace(/^\/+/, '')}`),
 }));

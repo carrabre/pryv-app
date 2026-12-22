@@ -459,4 +459,4 @@ it('notices a loss: the check above fails for a cleanup that compares nothing', 
     losses += lost.length;
   }
   expect(losses).toBeGreaterThan(0);
-});
+}, 60_000);

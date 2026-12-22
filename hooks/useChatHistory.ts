@@ -19,6 +19,7 @@ import {
   UnreadableOlderChatError,
   upgradePlaintextChats,
 } from '@/lib/chat/plaintextUpgrade';
+import { loadPendingPromptRequests } from '@/utils/pendingPromptRequests';
 import { isVerifiedOnlyBuild, LEGACY_CHATS_NEED_MIGRATION, verifiedOnlyActivationAllowed } from '@/lib/pii/inferencePolicy';
 import { accountKeyTransport, getChatKeyring, invalidateChatKeyring, STORAGE_UPGRADED_MESSAGE } from '@/lib/chat/accountKeysClient';
 import { resolveMobileChatReadAuthState } from '@/lib/chat/authReadiness';
@@ -871,19 +872,18 @@ export function useChatHistory(
    */
   const deleteMovedOriginals = useCallback(
     async (resolvedUserId: string) => {
-      if (isVerifiedOnlyBuild() || !serverEncryptedChatV2Enabled || user?.hasLegacyChats !== true) return;
+      if (isVerifiedOnlyBuild() || !canUseEncryptedChatV2 || !serverEncryptedChatV2Enabled || user?.hasLegacyChats !== true) return;
       const upgrade = plaintextUpgradeOf(resolvedUserId);
       const now = Date.now();
       upgrade.encryptedSince = Math.min(upgrade.encryptedSince, now);
       if (upgrade.running || now < upgrade.nextPassAt) return;
+      // A phone that is locked, or that has only its own key, deletes nothing.
+      const keyring = await getWrapKey(resolvedUserId).catch(() => null);
+      if (!keyring?.account || keyring.walletWrapKey) return;
       try {
-        const keyring = await getWrapKey(resolvedUserId);
-        const opensElsewhere = Boolean(keyring.account) && !keyring.walletWrapKey;
-        if (!opensElsewhere) return;
         const enabledAt = user.encryptedChatV2EnabledAt;
         const settled =
           now - upgrade.encryptedSince >= PLAINTEXT_SETTLE_MS || (typeof enabledAt === 'number' && now - enabledAt >= CLOCK_SKEW_MS);
-        const { loadPendingPromptRequests } = await import('@/utils/pendingPromptRequests');
         const prompts = await loadPendingPromptRequests(resolvedUserId);
         const isPromptActive = prompts.some(({ status, startedAt }) => status !== 'failed' && now - startedAt < PROMPT_MAX_MS);
         if (settled && !isPromptActive) {
@@ -909,12 +909,21 @@ export function useChatHistory(
       upgrade.nextPassAt = Date.now() + PLAINTEXT_SETTLE_MS * 2 ** Math.min(upgrade.failures, 5);
       setCleanupPasses((count) => count + 1);
     },
-    [getWrapKey, refreshUser, runUpgradePass, serverEncryptedChatV2Enabled, user?.encryptedChatV2EnabledAt, user?.hasLegacyChats]
+    [
+      canUseEncryptedChatV2,
+      getWrapKey,
+      refreshUser,
+      runUpgradePass,
+      serverEncryptedChatV2Enabled,
+      user?.encryptedChatV2EnabledAt,
+      user?.hasLegacyChats,
+    ]
   );
 
-  // While originals remain, the next pass runs when it is due.
+  // While originals remain, the next pass runs when it is due. A new account key is noticed when the
+  // list is loaded again.
   useEffect(() => {
-    if (!userId || !cleanupPasses || user?.hasLegacyChats !== true) return;
+    if (!userId || user?.hasLegacyChats !== true) return;
     const timer = setTimeout(() => void deleteMovedOriginals(userId), Math.max(0, plaintextUpgradeOf(userId).nextPassAt - Date.now()));
     return () => clearTimeout(timer);
   }, [cleanupPasses, deleteMovedOriginals, user?.hasLegacyChats, userId]);
