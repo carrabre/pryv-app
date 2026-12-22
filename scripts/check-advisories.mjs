@@ -48,7 +48,7 @@ const ACCEPTED = [
     package: 'domutils',
     until: '2027-03-31',
     reason: 'Only react-native-svg/css uses it, which the app does not import. There is no fix for domutils 3.',
-    advisories: ['GHSA-42h4-gpjh-8xhf'],
+    advisories: ['GHSA-42h4-gpjh-8xhf', 'GHSA-67qx-9g9r-35qr'],
   },
 ];
 
