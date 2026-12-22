@@ -360,8 +360,8 @@ function fakeServer() {
   let manifest: any = null;
   let interruptCleanup = false;
   let clock = () => Date.now();
-  // Pre-V2 plaintext chats, which only the plaintext-scope delete removes.
-  const plaintext = new Set<string>();
+  // Pre-V2 plaintext chats, which only the plaintext-scope delete removes. The list can miss one.
+  const plaintext = new Map<string, { messages: unknown[]; unlisted?: boolean }>();
   // Storage withholds the manifest: reads say legacy while account-format versions are stored.
   let withholdManifest = false;
   // 429s to answer before serving: retryAfter in the body, or only in the Retry-After header.
@@ -474,11 +474,15 @@ function fakeServer() {
     }
     if (path === '/v2/chats' && method === 'DELETE') {
       if (!bindBody || body?.scope !== 'plaintext') return fail(400, 'UNEXPECTED_DELETE');
-      const unconverted = [...plaintext].filter((id) => id.startsWith('unconverted'));
+      const unconverted = [...plaintext.keys()].filter((id) => !store.has(`chat:${id}`));
       if (unconverted.length) return fail(409, 'PLAINTEXT_NOT_CONVERTED', { chatIds: unconverted });
       plaintext.clear();
       return ok({ deleted: true });
     }
+    if (path === '/chat-history') {
+      return ok([...plaintext].filter(([, chat]) => !chat.unlisted).map(([id]) => ({ id, title: `Plain ${id}`, updatedAt: 1766000000000 })));
+    }
+    if (path === '/chat') return ok(plaintext.get(String(query?.chatId)) ?? { messages: [], piiParameters: {} });
     if (path === '/v2/account-keys') {
       const wraps = (body?.manifest as any)?.wraps;
       if (wraps?.length !== 1 || wraps[0].kind !== 'recovery') return fail(400, 'INVALID_MANIFEST');
@@ -1089,19 +1093,27 @@ describe('account-key migration runner', () => {
     expect(waits).toEqual([4000, 4000]);
   });
 
-  it('runs the plaintext cleanup when retirement reports pre-V2 plaintext chats, then retires', async () => {
+  it('copies and compares pre-V2 plaintext chats at retirement, and only then deletes them', async () => {
     const server = fakeServer();
     const walletWrapKey = randomBytes(32);
     const { transport } = await seedLegacy(server, walletWrapKey);
     const setup = prepareAccountKeySetup();
     const base = { userHash: USER, transport, walletWrapKey: async () => walletWrapKey, deviceStore: memoryDeviceStore() };
     await migrateToAccountKey({ ...base, setup, confirmation: formatRecoveryKey(setup.recoveryKey) });
-    server.plaintext.add('pre-v2-chat');
+    const original = (content: string) => ({ messages: [{ id: 'old-1', role: 'user', content, createdAt: 1766000000000 }] });
+    server.plaintext.set('pre-v2-chat', original('Never copied'));
+    server.plaintext.set('unlisted-chat', { ...original('Not even listed'), unlisted: true });
     const walletKey = jest.fn(async () => walletWrapKey);
     const retired = await retireWalletKey({ ...base, walletWrapKey: walletKey, recoveryKey: formatRecoveryKey(setup.recoveryKey) });
     expect(retired).toMatchObject({ storageEpoch: 'retired', manifest: { cleanupPending: false } });
     expect(server.plaintext.size).toBe(0);
     expect(server.actions).toContainEqual({ action: 'chats_delete_v2', bindBody: true });
+    const account = await base.deviceStore.load(USER);
+    const keyring: ChatKeyring = { userHash: USER, account, writeFormat: 'account' };
+    for (const [chatId, content] of [['pre-v2-chat', 'Never copied'], ['unlisted-chat', 'Not even listed']]) {
+      const copy = (await transport.getChat(chatId)) as EncryptedChatDocumentV2;
+      expect(decryptChatDocument(copy, keyring, chatId).messages.map((message) => message.content)).toEqual([content]);
+    }
     // Only plaintext was left: nothing to convert, so no wallet signature was needed.
     expect(walletKey).not.toHaveBeenCalled();
   });
@@ -1247,7 +1259,7 @@ describe('account-key migration runner', () => {
     await expect(retireWalletKey({ ...emptied, recoveryKey: otherKey })).resolves.toMatchObject({ storageEpoch: 'retired' });
   });
 
-  it('keeps the device key when an older chat has no encrypted copy', async () => {
+  it('keeps the device key and every original when an older chat cannot be read', async () => {
     const server = fakeServer();
     const walletWrapKey = randomBytes(32);
     const { transport } = await seedLegacy(server, walletWrapKey);
@@ -1255,8 +1267,8 @@ describe('account-key migration runner', () => {
     const recoveryKey = formatRecoveryKey(setup.recoveryKey);
     const base = { userHash: USER, transport, walletWrapKey: async () => walletWrapKey };
     await migrateToAccountKey({ ...base, setup, confirmation: recoveryKey });
-    server.plaintext.add('unconverted-chat');
-    await expect(retireWalletKey({ ...base, recoveryKey })).rejects.toThrow('older chats have no encrypted copy');
+    server.plaintext.set('damaged-chat', { messages: [{ id: 'old-1', role: 'user', content: null, createdAt: 1766000000000 }] });
+    await expect(retireWalletKey({ ...base, recoveryKey })).rejects.toThrow(/“Plain damaged-chat”.*could not be read.*Nothing was deleted/);
     expect(server.state().epoch).toBe('committed');
     expect(server.plaintext.size).toBe(1);
   });

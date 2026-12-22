@@ -19,6 +19,7 @@ import {
   type PlainChatHistoryDocumentV2,
   type RandomSource,
 } from './encryptedV2';
+import { createPlaintextUpgradeMemory, upgradePlaintextChats } from './plaintextUpgrade';
 
 // Port of pryv-chat-ui lib/chat/account-keys.ts. Spec of record: docs/ACCOUNT_KEYS.md in
 // pryv-chat-ui. No React Native or network dependencies, so the runner is testable against fakes.
@@ -286,16 +287,22 @@ export type StorageTransportOptions = {
    * at once. Unset (the migration runner) waits as long as the server asks.
    */
   maxRateLimitWaitMs?: number;
+  /** The least time between two requests, for background work that shares the wallet's rate limit. */
+  minIntervalMs?: number;
 };
 
 /** Requests in the TEE's /v2 shape. The caller adds the base URL and wallet auth. */
 export function createStorageTransport(userHash: string, request: StorageRequest, options: StorageTransportOptions = {}) {
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  let nextRequestAt = 0;
   async function call(method: 'GET' | 'PUT' | 'POST' | 'DELETE', path: string, action: string, payload?: Record<string, unknown>, bindBody = false) {
     let response: { status: number; body: any; retryAfter?: number };
     let seconds = 0;
     let waitedMs = 0;
     for (let waits = 0; ; waits += 1) {
+      const pause = nextRequestAt - Date.now();
+      if (pause > 0) await sleep(pause);
+      nextRequestAt = Date.now() + (options.minIntervalMs ?? 0);
       response = await request(method, path, {
         action,
         bindBody,
@@ -381,7 +388,18 @@ export function createStorageTransport(userHash: string, request: StorageRequest
         }
       }
     },
-    /** Pre-V2 plaintext chats only: the legacy cleanup that retirement requires. */
+    // Pre-V2 plaintext chats (lib/chat/plaintextUpgrade.ts). legacyMigration lets an encrypted-only
+    // account still read them.
+    listPlaintextChats(): Promise<unknown> {
+      return call('GET', '/chat-history', 'chat_history_read', { legacyMigration: '1' });
+    },
+    getPlaintextChat(chatId: string): Promise<unknown> {
+      return call('GET', '/chat', 'chat_read', { chatId, legacyMigration: '1' });
+    },
+    activateEncryptedChats() {
+      return call('POST', '/v2/chat-mode/activate', 'chat_mode_activate', {}, true);
+    },
+    /** Every plaintext chat and the plaintext list. Only upgradePlaintextChats may call this. */
     deletePlaintextChats() {
       return call('DELETE', '/v2/chats', 'chats_delete_v2', { scope: 'plaintext' }, true);
     },
@@ -836,6 +854,7 @@ async function requireAccountKeyOpensAll(keyring: ChatKeyring, transport: Storag
 export async function retireWalletKey(options: Omit<RunnerOptions, 'recoveryKey'> & { recoveryKey: string }) {
   const { userHash, transport } = options;
   const random = options.random ?? randomBytes;
+  const memory = createPlaintextUpgradeMemory();
   let state = await transport.getState();
   if (state.storageEpoch !== 'committed' && state.storageEpoch !== 'retired') {
     throw new Error('Finish the migration before retiring the wallet key.');
@@ -850,19 +869,15 @@ export async function retireWalletKey(options: Omit<RunnerOptions, 'recoveryKey'
       state = result;
     } catch (error) {
       if (hasCode(error, 'RETIRE_INCOMPLETE')) {
-        // Pre-V2 plaintext chats remain. Activation already copied them into encrypted chats, so
-        // the legacy cleanup deletes the plaintext originals. The enclave refuses while one of them
-        // has no encrypted version.
-        if (error.details.legacyPlaintext === true) {
-          await transport.deletePlaintextChats().catch((refusal) => {
-            if (!hasCode(refusal, 'PLAINTEXT_NOT_CONVERTED')) throw refusal;
-            throw new Error('Some of your older chats have no encrypted copy yet, so nothing was deleted and the device key was kept. Contact support.');
-          });
-        }
         const chatIds = (error.details.chatIds as string[] | undefined) ?? [];
         if (chatIds.length || error.details.history === true) {
           const both = { ...keyring, walletWrapKey: await options.walletWrapKey() };
           await convertListedChats(chatIds, both, transport, 'account', random);
+        }
+        // Pre-V2 plaintext chats remain. Copy the ones without an encrypted version, compare the
+        // rest with theirs, and only then delete the originals.
+        if (error.details.legacyPlaintext === true) {
+          await upgradePlaintextChats({ transport, keyring, memory, random, activate: false, deleteOriginals: true });
         }
       } else if (!hasCode(error, 'REVISION_CONFLICT', 'STORAGE_UNAVAILABLE')) {
         throw error;
