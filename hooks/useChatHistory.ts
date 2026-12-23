@@ -399,6 +399,8 @@ export function useChatHistory(
   const lastFetchedUserRef = useRef<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
   const activeUserRef = useRef<string | null>(userId || null);
+  const userRef = useRef(user);
+  userRef.current = user;
   const lastResetContextRef = useRef<{
     userId: string | null;
     encryptedChatV2Enabled: boolean;
@@ -951,10 +953,12 @@ export function useChatHistory(
         }
         // Without the user record the server's encrypted-chat flag is unknown: an account is
         // encrypted-only once the flag was ever set, so nothing legacy is read or migrated.
-        if (!user) throw new Error('Account details are unavailable. Try again.');
+        // Read through userRef so a retry picks up the user record if GET /user finishes in flight.
+        const latestUser = userRef.current;
+        if (!latestUser) throw new Error('Account details are unavailable. Try again.');
         // /user reports the enforced encrypted-only state. Once it is on, only the V2 paths are
         // used: nothing legacy is read or migrated, so chats deleted in V2 never come back.
-        if (serverEncryptedChatV2Enabled) return true;
+        if (latestUser.encryptedChatV2Enabled) return true;
         const legacyHistory = await fetchLegacyChatHistoryOnly(resolvedUserId);
         if (!legacyHistory.length) {
           if (__DEV__) console.info('[ChatHistory] migration skipped; no legacy history');
@@ -1484,7 +1488,6 @@ export function useChatHistory(
       }
 
       if (isActiveUser()) {
-        setChatHistory([]);
         if (lastError) {
           setError(lastError.message);
           throw lastError;

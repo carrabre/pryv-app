@@ -898,4 +898,101 @@ describe('useChat stop behavior', () => {
       }),
     ]);
   });
+
+  it('sends POST /prompt/cancel when stopped after a second resume supersedes an earlier resume for the same requestId', async () => {
+    const cancelCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    let releaseFirstLookup!: () => void;
+    let activeChatId = '';
+
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/prompt/cancel')) {
+        cancelCalls.push({ url, body: JSON.parse(String(init?.body || '{}')) });
+        return { ok: true, status: 200, text: async () => JSON.stringify({ canceled: true }) } as Response;
+      }
+      if (url.includes('/prompt/requests/')) {
+        await new Promise<void>((resolve) => {
+          releaseFirstLookup = resolve;
+        });
+        throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+      }
+      if (url.includes('/prompt/jobs/job-42')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              jobId: 'job-42',
+              requestId: 'req-same',
+              userId: 'a'.repeat(64),
+              chatId: activeChatId,
+              status: 'running',
+            }),
+        } as Response;
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as unknown as typeof fetch;
+
+    mockStreamNdjson.mockImplementation((_url: string, init?: RequestInit) =>
+      (async function* () {
+        yield { w: ['Slow'] };
+        await new Promise<never>((_, reject) => {
+          const abort = () => {
+            const error = new Error('Aborted');
+            error.name = 'AbortError';
+            reject(error);
+          };
+          if (init?.signal?.aborted) {
+            abort();
+            return;
+          }
+          init?.signal?.addEventListener('abort', abort, { once: true });
+        });
+      })()
+    );
+
+    let latest: UseChatReturn | null = null;
+    function Harness() {
+      latest = useChat({
+        userId: 'a'.repeat(64),
+        walletAddress: '0xabc',
+        signMessage: async () => 'sig',
+      });
+      return null;
+    }
+
+    await act(async () => {
+      renderer.create(<Harness />);
+    });
+
+    const chatId = latest!.chatId;
+    activeChatId = chatId;
+    let firstResume!: Promise<unknown>;
+    let secondResume!: Promise<unknown>;
+
+    await act(async () => {
+      // First resume starts lookup by requestId, then second resume with jobId supersedes it.
+      firstResume = latest!.resumePendingRequest({ requestId: 'req-same', chatId });
+      await jest.advanceTimersByTimeAsync(200);
+      secondResume = latest!.resumePendingRequest({ requestId: 'req-same', chatId, jobId: 'job-42' });
+      // First resume unwinds after second resume has installed its own activePromptRef.
+      releaseFirstLookup();
+      await firstResume;
+      await jest.advanceTimersByTimeAsync(200);
+    });
+
+    expect(latest!.status).toBe('streaming');
+
+    await act(async () => {
+      await latest!.stop();
+      await secondResume;
+    });
+
+    expect(cancelCalls).toHaveLength(1);
+    expect(cancelCalls[0].body).toMatchObject({
+      requestId: 'req-same',
+      jobId: 'job-42',
+      chatId,
+    });
+  });
 });

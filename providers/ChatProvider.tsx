@@ -4,6 +4,7 @@ import { useAccount } from '@/providers/AccountProvider';
 import { useChat, type ChatMessage, type UseChatReturn } from '@/hooks/useChat';
 import { useChatHistoryContext } from '@/providers/ChatHistoryProvider';
 import { StorageApiError } from '@/lib/chat/accountKeys';
+import { createHistoryTitleFromMessages } from '@/lib/chat/encryptedV2';
 import { CHAT_SAVE_FAILED, type PromptFailureInfo } from '@/utils/promptFailure';
 import {
   clearPendingPromptRequestsForUser,
@@ -272,8 +273,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       const finishedChatId = info?.chatId;
       if (!finishedChatId) return;
 
-      const title = pendingTitlesRef.current[finishedChatId] ||
-        pendingRequestsRef.current.find((request) => request.requestId === info?.requestId)?.title || 'New chat';
+      const priorMessages = info?.baseMessages ?? [];
+      const hasPriorUserMessage = priorMessages.some(
+        (message) => message.role === 'user' && message.content?.trim()
+      );
+      const title =
+        (hasPriorUserMessage ? createHistoryTitleFromMessages(priorMessages) : undefined) ||
+        pendingTitlesRef.current[finishedChatId] ||
+        pendingRequestsRef.current.find((request) => request.requestId === info?.requestId)?.title ||
+        'New chat';
       upsertLocalChat({
         id: finishedChatId,
         title,

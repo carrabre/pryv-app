@@ -87,4 +87,48 @@ describe('useChatHistory encrypted mode readiness', () => {
 
     expect(history.encryptedChatV2Enabled).toBe(false);
   });
+
+  it('keeps loaded chats visible when fetchChatHistory fails offline', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn().mockRejectedValue(new Error('Network request failed')) as unknown as typeof fetch;
+    let latest: UseChatHistoryReturn | null = null;
+    function Harness() {
+      latest = useChatHistory('user-hash-1234567890', {
+        walletAddress: '0xabc',
+        signMessage: async () => `0x${'11'.repeat(65)}`,
+      });
+      return null;
+    }
+
+    try {
+      await act(async () => {
+        renderer.create(<Harness />);
+      });
+      await act(async () => {
+        latest!.upsertLocalChat({
+          id: 'chat-offline-1',
+          title: 'Loaded before going offline',
+          createdAt: 1000,
+          updatedAt: 1000,
+        });
+      });
+      expect(latest!.chatHistory).toHaveLength(1);
+
+      let caught: unknown;
+      await act(async () => {
+        try {
+          await latest!.fetchChatHistory('user-hash-1234567890');
+        } catch (err) {
+          caught = err;
+        }
+      });
+
+      expect(caught).toBeInstanceOf(Error);
+      expect(latest!.chatHistory).toEqual([
+        expect.objectContaining({ id: 'chat-offline-1', title: 'Loaded before going offline' }),
+      ]);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });

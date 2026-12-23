@@ -124,6 +124,8 @@ export const extractPiiPreviewPdfSource = (
   const name =
     typeof obj.fileName === 'string'
       ? obj.fileName
+      : typeof obj.file_name === 'string'
+      ? obj.file_name
       : typeof obj.name === 'string'
       ? obj.name
       : undefined;
@@ -254,6 +256,7 @@ export const isPiiPreviewPdfPart = (part: ContentPart | null) => {
 
 export const isPiiPreviewCsvPart = (part: ContentPart | null) => {
   if (!part || typeof part !== 'object') return false;
+  if (isPiiPreviewImagePart(part) || isPiiPreviewPdfPart(part)) return false;
   const typed = part as any;
   if (typed.type === 'input_csv' || typed.type === 'csv') {
     return true;

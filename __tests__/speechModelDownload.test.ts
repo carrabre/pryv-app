@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import * as FileSystem from 'expo-file-system';
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { useSpeechToTextPreload } from '@/hooks/useSpeechToTextPreload';
@@ -10,7 +11,18 @@ jest.mock('@/lib/speechToText/preload', () => ({ isSpeechToTextModelPreloaded: (
 
 const mockFiles = new Map<string, string>();
 let mockDownload: (to: string) => Promise<{ status: number }>;
+let mockBinaryOpen: ((uri: string) => { readBytes: (length: number) => Uint8Array; close: () => void }) | null = null;
 jest.mock('react-native-quick-crypto', () => ({ __esModule: true, default: { createHash: jest.requireActual('crypto').createHash } }));
+jest.mock('expo-file-system/next', () => ({
+  File: function File(uri: string) {
+    return {
+      open: () => {
+        if (!mockBinaryOpen) throw new Error('binary fs disabled');
+        return mockBinaryOpen(uri);
+      },
+    };
+  },
+}));
 jest.mock('expo-file-system', () => ({
   documentDirectory: 'file:///docs/',
   cacheDirectory: 'file:///cache/',
@@ -41,7 +53,10 @@ const complete = async (to: string) => {
 };
 const model = () => [...mockFiles.keys()].filter((path) => path.endsWith('.bin'));
 
-beforeEach(() => mockFiles.clear());
+beforeEach(() => {
+  mockFiles.clear();
+  mockBinaryOpen = null;
+});
 
 it('never keeps an interrupted or failed download as the model', async () => {
   mockDownload = async (to) => {
@@ -101,4 +116,29 @@ it('downloads a refused file once, not every 30 seconds', async () => {
     act(() => tree.unmount());
   }
   jest.useRealTimers();
+});
+
+it('hashes the downloaded model from binary chunks when expo-file-system/next is available', async () => {
+  const raw = Buffer.from(WHOLE, 'utf8');
+  const readAsStringSpy = jest.spyOn(FileSystem, 'readAsStringAsync');
+  const close = jest.fn();
+  let offset = 0;
+  const readBytes = jest.fn((length: number) => {
+    const slice = raw.subarray(offset, offset + length);
+    offset += slice.byteLength;
+    return Uint8Array.from(slice);
+  });
+  mockBinaryOpen = () => ({ readBytes, close });
+
+  try {
+    mockDownload = complete;
+    await createSpeechToTextEngine().prefetchModel!(options);
+    expect(readBytes).toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(readAsStringSpy).not.toHaveBeenCalled();
+    expect(model().map((path) => mockFiles.get(path))).toEqual([WHOLE]);
+  } finally {
+    mockBinaryOpen = null;
+    readAsStringSpy.mockRestore();
+  }
 });

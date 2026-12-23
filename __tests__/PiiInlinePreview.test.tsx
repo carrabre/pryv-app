@@ -576,4 +576,31 @@ describe('PiiInlinePreview', () => {
     expect(allText(tree)).toContain('Redaction coverage');
     expect(allText(tree)).not.toMatch(/strictness/i);
   });
+
+  it('renders an inline base64 PDF preview without creating a duplicate CSV card', () => {
+    const tree = renderPreview({
+      attachments: [
+        {
+          name: 'letter.pdf',
+          type: 'pdf',
+          dataUrl: 'data:application/pdf;base64,JVBERi0xLjQK',
+          mimeType: 'application/pdf',
+        },
+      ],
+      preview: {
+        ...basePreview,
+        preview: {
+          ...basePreview.preview,
+          contentForModel: [
+            { type: 'input_text', text: 'This is the copper pdf.' },
+            { type: 'input_pdf', file_name: 'document-1.pdf', base64: 'JVBERi0xLjQK' } as any,
+          ],
+        },
+      },
+    });
+    const text = allText(tree);
+    expect(text).toContain('Inline PDF preview is not available on mobile.');
+    expect(text).not.toContain('Preview PDF unavailable.');
+    expect(text).not.toContain('Preview CSV unavailable.');
+  });
 });

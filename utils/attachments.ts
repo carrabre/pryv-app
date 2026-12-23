@@ -477,6 +477,8 @@ export async function pickDocuments(): Promise<PickResult> {
   }
 }
 
+const CSV_MIME_TYPES = ['text/csv', 'text/comma-separated-values', 'application/csv'] as const;
+
 /**
  * Pick files (images, PDFs, or CSVs)
  */
@@ -484,7 +486,7 @@ export async function pickFiles(): Promise<PickResult> {
   let copies: { uri: string }[] = [];
   try {
     const result = await DocumentPicker.getDocumentAsync({
-      type: ['image/*', 'application/pdf', 'text/csv'],
+      type: ['image/*', 'application/pdf', ...CSV_MIME_TYPES],
       multiple: true,
     });
 
@@ -501,12 +503,15 @@ export async function pickFiles(): Promise<PickResult> {
 
       const mimeType = asset.mimeType || 'application/octet-stream';
       const fileName = asset.name || fallbackFileName(asset.uri, 'file');
-      const isImage = mimeType.startsWith('image/');
-      const isPdf = mimeType === 'application/pdf';
-      const isCsv = mimeType === 'text/csv' || isLikelyCsvFile(fileName);
+      const normalizedMimeType = mimeType.toLowerCase();
+      const isImage = normalizedMimeType.startsWith('image/');
+      const isPdf = normalizedMimeType === 'application/pdf';
+      const isCsv =
+        (CSV_MIME_TYPES as readonly string[]).includes(normalizedMimeType) ||
+        isLikelyCsvFile(fileName);
       const isVideo =
-        mimeType.startsWith('video/') ||
-        (mimeType === 'application/octet-stream' && isLikelyVideoFile(fileName));
+        normalizedMimeType.startsWith('video/') ||
+        (normalizedMimeType === 'application/octet-stream' && isLikelyVideoFile(fileName));
 
       if (isVideo) throw new Error('Video redaction is unavailable.');
       if (!isImage && !isPdf && !isCsv) continue;
@@ -516,7 +521,7 @@ export async function pickFiles(): Promise<PickResult> {
           await readCsvAttachment({
             uri: asset.uri,
             fileName,
-            mimeType: mimeType === 'application/octet-stream' ? 'text/csv' : mimeType,
+            mimeType: 'text/csv',
             reportedSize: (asset as any).size ?? (asset as any).fileSize,
           })
         );

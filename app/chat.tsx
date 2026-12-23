@@ -1474,7 +1474,13 @@ export default function ChatScreen() {
     const requestId = previewState.requestId || generateUuid();
     const piiParameters = getPiiPreviewParameters(preview);
     const redactedPrompt = getPiiPreviewText(preview, draftReq);
-    const optimisticTitle = buildChatTitle(redactedPrompt);
+    const existingFirstUserMessage = messages.find(
+      (message) => message.role === 'user' && message.content?.trim()
+    );
+    const optimisticTitle =
+      existingFirstUserMessage && existingFirstUserMessage.id !== editingMessageId
+        ? buildChatTitle(existingFirstUserMessage.content)
+        : buildChatTitle(redactedPrompt);
     const hasPiiParameters = Object.keys(piiParameters).length > 0;
     const wasEditingMessageId = editingMessageId;
 
@@ -1709,6 +1715,7 @@ export default function ChatScreen() {
     isSubscriptionGatePending,
     isWalletReadyForChat,
     markPendingRequestRecovering,
+    messages,
     openSubscriptionPaywall,
     registerPendingTitle,
     rememberPendingRequest,
@@ -2080,7 +2087,7 @@ export default function ChatScreen() {
             userId: userHash,
             chatId: newChatId,
             messages: branchMessages,
-            title: buildChatTitle(message.content),
+            title: deriveTitleFromMessages(branchMessages),
             parentChatId: chatId,
             branchedFromMessageId: message.id,
           });
@@ -2128,7 +2135,7 @@ export default function ChatScreen() {
         });
       }
     },
-    [account, buildChatTitle, chatId, encryptedChatV2Enabled, messages, router, saveEncryptedChatSnapshot, userHash]
+    [account, chatId, deriveTitleFromMessages, encryptedChatV2Enabled, messages, router, saveEncryptedChatSnapshot, userHash]
   );
 
   const handleNewChat = () => {
@@ -2169,7 +2176,7 @@ export default function ChatScreen() {
     const last = shown.filter((message) => !message.metadata?.incomplete).pop();
     if (encryptedChatV2Enabled && userHash && last?.role === 'user') {
       // Stopped before the first word, or in a verified-only build: no answer saved the question.
-      await saveEncryptedChatSnapshot({ userId: userHash, chatId, messages: shown, title: buildChatTitle(last.content), onlyAdds: true })
+      await saveEncryptedChatSnapshot({ userId: userHash, chatId, messages: shown, title: deriveTitleFromMessages(shown), onlyAdds: true })
         .catch(() => { unsaved = true; });
     }
     if (unsaved && chatIdRef.current === chatId) {

@@ -16,7 +16,31 @@ type WhisperContext = {
 };
 
 const DIGEST_CHUNK_BYTES = 3 * 1024 * 1024;
+const BINARY_DIGEST_CHUNK_BYTES = 1024 * 1024;
 const bytesIn = (base64: string) => (base64.length / 4) * 3 - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0);
+const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+type BinaryFileHandle = {
+  readBytes: (length: number) => Uint8Array;
+  close: () => void;
+};
+
+function openBinaryFile(uri: string): BinaryFileHandle | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const nextFs = require('expo-file-system/next') as {
+      File?: new (uri: string) => { open?: () => BinaryFileHandle };
+    };
+    if (!nextFs?.File) return null;
+    const handle = new nextFs.File(uri).open?.();
+    if (!handle || typeof handle.readBytes !== 'function' || typeof handle.close !== 'function') {
+      return null;
+    }
+    return handle;
+  } catch {
+    return null;
+  }
+}
 
 async function hasDigest(uri: string, sha256: string): Promise<boolean> {
   const info = await FileSystem.getInfoAsync(uri);
@@ -26,12 +50,43 @@ async function hasDigest(uri: string, sha256: string): Promise<boolean> {
   const { default: QuickCrypto } = require('react-native-quick-crypto') as typeof import('react-native-quick-crypto');
   const hash = QuickCrypto.createHash('sha256');
   const size = info.size ?? 0;
+
+  // Prefer binary reads + ArrayBuffer hashing: react-native-quick-crypto hashes an ArrayBuffer
+  // directly in native code, avoiding multi-megabyte Base64 allocations and JS decoding stalls.
+  const handle = openBinaryFile(uri);
+  if (handle) {
+    try {
+      const hasNativeHash =
+        typeof (hash as unknown as { internalHash?: unknown }).internalHash !== 'undefined';
+      let position = 0;
+      while (position < size) {
+        const chunk = handle.readBytes(Math.min(BINARY_DIGEST_CHUNK_BYTES, size - position));
+        if (!chunk || chunk.byteLength === 0) return false;
+        if (hasNativeHash) {
+          const exact =
+            chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength
+              ? chunk.buffer
+              : chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength);
+          hash.update(exact as ArrayBuffer);
+        } else {
+          hash.update(chunk as unknown as ArrayBuffer);
+        }
+        position += chunk.byteLength;
+        await yieldToEventLoop();
+      }
+      return hash.digest('hex') === sha256;
+    } finally {
+      handle.close();
+    }
+  }
+
   for (let position = 0; position < size; ) {
     const length = Math.min(DIGEST_CHUNK_BYTES, size - position);
     const chunk = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64, position, length });
     if (!chunk) return false;
     hash.update(chunk, 'base64');
     position += bytesIn(chunk); // a read may return less than it was asked for
+    await yieldToEventLoop();
   }
   return hash.digest('hex') === sha256;
 }

@@ -88,4 +88,34 @@ describe('attachment csv handling', () => {
       delimiter: ',',
     });
   });
+
+  it('requests Android CSV MIME types and normalizes them to text/csv', async () => {
+    mockGetDocumentAsync.mockResolvedValue({
+      canceled: false,
+      assets: [
+        {
+          uri: 'file:///table.csv',
+          mimeType: 'text/comma-separated-values',
+          name: 'table.csv',
+          size: 72,
+        },
+      ],
+    });
+    mockReadAsStringAsync.mockResolvedValue('name,phone\nAda,555-0100');
+    mockGetInfoAsync.mockResolvedValue({ exists: true, size: 72 });
+
+    const result = await pickFiles();
+
+    expect(mockGetDocumentAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: expect.arrayContaining(['text/csv', 'text/comma-separated-values', 'application/csv']),
+      })
+    );
+    expect(result.attachments).toHaveLength(1);
+    expect(result.attachments[0]).toMatchObject({
+      type: 'csv',
+      mimeType: 'text/csv',
+      name: 'table.csv',
+    });
+  });
 });

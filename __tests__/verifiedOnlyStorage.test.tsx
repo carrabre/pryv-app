@@ -461,6 +461,38 @@ describe('encrypted chat saves (docs/ACCOUNT_KEYS.md section 11)', () => {
     expect(storage.writes).toEqual([]);
   });
 
+  it('loads encrypted history on retry when the user record arrives while fetchChatHistory is in flight', async () => {
+    storage.state.history = historyWith(1, ['chat-cold-start']);
+    mockAccountState = { ...mockAccountState, user: null };
+    let latest!: UseChatHistoryReturn;
+    function Harness(_props: { step: number }) {
+      latest = useChatHistory(USER, { walletAddress: '0xabc', signMessage: async () => 'sig' });
+      return null;
+    }
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<Harness step={1} />);
+    });
+
+    let pendingFetch!: Promise<void>;
+    await act(async () => {
+      pendingFetch = latest.fetchChatHistory(USER, { force: true });
+      await Promise.resolve();
+    });
+
+    // GET /user finishes while fetchChatHistory is waiting for its next retry.
+    mockAccountState = { ...mockAccountState, user: { encryptedChatV2Enabled: true, hasLegacyChats: false } };
+    await act(async () => {
+      tree.update(<Harness step={2} />);
+    });
+    await act(async () => {
+      await pendingFetch;
+    });
+
+    expect(latest.error).toBeNull();
+    expect(latest.chatHistory).toEqual([expect.objectContaining({ id: 'chat-cold-start' })]);
+  });
+
   it('skips a save that lands after its chat, or every chat, was deleted', async () => {
     storage.chats.set(chatId, stored(1, [message('u1', 'user', 'Question 1', 10)]));
     storage.state.history = historyWith(1, [chatId, 'chat-other']);

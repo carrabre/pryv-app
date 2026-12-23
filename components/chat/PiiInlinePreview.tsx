@@ -768,6 +768,7 @@ export function PiiInlinePreview({
       (item.part as any)?.redacted_pdf_url ??
       (item.part as any)?.redactedPdfUrl ??
       (item.part as any)?.redacted ??
+      item.part ??
       null;
     const activeSource = extractPiiPreviewPdfSource(
       showingPreview && localRedactPdf ? redactedValue : originalValue

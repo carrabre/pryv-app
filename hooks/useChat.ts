@@ -544,6 +544,7 @@ export function useChat({
   const controllerRef = useRef<AbortController | null>(null);
   const stopActiveRequestRef = useRef<(() => void | Promise<void>) | null>(null);
   const activePromptRef = useRef<{
+    token: number;
     requestId: string;
     chatId: string;
     userId: string;
@@ -1206,6 +1207,7 @@ export function useChat({
       controllerRef.current = controller;
       if (userId) {
         activePromptRef.current = {
+          token: requestToken,
           requestId: resolvedRequestId,
           chatId: requestChatId,
           userId,
@@ -1291,7 +1293,7 @@ export function useChat({
         streamContent = '';
         setDataStreamIfActive(null);
         setStatusIfActive('ready');
-        if (activePromptRef.current?.requestId === resolvedRequestId) {
+        if (activePromptRef.current?.token === requestToken) {
           activePromptRef.current = null;
         }
         if (!controller.signal.aborted) {
@@ -1381,7 +1383,7 @@ export function useChat({
         clearRenderTimer();
         requestStoppedByUser = true;
         stopActiveRequestRef.current = null;
-        if (activePromptRef.current?.requestId === resolvedRequestId) {
+        if (activePromptRef.current?.token === requestToken) {
           activePromptRef.current = null;
         }
 
@@ -1425,8 +1427,9 @@ export function useChat({
 
               if (obj?.jobId && typeof obj.jobId === 'string') {
                 if (obj.jobId !== expectedJobId) throw new Error('Unexpected job on resumed stream.');
-                if (activePromptRef.current?.requestId === resolvedRequestId) {
+                if (activePromptRef.current?.token === requestToken) {
                   activePromptRef.current = {
+                    token: requestToken,
                     requestId: resolvedRequestId,
                     chatId: requestChatId,
                     userId: userId || '',
@@ -1559,7 +1562,7 @@ export function useChat({
         if (stopActiveRequestRef.current === stopCurrentRequest) {
           stopActiveRequestRef.current = null;
         }
-        if (activePromptRef.current?.requestId === resolvedRequestId) {
+        if (activePromptRef.current?.token === requestToken) {
           activePromptRef.current = null;
         }
         if (controllerRef.current === controller) {
@@ -1616,6 +1619,7 @@ export function useChat({
           : undefined;
       const baseMessagesForSnapshot = messagesRef.current;
       activePromptRef.current = {
+        token: requestToken,
         requestId: resolvedRequestId,
         chatId: requestChatId,
         userId: resolvedUserId,
@@ -1756,7 +1760,7 @@ export function useChat({
         streamContent = '';
         setDataStreamIfActive(null);
         setStatusIfActive('ready');
-        if (activePromptRef.current?.requestId === resolvedRequestId) {
+        if (activePromptRef.current?.token === requestToken) {
           activePromptRef.current = null;
         }
         abortStream();
@@ -1854,7 +1858,7 @@ export function useChat({
         clearRenderTimer();
         requestStoppedByUser = true;
         stopActiveRequestRef.current = null;
-        if (activePromptRef.current?.requestId === resolvedRequestId) {
+        if (activePromptRef.current?.token === requestToken) {
           activePromptRef.current = null;
         }
         // Stop the stream before anything else: late packets are ignored and the connection is
@@ -2079,8 +2083,9 @@ export function useChat({
               if (previousJobId !== jobId) {
                 if (__DEV__) console.info('[Prompt] job accepted');
               }
-              if (activePromptRef.current?.requestId === resolvedRequestId) {
+              if (activePromptRef.current?.token === requestToken) {
                 activePromptRef.current = {
+                  token: requestToken,
                   requestId: resolvedRequestId,
                   chatId: requestChatId,
                   userId: resolvedUserId,
@@ -2401,10 +2406,12 @@ export function useChat({
         if (stopActiveRequestRef.current === stopCurrentRequest) {
           stopActiveRequestRef.current = null;
         }
-        if (activePromptRef.current?.requestId === resolvedRequestId) {
+        if (activePromptRef.current?.token === requestToken) {
           activePromptRef.current = null;
         }
-        controllerRef.current = null;
+        if (controllerRef.current === controller) {
+          controllerRef.current = null;
+        }
       }
     },
     [

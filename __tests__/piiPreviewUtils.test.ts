@@ -1,8 +1,10 @@
 import { normalizePiiPreviewResponse } from '@/lib/pii/client';
 import {
   extractPiiPreviewCsvSource,
+  extractPiiPreviewPdfSource,
   getPiiPreviewText,
   isPiiPreviewCsvPart,
+  isPiiPreviewPdfPart,
 } from '@/utils/piiPreview';
 
 describe('PII preview normalization', () => {
@@ -175,5 +177,21 @@ describe('PII preview normalization', () => {
     expect(preview({ urls: null, context: null })).toMatchObject({ urls: [], context: '' });
     // An older enclave says nothing: piiPreview() then shows what the app sent.
     expect(preview({})).not.toHaveProperty('context');
+  });
+
+  it('does not classify an input_pdf part with file_name as a CSV part', () => {
+    const pdfPart = {
+      type: 'input_pdf' as const,
+      file_name: 'document-1.pdf',
+      base64: 'JVBERi0xLjQK',
+    };
+    expect(isPiiPreviewPdfPart(pdfPart)).toBe(true);
+    expect(isPiiPreviewCsvPart(pdfPart)).toBe(false);
+    expect(extractPiiPreviewPdfSource(pdfPart)).toEqual({
+      omitted: false,
+      url: null,
+      base64: 'JVBERi0xLjQK',
+      name: 'document-1.pdf',
+    });
   });
 });

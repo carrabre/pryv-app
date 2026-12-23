@@ -77,3 +77,26 @@ it('lists a chat that exists only as a pending request', async () => {
   await act(async () => { renderer.create(<ChatProvider>{null}</ChatProvider>); });
   expect(mockUpsertLocalChat.mock.calls.map(([chat]) => chat)).toEqual([expect.objectContaining({ id: 'chat-1', title: 'question', isPlaceholder: true })]);
 });
+
+it('keeps the first message title when saving a follow-up answer', async () => {
+  mockStored = [{ requestId: 'req-2', userId: USER, chatId: 'chat-1', title: 'Follow-up question', status: 'accepted', startedAt: 3, updatedAt: 3 }];
+  await act(async () => { renderer.create(<ChatProvider>{null}</ChatProvider>); });
+  await act(async () => {
+    const done = mockOnFinish(
+      { id: 'a2', role: 'assistant', content: 'follow-up answer', createdAt: 4 },
+      {
+        chatId: 'chat-1',
+        requestId: 'req-2',
+        submittedUserMessage: { id: 'u2', role: 'user', content: 'Follow-up question', createdAt: 3 },
+        baseMessages: [
+          { id: 'u1', role: 'user', content: 'First topic in this chat', createdAt: 1 },
+          { id: 'a1', role: 'assistant', content: 'first answer', createdAt: 2 },
+        ],
+      }
+    );
+    await jest.advanceTimersByTimeAsync(10_000);
+    await done;
+  });
+  expect(mockUpsertLocalChat).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'chat-1', title: 'First topic in this chat' }));
+  expect(mockSave).toHaveBeenLastCalledWith(expect.objectContaining({ chatId: 'chat-1', title: 'First topic in this chat' }));
+});
