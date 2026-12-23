@@ -127,6 +127,22 @@ Tests must use synthetic identifiers and reserved hosts such as `example.com`, `
 `192.0.2.1`. Never commit real account identifiers, signatures, session tokens, receipts, prompts or
 customer data.
 
+## Native test
+
+`.github/workflows/native.yml` builds the release app for both systems, checks the finished app, starts it in
+an Android emulator and an iPhone simulator, and then runs the [self-test](#self-test-on-a-phone) in the same
+native app. It runs when native files change. By hand, start "Native app" on the Actions page. The scripts are in
+`scripts/native/`. `server.mjs` stands in for Clerk, passes everything else to the backend of `pryv-tee`, and
+records from the wire which key exchange each connection offers and uses.
+
+It covers the sign-in sheet, a restart as a signed-in user, the secure store, all checks of the self-test, and a
+server with and one without X25519MLKEM768. On Android it also covers plain HTTP, and one question with its
+preview and answer. It does not cover a real phone, store signing, purchases, dictation, or the live servers of
+Pryv and Clerk.
+
+After a change to a package with native iOS code, run `pod install` and commit `ios/Podfile.lock`: the test
+fails if it is out of date.
+
 ## Dependency changes
 
 Use npm and commit the resulting lockfile. Review license changes and run:

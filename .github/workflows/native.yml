@@ -1,0 +1,120 @@
+name: Native app
+
+# Builds the release app, starts it in an emulator and a simulator, and runs the self-test in the same
+# native app (docs/DEVELOPMENT.md, "Native test").
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: &native
+      - ios/**
+      - plugins/**
+      - scripts/native/**
+      - app.json
+      - metro.config.js
+      - .github/workflows/native.yml
+  push:
+    branches: [main]
+    paths: *native
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The production settings of eas.json. Each job adds a made-up sign-in key for the host clerk.pryv.test.
+  EXPO_PUBLIC_APPLE_IAP_ENVIRONMENT: Production
+  EXPO_PUBLIC_TEE_ENCLAVE_URL: https://api.pryv.ai
+
+jobs:
+  android:
+    name: Release app on Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # its TLS knows X25519MLKEM768
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: echo "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_$(printf 'clerk.pryv.test$' | base64)" >> "$GITHUB_ENV"
+      - run: npm ci
+      - run: npx --no-install expo prebuild --platform android --no-install
+      - name: Build the release app
+        run: |
+          mkdir ../out
+          ./gradlew -q :app:assembleRelease -PreactNativeArchitectures=x86_64
+          cp app/build/outputs/apk/release/app-release.apk ../release.apk
+        working-directory: android
+      - run: node scripts/native/check-app.mjs release.apk
+      - run: bash scripts/native/self-test.sh out
+      - name: Build it again with the self-test
+        run: |
+          ./gradlew -q :app:assembleRelease -PreactNativeArchitectures=x86_64
+          ./gradlew --stop
+          cp app/build/outputs/apk/release/app-release.apk ../self-test.apk
+        working-directory: android
+      - name: Start both on Android 16 and on Android 8, the oldest version supported
+        run: for api in 36 26; do bash scripts/native/android.sh $api release.apk self-test.apk out/$api; done
+      - run: tail -n +1 out/*/*.log
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android
+          path: out
+
+  ios:
+    name: Release app on iOS
+    runs-on: macos-15 # on macos-26 the text recognition (words.swift) misses the heading of the chat
+    timeout-minutes: 90
+    env:
+      LANG: en_US.UTF-8
+      # A build of Xcode 27 does not start (docs/DEPLOYMENT.md).
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: echo "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_$(printf 'clerk.pryv.test$' | base64)" >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Install the pods, and compare the list of pods with the one committed
+        run: |
+          pod install
+          git diff -I '^COCOAPODS:|: [0-9a-f]{40}$' --exit-code Podfile.lock
+        working-directory: ios
+      - name: Build the release app
+        run: &build |
+          xcodebuild -workspace ios/pryv.xcworkspace -scheme pryv -configuration Release -derivedDataPath "$RUNNER_TEMP/build" \
+            -destination 'generic/platform=iOS Simulator' ARCHS=arm64 build | xcbeautify --quieter
+      - run: mkdir out && ditto "$RUNNER_TEMP/build/Build/Products/Release-iphonesimulator/pryv.app" release/pryv.app
+      - run: node scripts/native/check-app.mjs release/pryv.app
+      - run: bash scripts/native/self-test.sh out
+      - name: Build it again with the self-test
+        run: *build
+      - run: bash scripts/native/ios.sh release/pryv.app "$RUNNER_TEMP/build/Build/Products/Release-iphonesimulator/pryv.app" out
+      - run: tail -n +1 out/*.log
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios
+          path: out

@@ -6,6 +6,7 @@
 | --- | --- |
 | `Missing EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` | `.env` is missing or has no key. Create it from `.env.example` and add the publishable key of your own Clerk application ([sign-in](CONFIGURATION.md#sign-in)) |
 | `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY is not a Clerk publishable key` | The value does not begin with `pk_test_` or `pk_live_`, or it is cut off. A secret key (`sk_…`) must never be in this file |
+| None: on iOS 27 the app closes at once, and the crash report names `NoSceneLifecycleAdoption` | It was built with Xcode 27. Use Xcode 26 ([why](DEPLOYMENT.md#build-a-release)) |
 | `Use an HTTPS API URL …` | `EXPO_PUBLIC_TEE_ENCLAVE_URL` is an HTTP address that is not allowed here. Development builds accept HTTP on loopback, `10.0.2.2` and private IPv4 addresses, not on host names. Production builds and `expo export` accept HTTPS only |
 
 Restart Metro after every change to `.env`.

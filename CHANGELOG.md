@@ -30,7 +30,7 @@
   it sent no setting, and the model still thought, at a level of the provider's choice. The app
   now starts with "Low", as the web does. Older saved models no longer lead to more expensive ones.
 - Release builds work again: Xcode and Gradle now minify the bundle, without which the release gate
-  refused every one of them.
+  refused every one of them. CI builds the release app for both systems, starts it and runs the self-test in it.
 - The app asks for less. On Android it no longer declares the camera, storage, notifications, drawing over
   other apps, starting with the phone, and Google Play billing, which it does not use. On iPhones it no
   longer asks a Google server every minute whether the internet works, and release builds no longer carry

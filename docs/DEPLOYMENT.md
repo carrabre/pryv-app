@@ -16,8 +16,9 @@ server in `backend/` is for loopback only and must never be deployed.
    owner, API addresses in `eas.json`, and the [links](CONFIGURATION.md#links).
 5. Raise `buildNumber` and `versionCode` in `app.json` above the last released ones.
    `npm run bump` does it.
-6. Run `npm run check` and build the exact release revision in a clean environment. Apple accepts only
-   uploads built with Xcode 26 or newer (since 28 April 2026).
+6. Run `npm run check` and build the exact release revision in a clean environment. Use Xcode 26. Apple
+   accepts nothing older (since 28 April 2026), and what it builds also starts on iOS 27. An app built with
+   Xcode 27 stops at its start there: Apple then demands its scene life cycle, which Expo SDK 53 does not have.
 7. Test sign-in, a chat and a purchase with a release build on a real iPhone and a real Android phone.
    On Android, check that sign-in works with your production address. The app reaches only servers with
    hybrid key exchange, and Clerk's had it on 22 December 2026 ([transport](POST_QUANTUM.md#transport)).
@@ -96,6 +97,10 @@ under Account.
 - [ ] **Purpose** of each kind of data, and whether it is required or optional.
 - [ ] **Apple's privacy manifest.** `ios/pryv/PrivacyInfo.xcprivacy` says that the app collects nothing. That
       contradicts the table above. It has to match the answers in App Store Connect.
+- [ ] **Android version.** Since 31 August 2026 Google Play accepts only apps that target Android 16, API 36
+      ([rule](https://support.google.com/googleplay/android-developer/answer/11926878)). This app targets
+      API 35, as Expo SDK 53 does. API 36 changes the back gesture and the edges of the screen, so raise it
+      together with Expo and test both.
 - [ ] **Encryption.** `ios/pryv/Info.plist` sets `ITSAppUsesNonExemptEncryption` to `false`, but the app
       encrypts chats, backups and sealed requests with its own code. Check Apple's
       [export rules](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)

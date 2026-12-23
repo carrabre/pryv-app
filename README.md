@@ -28,7 +28,8 @@ redistributed app needs its own ([deployment](docs/DEPLOYMENT.md)).
 From a clone to a chat with a local backend. You need:
 
 - Node.js 22 and npm 10 or newer
-- for iOS: Xcode 16 or newer with an iOS Simulator, and CocoaPods
+- for iOS: Xcode 16 to 26 with an iOS Simulator, and CocoaPods. An app built with Xcode 27 does not
+  start ([why](docs/DEPLOYMENT.md#build-a-release))
 - for Android: JDK 17 and the Android SDK ([versions](docs/DEVELOPMENT.md#android))
 - for the backend: Python 3.12. To attach pictures and PDFs, also ExifTool
 - a free [Clerk](https://clerk.com) account. It is the only account you need.
