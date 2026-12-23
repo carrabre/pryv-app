@@ -55,8 +55,8 @@ They cannot connect to an enclave that runs its default `strict` TLS profile
 ## The preview or the answer is refused
 
 The app shows the backend's reason, such as a text or a PDF above a limit. Pictures and PDFs that always
-fail with a local backend usually mean that Tesseract or ExifTool is missing on that computer:
-`brew install tesseract exiftool`.
+fail with a local backend usually mean that something is missing on that computer: ExifTool
+(`brew install exiftool`) or the models that read pictures (`make setup` in the backend's folder).
 
 ## "Release gate failed" in a production build
 

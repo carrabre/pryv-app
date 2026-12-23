@@ -30,10 +30,10 @@ From a clone to a chat with a local backend. You need:
 - Node.js 22 and npm 10 or newer
 - for iOS: Xcode 16 or newer with an iOS Simulator, and CocoaPods
 - for Android: JDK 17 and the Android SDK ([versions](docs/DEVELOPMENT.md#android))
-- for the backend: Python 3.12. To attach pictures and PDFs, also Tesseract and ExifTool
+- for the backend: Python 3.12. To attach pictures and PDFs, also ExifTool
 - a free [Clerk](https://clerk.com) account. It is the only account you need.
 
-On a Mac, `brew install python@3.12 cocoapods tesseract exiftool` covers what does not come with
+On a Mac, `brew install python@3.12 cocoapods exiftool` covers what does not come with
 Xcode and Node.js.
 
 **1. Get both repositories**, next to each other:
@@ -57,9 +57,10 @@ export CLERK_JWT_PUBLIC_KEY="$(cat path/to/clerk-public-key.pem)"
 .venv/bin/python scripts/dev/sealed_local_server.py --stub-providers
 ```
 
-`make setup` creates `.venv` and installs the packages, once. The server listens on
-`http://127.0.0.1:8787`. Without the two `CLERK_` variables it refuses every sign-in. Chats are kept in
-memory and are gone when it stops, and every account has a Pro plan.
+`make setup` creates `.venv`, installs the packages and downloads the models that read pictures
+(105 MB), once. The server listens on `http://127.0.0.1:8787`. Without the two `CLERK_` variables it
+refuses every sign-in. Chats are kept in memory and are gone when it stops, and every account has a
+Pro plan.
 
 **4. Install the app**, in a second terminal:
 
