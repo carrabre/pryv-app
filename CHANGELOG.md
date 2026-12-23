@@ -31,6 +31,10 @@
   now starts with "Low", as the web does. Older saved models no longer lead to more expensive ones.
 - Release builds work again: Xcode and Gradle now minify the bundle, without which the release gate
   refused every one of them.
+- The app asks for less. On Android it no longer declares the camera, storage, notifications, drawing over
+  other apps, starting with the phone, and Google Play billing, which it does not use. On iPhones it no
+  longer asks a Google server every minute whether the internet works, and release builds no longer carry
+  the exception for plain HTTP on the local network.
 - Verified-only builds never store an answer that was stopped.
 - Verified-only builds accept the evidence of current AWS enclaves. AWS has written it in a
   slightly different form since 2025, and the app refused it. When a server cannot be

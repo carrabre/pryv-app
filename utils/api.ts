@@ -6,6 +6,10 @@
 import NetInfo from '@react-native-community/netinfo';
 import { buildTeeEnclaveUrl } from '@/constants/api';
 
+// The app only asks whether the phone has a network. By default the library also asks a Google server
+// whether the internet works: on iPhones every minute.
+NetInfo.configure({ reachabilityShouldRun: () => false });
+
 export class ChatSDKError extends Error {
   constructor(
     public code: string,

@@ -32,6 +32,15 @@
       "permissions": [
         "RECORD_AUDIO"
       ],
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "com.android.vending.BILLING"
+      ],
       "package": "com.pryv.xyz",
       "versionCode": 16
     },

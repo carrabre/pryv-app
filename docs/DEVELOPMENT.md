@@ -43,8 +43,11 @@ You need JDK 17 and the Android SDK: platform 35, build tools 35, an NDK and CMa
 `./plugins/withKotlinCompiler` version equal.
 
 On Android every HTTPS request of the app, those to Clerk included, needs a server with TLS 1.3 and
-X25519MLKEM768 ([transport](POST_QUANTUM.md#transport)). Nobody has confirmed yet that Clerk's servers
-offer it. If sign-in works on iOS but not on Android, look there first.
+X25519MLKEM768 ([transport](POST_QUANTUM.md#transport)). Clerk's servers had it on 22 December 2026. If
+sign-in works on iOS but not on Android, look there first.
+
+`app.json` blocks permissions that packages ask for and no feature on Android uses, such as the camera:
+there the app attaches files only. A new feature may have to unblock one.
 
 ## Browser
 

@@ -146,6 +146,7 @@
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				800E24972A6A228C8D4807E9 /* [CP] Copy Pods Resources */,
 				A95B63285AC4935EC031B95C /* [CP] Embed Pods Frameworks */,
+				5D1C0F8E2EFA6B0100C4B7A1 /* Remove the exception for plain HTTP from release builds */,
 			);
 			buildRules = (
 			);
@@ -207,6 +208,22 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		5D1C0F8E2EFA6B0100C4B7A1 /* Remove the exception for plain HTTP from release builds */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Remove the exception for plain HTTP from release builds";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Only development builds load from Metro and a local backend.\nif [ \"$CONFIGURATION\" = Release ]; then\n  plutil -remove NSAppTransportSecurity.NSAllowsLocalNetworking \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" || true\nfi\n";
+		};
 		00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;

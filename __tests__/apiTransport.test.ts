@@ -1,3 +1,4 @@
+import { NativeModules } from 'react-native';
 import { validatedApiBase } from '@/constants/api';
 
 describe('Pryv API transport configuration', () => {
@@ -15,4 +16,14 @@ describe('Pryv API transport configuration', () => {
     'http://192.168.1.1.example.com', 'http://8.8.8.8'])('rejects unsafe base %s', (url) => {
     expect(() => validatedApiBase(url, true)).toThrow();
   });
+});
+
+it('asks no other server whether the phone is online', async () => {
+  // As on an iPhone, where the native side cannot say whether the internet works.
+  NativeModules.RNCNetInfo.getCurrentState = async () => ({ type: 'wifi', isConnected: true, details: null });
+  const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true } as Response);
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { fetchWithErrorHandlers } = require('@/utils/api') as typeof import('@/utils/api');
+  await fetchWithErrorHandlers('https://api.example.com/user');
+  expect(request.mock.calls.map(([url]) => url)).toEqual(['https://api.example.com/user']);
 });
