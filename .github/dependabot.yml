@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A malicious release is mostly found within days. Security updates do not wait.
+    cooldown:
+      default-days: 7
     groups:
       expo-compatible:
         patterns:
@@ -20,6 +23,8 @@ updates:
     directory: /backend
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     # A major version needs a decision and work by hand. Fixes for advisories are not affected.
     ignore:
       - dependency-name: "*"
@@ -29,3 +34,5 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
