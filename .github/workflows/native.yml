@@ -71,7 +71,7 @@ jobs:
         run: for api in 36 26; do bash scripts/native/android.sh $api release.apk self-test.apk out/$api; done
       - run: tail -n +1 out/*/*.log
         if: always()
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: android
@@ -113,7 +113,7 @@ jobs:
       - run: bash scripts/native/ios.sh release/pryv.app "$RUNNER_TEMP/build/Build/Products/Release-iphonesimulator/pryv.app" out
       - run: tail -n +1 out/*.log
         if: always()
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: ios
