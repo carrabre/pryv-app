@@ -36,3 +36,8 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
+    # One proposal for all of them: each one that touches native.yml starts the long phone tests.
+    groups:
+      actions:
+        patterns:
+          - "*"
