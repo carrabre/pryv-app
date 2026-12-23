@@ -11,11 +11,19 @@ updates:
           - "@expo/*"
           - "react-native*"
     open-pull-requests-limit: 10
+    # A major version needs a decision and work by hand. Fixes for advisories are not affected.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /backend
     schedule:
       interval: weekly
+    # A major version needs a decision and work by hand. Fixes for advisories are not affected.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
