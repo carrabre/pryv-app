@@ -6,6 +6,7 @@ import {
   concat,
   decodeUtf8,
   fromBase64,
+  notVerified,
   randomBytes,
   SealedError,
   SealedOutcomeUnknownError,
@@ -17,6 +18,7 @@ import {
   encodeInnerRequest,
   errorCode,
   type InnerRequest,
+  isReusable,
   isSealedReplay,
   isUnknownKey,
   openResponse,
@@ -293,7 +295,7 @@ export function createSealedClient(options: SealedClientOptions) {
   // A verified key is reused until reuseUntil (at most 10 minutes). Concurrent callers share one
   // attestation, bounded by its own timeouts; each caller can stop waiting with its signal.
   async function key(signal?: AbortSignal) {
-    if (verified && now() < verified.reuseUntil) return verified;
+    if (isReusable(verified, now())) return verified;
     verified = null;
     if (!attesting) {
       const pending = attest();
@@ -316,7 +318,8 @@ export function createSealedClient(options: SealedClientOptions) {
     } catch (error) {
       // Verification failures (and aborts) keep their reason. Anything else, including a
       // timeout, failed before content was sent.
-      throw error instanceof SealedError && error.reason !== 'timeout' ? error : new SealedAttestationError(error);
+      if (error instanceof SealedError && error.reason === 'aborted') throw error;
+      throw error instanceof SealedError && error.reason !== 'timeout' ? notVerified(error.reason) : new SealedAttestationError(error);
     }
   }
 

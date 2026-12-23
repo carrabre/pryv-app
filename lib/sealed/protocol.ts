@@ -75,7 +75,7 @@ export function parseKeyConfig(kc: Uint8Array): KeyConfig {
   return {publicKey: kc.slice(26), notBeforeMs, notAfterMs, digest, keyId: digest.slice(0, 8)}
 }
 
-export type SealedKey = KeyConfig & {epoch: string; reuseUntil: number}
+export type SealedKey = KeyConfig & {epoch: string; verifiedAt: number; reuseUntil: number}
 
 // Spec steps 1-8. `nonce` is the client's 32 request bytes. `policy` comes from selectPolicy.
 export function verifySealedKey(args: {
@@ -95,6 +95,12 @@ export function verifySealedKey(args: {
   const kc = parseKeyConfig(args.keyConfig)
   check(evidence.publicKey && equal(evidence.publicKey, kc.digest), 'public_key')
   check(now >= kc.notBeforeMs - 60_000 && now < kc.notAfterMs, 'key window')
+  // A malformed key (FIPS 203 7.2, RFC 9180 7.1.4) fails here, before a request counts as sent.
+  try {
+    XWING.encap(kc.publicKey)
+  } catch {
+    throw new SealedError('key config')
+  }
   // Step 7.
   const userData = evidence.userData
   const match =
@@ -125,8 +131,12 @@ export function verifySealedKey(args: {
   check(release, 'release')
   // Reuse for at most 10 minutes, and never past the key, policy or release expiry.
   const reuseUntil = Math.min(now + 600_000, kc.notAfterMs, policy.expiresAt, release.notAfter)
-  return {...kc, epoch, reuseUntil}
+  return {...kc, epoch, verifiedAt: now, reuseUntil}
 }
+
+// A clock set back to before the check ends the reuse too.
+export const isReusable = (key: SealedKey | null, now: number): key is SealedKey =>
+  key !== null && now >= key.verifiedAt && now < key.reuseUntil
 
 export type InnerRequest = {
   rid: string

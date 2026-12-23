@@ -30,6 +30,9 @@
   it sent no setting, and the model still thought, at a level of the provider's choice. The app
   now starts with "Low", as the web does. Older saved models no longer lead to more expensive ones.
 - Verified-only builds never store an answer that was stopped.
+- Verified-only builds accept the evidence of current AWS enclaves. AWS has written it in a
+  slightly different form since 2025, and the app refused it. When a server cannot be
+  verified, the chat says so and that nothing was sent to it, instead of "Generation failed".
 - The voice model is pinned by its digest. The app no longer asks for notifications.
 - Removed generated build output, internal documentation, private screenshots,
   historical brand artwork, and local developer state.

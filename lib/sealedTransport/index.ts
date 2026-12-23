@@ -199,8 +199,7 @@ export async function sealedTeeFetch(
   } catch (error) {
     response.cancel();
     if (request.signal?.aborted) throw abortError();
-    if (error instanceof SealedError && error.reason === 'timeout') throw new SealedOutcomeUnknownError(undefined, { cause: error });
-    throw error;
+    throw new SealedOutcomeUnknownError(undefined, { cause: error });
   }
   return {
     ok: response.status >= 200 && response.status < 300,

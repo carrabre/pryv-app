@@ -4,12 +4,19 @@
 
 export class SealedError extends Error {
   readonly reason: string
-  constructor(reason: string) {
-    super(`Sealed channel rejected: ${reason}`)
+  constructor(reason: string, message = `Sealed channel rejected: ${reason}`) {
+    super(message)
     this.name = 'SealedError'
     this.reason = reason
   }
 }
+
+// A check failed before any content was sent, in words for the user.
+export const notVerified = (reason: string) =>
+  new SealedError(
+    reason,
+    `The inference service could not be verified (${reason}). Nothing was sent to it.`,
+  )
 
 // The sealed request may have reached the enclave and run, so its outcome is unknown: callers
 // check the job or request status instead of resending. `status` and `plaintextCode` describe an

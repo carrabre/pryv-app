@@ -1,5 +1,5 @@
 import {p384} from '@noble/curves/nist.js'
-import {check, equal, fromHex} from './bytes'
+import {check, equal, fromHex, toHex} from './bytes'
 
 // ECDSA P-384 with SHA-384. Low-S is not enforced: AWS NSM signatures are not normalized.
 export function verifyP384(
@@ -194,6 +194,8 @@ export function verifyCertificatePath(
 ) {
   check(cabundle.length >= 1 && cabundle.length <= 8, 'cabundle')
   check(equal(cabundle[0], root), 'root')
+  // RFC 5280 6.1: a certificate appears only once in a path.
+  check(new Set([...cabundle, leaf].map(toHex)).size === cabundle.length + 1, 'cabundle')
   const chain = [...cabundle, leaf].map(parseCertificate)
   chain.forEach((certificate, i) => {
     check(now >= certificate.notBefore && now <= certificate.notAfter, 'validity')
@@ -208,6 +210,8 @@ export function verifyCertificatePath(
     )
   })
   const end = chain[chain.length - 1]
-  check(!end.ca && (end.keyUsage ?? 0) & DIGITAL_SIGNATURE, 'leaf constraints')
+  // RFC 5280 4.2.1.3: only the key of a CA carries keyCertSign.
+  const usage = end.keyUsage ?? 0
+  check(!end.ca && usage & DIGITAL_SIGNATURE && !(usage & KEY_CERT_SIGN), 'leaf constraints')
   return end.publicKey
 }

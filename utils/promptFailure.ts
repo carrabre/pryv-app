@@ -41,6 +41,8 @@ export const PROMPT_NEVER_RAN_MESSAGE = 'This prompt was not sent. Send it again
 export const isPromptNeverRan = (failure?: { code?: unknown } | null): boolean =>
   failure?.code === 'PROMPT_NEVER_RECEIVED' || failure?.code === 'REQUEST_ABANDONED';
 const DEFAULT_INTERRUPTED_MESSAGE = 'Connection interrupted. Please retry.';
+// Verified-only builds: the prompt never left the device, and the error itself says why.
+const NOT_SENT_ERRORS = ['SealedError', 'SealedAttestationError', 'SealedBodyTooLargeError'];
 
 const readTrimmedString = (value: unknown): string | undefined => {
   if (typeof value !== 'string') {
@@ -165,6 +167,7 @@ export const normalizePromptFailure = ({
   const normalizedUserMessage =
     userMessage ||
     readTrimmedString(fallbackUserMessage) ||
+    (NOT_SENT_ERRORS.includes(errorName ?? '') ? errorMessage : undefined) ||
     (isInterrupted ? DEFAULT_INTERRUPTED_MESSAGE : DEFAULT_FAILURE_MESSAGE);
 
   return {

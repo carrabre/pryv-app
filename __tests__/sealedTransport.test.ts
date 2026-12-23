@@ -436,14 +436,16 @@ describe('sealed NDJSON streams', () => {
     const client = tee.client();
     for await (const _line of streamSealedNdjson(prompt(), {}, client)) void _line;
     const promptTs = tee.opened[0].ts;
-    tee.advance(-10 * 60_000);
+    tee.advance(-4 * 60_000);
+    // The client attests again, and this enclave's key has to fit the new time.
+    tee.rotateKey();
     const status = (id: string, notBefore?: number) =>
       sealedTeeFetch({ method: 'GET', path: `/prompt/requests/${id}`, query: { userId: 'u' }, headers: { 'X-Request-Id': 'read-1' }, notBefore }, client);
     await status('request-1');
     expect(tee.opened[1].ts).toBe(promptTs);
     // Other reads use the clock, or the floor the caller gives (a prompt from before a restart).
     await status('other-request');
-    expect(tee.opened[2].ts).toBe(promptTs - 10 * 60_000);
+    expect(tee.opened[2].ts).toBe(promptTs - 4 * 60_000);
     await status('other-request', promptTs + 5);
     expect(tee.opened[3].ts).toBe(promptTs + 5);
   });

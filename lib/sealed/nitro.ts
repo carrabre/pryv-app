@@ -60,8 +60,9 @@ export function verifyNitroDocument(
   const algorithm = decodeCbor(header)
   check(algorithm instanceof Map && algorithm.size === 1 && algorithm.get(1) === -35, 'cose')
 
-  // Step 2.
-  const fields = decodeCbor(payload)
+  // Step 2. Nitro hypervisors have written this map with an indefinite length since 2025. The
+  // signature covers its bytes, so nobody else chooses the form.
+  const fields = decodeCbor(payload, true)
   check(
     fields instanceof Map && fields.size === FIELDS.length && FIELDS.every((k) => fields.has(k)),
     'payload',

@@ -12,7 +12,8 @@ export type Cbor =
 // Strict decoder for the subset COSE_Sign1 and AWS Nitro documents use: integers, byte and
 // text strings, arrays, maps with integer or text keys, false, true and null. Rejects tags,
 // floats, indefinite lengths, non-shortest arguments, duplicate map keys and trailing bytes.
-export function decodeCbor(data: Uint8Array): Cbor {
+// With `openMap` the outermost item, and nothing inside it, may be a map of indefinite length.
+export function decodeCbor(data: Uint8Array, openMap = false): Cbor {
   let offset = 0
   const argument = (info: number) => {
     if (info < 24) return info
@@ -32,7 +33,8 @@ export function decodeCbor(data: Uint8Array): Cbor {
       check(simple >= 20 && simple <= 22, 'cbor')
       return simple === 22 ? null : simple === 21
     }
-    const value = argument(initial & 31)
+    const open = openMap && depth === 0 && initial === 0xbf
+    const value = open ? Number.POSITIVE_INFINITY : argument(initial & 31)
     if (major === 0) return value
     if (major === 1) return -1 - value
     if (major === 2 || major === 3) {
@@ -46,9 +48,13 @@ export function decodeCbor(data: Uint8Array): Cbor {
       return Array.from({length: value}, () => item(depth + 1))
     }
     if (major === 5) {
-      check(value * 2 <= data.length - offset, 'cbor')
+      check(open || value * 2 <= data.length - offset, 'cbor')
       const map = new Map<number | string, Cbor>()
       for (let i = 0; i < value; i++) {
+        if (open && data[offset] === 0xff) {
+          offset++
+          break
+        }
         const key = item(depth + 1)
         check((typeof key === 'number' || typeof key === 'string') && !map.has(key), 'cbor')
         map.set(key, item(depth + 1))

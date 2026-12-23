@@ -2,6 +2,7 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { useChat, type ChatMessage, type UseChatReturn } from '@/hooks/useChat';
 import { createPromptResultEncryption, encryptPromptOutboxEnvelope, PROMPT_RESULT_AAD_PREFIX } from '@/lib/chat/encryptedV2';
+import { notVerified } from '@/lib/sealed/bytes';
 
 const mockStreamNdjson = jest.fn();
 const mockStreamSealed = jest.fn();
@@ -282,6 +283,23 @@ describe('useChat in verified-only builds', () => {
       userMessage: 'This prompt was not sent. Send it again.',
     });
     expect(mockSealedFetch).not.toHaveBeenCalled();
+    expect(chat().status).toBe('error');
+  });
+
+  it('says that a server could not be verified, and sends the prompt no other way', async () => {
+    mockStreamSealed.mockImplementation(() =>
+      (async function* () {
+        throw notVerified('nonce');
+      })()
+    );
+    const chat = await render();
+    const { result } = await send(chat, 'Prompt');
+    await expect(result).resolves.toMatchObject({
+      name: 'PromptFailureError',
+      userMessage: 'The inference service could not be verified (nonce). Nothing was sent to it.',
+    });
+    expect(mockStreamSealed).toHaveBeenCalledTimes(1);
+    for (const other of [mockSealedFetch, mockStreamNdjson, global.fetch]) expect(other).not.toHaveBeenCalled();
     expect(chat().status).toBe('error');
   });
 
