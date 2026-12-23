@@ -29,6 +29,8 @@
   levels are those that the provider has, with "Max" for all OpenAI models. "None" is gone:
   it sent no setting, and the model still thought, at a level of the provider's choice. The app
   now starts with "Low", as the web does. Older saved models no longer lead to more expensive ones.
+- Release builds work again: Xcode and Gradle now minify the bundle, without which the release gate
+  refused every one of them.
 - Verified-only builds never store an answer that was stopped.
 - Verified-only builds accept the evidence of current AWS enclaves. AWS has written it in a
   slightly different form since 2025, and the app refused it. When a server cannot be

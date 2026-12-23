@@ -64,6 +64,9 @@ The build lists what is missing. `EXPO_PUBLIC_TEE_ENCLAVE_URL` must be an HTTPS 
 `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` must be set, and neither the bundle nor `app.json` or
 the native projects may hold a placeholder. See [the release gate](CONFIGURATION.md#release-gate).
 
+If it finds `example.com` in the bundle, or a flag that does not fold to true, the bundle was probably not
+minified. Check that no `ios/.xcode.env.local` replaces `EXTRA_PACKAGER_ARGS`.
+
 ## Native dependency errors
 
 Run `npm ci`, then build again with `npm run ios` or `npm run android`. Do not commit `node_modules`,

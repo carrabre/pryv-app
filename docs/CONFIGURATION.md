@@ -160,7 +160,8 @@ For the [development self-test](DEVELOPMENT.md#self-test-on-a-phone). Production
 `EXPO_PUBLIC_*` values are written into the JavaScript when it is built. `metro.config.js` makes them
 part of Metro's cache key, so a warm cache cannot ship another build's values. It also runs
 `scripts/check-release-bundle.mjs` on every production bundle for iOS and Android, before Hermes
-compiles it. A failed check stops `expo export:embed`, and with it the Xcode or Gradle build.
+compiles it. A failed check stops `expo export:embed`, and with it the Xcode or Gradle build. The checks
+read minified code, so `ios/.xcode.env` and `plugins/withMinifiedBundle.js` make native builds minify.
 
 Every build needs an HTTPS backend address and a sign-in key, and no placeholder (`example.com`,
 `com.example`) in the bundle, `app.json` or the native projects. For a verified-only build the gate

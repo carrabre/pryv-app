@@ -43,6 +43,7 @@
     "plugins": [
       "./plugins/withAppleIapCapability",
       "./plugins/withHybridTls",
+      "./plugins/withMinifiedBundle",
       ["./plugins/withKotlinCompiler", { "version": "2.1.20" }],
       [
         "expo-router",
