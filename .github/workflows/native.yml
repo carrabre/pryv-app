@@ -47,6 +47,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle # Maven Central now and then refuses GitHub's machines
+          cache-dependency-path: package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
