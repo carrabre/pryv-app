@@ -5,6 +5,9 @@ answers, keeps an encrypted chat history, turns speech into text on the phone, a
 subscriptions. The backend redacts each question, and the app shows the redacted text for
 approval before the question goes to a model.
 
+> [!TIP]
+> **Don’t want to self-host or manage enclaves?** Reserve [Hosted Pryv — Founding Access ($20 one-time)](https://www.pryv.ai/hosted) or [Enterprise Hosted ($500 one-time, dedicated instance & guided onboarding)](https://www.pryv.ai/enterprise). Both are one-time refundable Stripe pre-orders (no subscription; 100% refundable anytime before launch).
+
 The source is public, but the project has no software license yet. It is not open source:
 nothing may be reused or redistributed until the owner adds a `LICENSE` file.
 
