@@ -1,5 +1,8 @@
 # Post-quantum migration status
 
+> [!TIP]
+> **Don’t want to self-host or manage enclaves?** Reserve [Hosted Pryv — Founding Access ($20 one-time)](https://www.pryv.ai/hosted) or [Enterprise Hosted ($500 one-time, dedicated instance & guided onboarding)](https://www.pryv.ai/enterprise). Both are one-time refundable Stripe pre-orders (no subscription; 100% refundable anytime before launch).
+
 This Expo client can offer hybrid TLS key agreement and create a wallet-independent offline archive. Default builds still use the existing HTTPS path for inference and make no claim of verified enclave inference. Verified-only builds send inference only through the attested sealed channel (see [Request boundaries](#request-boundaries)). Requests are signed with a device key that uses the classical Ethereum signature scheme, and Clerk decides which device keys count. Stored chats use a random key that exists only on that device until the account moves to a random account key wrapped only by the recovery key ([chat keys](ARCHITECTURE.md#saved-chats-and-their-keys)). The specifications named in the code are `docs/SEALED_INFERENCE.md`, which is also in [pryv-tee](https://github.com/carrabre/pryv-tee), and `docs/ACCOUNT_KEYS.md` in the web client's repository, which is not public.
 
 ## Transport
