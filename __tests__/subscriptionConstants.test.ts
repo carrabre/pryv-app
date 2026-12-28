@@ -1,4 +1,5 @@
 import {
+  STRIPE_PORTAL_RETURN_URL,
   getExistingSubscriptionMessage,
   isAppleIapSandboxForcePurchaseFlowEnabled,
   isExistingSubscriptionErrorMessage,
@@ -9,6 +10,12 @@ import {
 } from '@/subscriptions/constants';
 
 describe('subscription purchase platform', () => {
+  it('returns to the app after billing management unless a URL is configured', () => {
+    expect(STRIPE_PORTAL_RETURN_URL).toBe(
+      process.env.EXPO_PUBLIC_STRIPE_PORTAL_RETURN_URL || 'pryvapp://manage'
+    );
+  });
+
   it('prefers Apple IAP on iOS when Apple billing is enabled', () => {
     expect(
       resolveSubscriptionPurchasePlatform({

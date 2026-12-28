@@ -1,11 +1,10 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Alert, AppState, RefreshControl, Text, TouchableOpacity } from 'react-native';
+import { Alert, AppState, Platform, RefreshControl, Text, TouchableOpacity } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
 import {
   AccountPanel,
-  resolveAccountPanelPlanCatalog,
 } from '@/components/chat/AccountPanel';
 import { SubscriptionScreen } from '@/screens/SubscriptionScreen';
 import {
@@ -395,6 +394,41 @@ describe('subscription purchase error UI', () => {
     });
 
     expect(manageSubscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps App Store prices out of both Android purchase screens when Stripe is unavailable', async () => {
+    const os = Platform.OS;
+    try {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+      mockUseAccount.mockReturnValue({
+        account: { address: '0xabc', signMessage: jest.fn() },
+        canSignAuthenticatedRequests: true,
+        hasResolvedAuth: true,
+        isAuthenticated: true,
+        userHash: 'a'.repeat(64),
+      });
+      mockUseSubscriptionContext.mockReturnValue({
+        ...createSubscriptionContext(undefined, null),
+        provider: 'unknown',
+        productCatalog: [],
+      });
+      let tree: renderer.ReactTestRenderer;
+      await act(async () => {
+        tree = renderer.create(
+          <>
+            <AccountPanel onClose={jest.fn()} onRequireAuth={jest.fn()} />
+            <SubscriptionScreen />
+          </>
+        );
+      });
+      const text = renderText(tree!.root);
+      expect(text.match(/Monthly prices unavailable/g)).toHaveLength(2);
+      expect(text).not.toContain('$13.99');
+      expect(text).not.toContain('$29.99');
+      act(() => tree!.unmount());
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+    }
   });
 
   it('shows Apple plans unavailable instead of fallback Apple purchase buttons in the account panel', async () => {
@@ -1065,14 +1099,6 @@ describe('subscription purchase error UI', () => {
     );
   });
 
-  it('keeps the static fallback plans when Apple purchase flow is unavailable', () => {
-    expect(
-      resolveAccountPanelPlanCatalog({
-        isApplePurchasePlatform: false,
-        productCatalog: [],
-      })
-    ).toEqual(SUBSCRIPTION_PRODUCTS);
-  });
   it('resets the open chat once "Delete all chats" succeeds, and only then', async () => {
     mockUseAccount.mockReturnValue({
       account: { address: '0xabc', signMessage: jest.fn() },

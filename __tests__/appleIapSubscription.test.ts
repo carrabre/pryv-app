@@ -169,6 +169,8 @@ const flushEffects = async () => {
   }
 };
 
+type CheckoutResult = Awaited<ReturnType<UseSubscriptionReturn['subscribe']>>;
+
 let latestHookState: UseSubscriptionReturn | null = null;
 let signMessageMock: jest.Mock;
 let appStateChangeListener: ((state: string) => void) | null = null;
@@ -381,7 +383,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let result: 'cancelled' | 'error' | 'success' = 'success';
+    let result: CheckoutResult = 'success';
     await act(async () => {
       result = await latestHookState!.subscribe({ tier: 'basic' });
     });
@@ -517,7 +519,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    let subscribePromise!: Promise<CheckoutResult>;
     await act(async () => {
       subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
       await Promise.resolve();
@@ -557,7 +559,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let result: 'cancelled' | 'error' | 'success' = 'error';
+    let result: CheckoutResult = 'error';
     await act(async () => {
       result = await latestHookState!.subscribe({ tier: 'basic' });
     });
@@ -599,7 +601,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let result: 'cancelled' | 'error' | 'success' = 'error';
+    let result: CheckoutResult = 'error';
     await act(async () => {
       result = await latestHookState!.subscribe({ tier: 'basic' });
     });
@@ -643,7 +645,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let result: 'cancelled' | 'error' | 'success' = 'error';
+    let result: CheckoutResult = 'error';
     await act(async () => {
       result = await latestHookState!.subscribe({ tier: 'basic' });
     });
@@ -686,7 +688,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let result: 'cancelled' | 'error' | 'success' = 'error';
+    let result: CheckoutResult = 'error';
     await act(async () => {
       result = await latestHookState!.subscribe({ tier: 'basic' });
     });
@@ -737,7 +739,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let result: 'cancelled' | 'error' | 'success' = 'error';
+    let result: CheckoutResult = 'error';
     await act(async () => {
       result = await latestHookState!.subscribe({ tier: 'basic' });
     });
@@ -771,7 +773,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    let subscribePromise!: Promise<CheckoutResult>;
     await act(async () => {
       subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
       await Promise.resolve();
@@ -849,7 +851,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    let subscribePromise!: Promise<CheckoutResult>;
     await act(async () => {
       subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
       await Promise.resolve();
@@ -898,7 +900,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    let subscribePromise!: Promise<CheckoutResult>;
     await act(async () => {
       subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
       await Promise.resolve();
@@ -958,7 +960,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    let subscribePromise!: Promise<CheckoutResult>;
     await act(async () => {
       subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
       await Promise.resolve();
@@ -1049,7 +1051,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    let subscribePromise!: Promise<CheckoutResult>;
     await act(async () => {
       subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
       await Promise.resolve();
@@ -1088,7 +1090,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    let subscribePromise!: Promise<CheckoutResult>;
     await act(async () => {
       subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
       await Promise.resolve();
@@ -1349,7 +1351,7 @@ describe('apple IAP subscription helpers', () => {
         await latestHookState!.restorePurchases!();
       });
     } else {
-      let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+      let subscribePromise!: Promise<CheckoutResult>;
       await act(async () => {
         subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
         await Promise.resolve();
@@ -1391,7 +1393,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    let subscribePromise!: Promise<CheckoutResult>;
     await act(async () => {
       subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
       await Promise.resolve();
@@ -1449,7 +1451,7 @@ describe('apple IAP subscription helpers', () => {
     });
     await flushEffects();
 
-    let subscribePromise!: Promise<'cancelled' | 'error' | 'success'>;
+    let subscribePromise!: Promise<CheckoutResult>;
     await act(async () => {
       subscribePromise = latestHookState!.subscribe({ tier: 'basic' });
       await Promise.resolve();

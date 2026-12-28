@@ -15,6 +15,7 @@ import {
 import {
   createStripePortalSession,
   fetchSubscriptionStatus,
+  fetchStripeCatalog,
   type FetchSubscriptionStatusOptions,
   type SubscriptionStatusResponse,
 } from '@/subscriptions/api';
@@ -22,7 +23,6 @@ import {
   APPLE_IAP_ENABLED,
   STRIPE_CHECKOUT_ENABLED,
   STRIPE_PORTAL_RETURN_URL,
-  SUBSCRIPTION_PRODUCTS,
   getExistingSubscriptionMessage,
   isExistingSubscriptionErrorMessage,
   resolveSubscriptionPurchasePlatform,
@@ -67,13 +67,14 @@ export interface UseSubscriptionReturn {
   appleIapDebugState?: AppleIapDebugState | null;
   provider: 'stripe' | 'apple' | 'unknown';
   productCatalog: readonly SubscriptionProduct[];
+  catalogLoading?: boolean;
   
   // Legacy compatibility (for existing code)
   status: SubscriptionStatus;
   isLoading: boolean;
   
   // Actions
-  subscribe: (params?: { priceId?: string; tier?: 'basic' | 'pro' }) => Promise<'success' | 'cancelled' | 'error'>;
+  subscribe: (params?: { priceId?: string; tier?: 'basic' | 'pro' }) => Promise<'success' | 'pending' | 'cancelled' | 'error'>;
   manageSubscription: () => Promise<void>;
   refresh: (options?: FetchSubscriptionStatusOptions) => Promise<void>;
   restorePurchases?: () => Promise<void>;
@@ -100,6 +101,8 @@ export function useStripeSubscription({
     stripeCheckoutEnabled: STRIPE_CHECKOUT_ENABLED,
   });
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(null);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [productCatalog, setProductCatalog] = useState<SubscriptionProduct[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -108,6 +111,7 @@ export function useStripeSubscription({
   // Track if a request is in flight to prevent duplicates
   const requestInFlightRef = useRef(false);
   const lastWalletRef = useRef<string | undefined>(undefined);
+  const activationInFlight = useRef(false);
   const lastHandledUrlRef = useRef<string | null>(null);
 
   const fetchBestServerEntitlement = useCallback(async (
@@ -124,14 +128,16 @@ export function useStripeSubscription({
       return false;
     }
 
-    const delaysMs = [2000, 4000, 8000, 16000, 32000];
+    if (activationInFlight.current) return false;
+    activationInFlight.current = true;
+    const delaysMs = [2000, 4000, 8000, 16000];
     setPendingActivation(true);
     setChecking(true);
     setError(null);
 
     try {
-      for (let attempt = 0; attempt < delaysMs.length; attempt += 1) {
-        const entitlement = await fetchBestServerEntitlement();
+      for (let attempt = 0; attempt <= delaysMs.length; attempt += 1) {
+        const entitlement = await fetchBestServerEntitlement({ live: true });
         const status = mapEntitlementToSubscriptionStatus(entitlement);
         setSubscription(status);
 
@@ -140,7 +146,7 @@ export function useStripeSubscription({
           return true;
         }
 
-        if (attempt < delaysMs.length - 1) {
+        if (attempt < delaysMs.length) {
           await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
         }
       }
@@ -150,6 +156,8 @@ export function useStripeSubscription({
       setError(err?.message || 'Failed to confirm subscription activation');
       return false;
     } finally {
+      activationInFlight.current = false;
+      setPendingActivation(false);
       setChecking(false);
     }
   }, [enabled, fetchBestServerEntitlement, signMessage, walletAddress]);
@@ -185,6 +193,25 @@ export function useStripeSubscription({
       requestInFlightRef.current = false;
     }
   }, [enabled, fetchBestServerEntitlement, signMessage, walletAddress]);
+
+  // Fetch prices separately so a slow catalog cannot block existing paid access.
+  useEffect(() => {
+    if (!enabled || purchasePlatform !== 'stripe' || !subscription || subscription.hasSubscription) {
+      setCatalogLoading(false);
+      setProductCatalog([]);
+      return;
+    }
+    if (pendingActivation) return;
+    let current = true;
+    setCatalogLoading(true);
+    fetchStripeCatalog().catch(() => []).then((products) => {
+      if (current) {
+        setProductCatalog(products);
+        setCatalogLoading(false);
+      }
+    });
+    return () => { current = false; };
+  }, [enabled, pendingActivation, purchasePlatform, subscription]);
 
   // Auto-check when wallet address is available or changes
   useEffect(() => {
@@ -288,12 +315,18 @@ export function useStripeSubscription({
       }
 
       
+      const plan = productCatalog.find((product) => product.tier === params?.tier);
+      if (!plan || (params?.priceId && params.priceId !== plan.productId)) {
+        throw new Error('Plan pricing changed. Refresh and select a plan again.');
+      }
       const checkoutParams: CreateCheckoutParams = {
         walletAddress,
         signMessage,
-        ...params,
+        tier: plan.tier,
+        priceId: plan.productId,
       };
 
+      lastHandledUrlRef.current = null;
       const result = await openStripeCheckout(checkoutParams);
 
       if (result === 'error') {
@@ -301,7 +334,7 @@ export function useStripeSubscription({
       }
 
 
-      if (result === 'success') {
+      if (result === 'pending' && !lastHandledUrlRef.current) {
         void pollForActivatedSubscription();
       }
 
@@ -315,6 +348,7 @@ export function useStripeSubscription({
   }, [
     fetchBestServerEntitlement,
     pollForActivatedSubscription,
+    productCatalog,
     purchasePlatform,
     signMessage,
     subscription,
@@ -410,7 +444,8 @@ export function useStripeSubscription({
     appleIapDebugLabel: null,
     appleIapDebugState: null,
     provider: resolvedProvider,
-    productCatalog: SUBSCRIPTION_PRODUCTS,
+    catalogLoading,
+    productCatalog,
     
     // Legacy compatibility
     status: legacyStatus,

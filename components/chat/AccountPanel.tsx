@@ -45,8 +45,6 @@ import {
   isExistingSubscriptionErrorMessage,
   STRIPE_CHECKOUT_ENABLED,
   resolveSubscriptionPurchasePlatform,
-  SUBSCRIPTION_PRODUCTS,
-  type SubscriptionProduct,
   type Tier,
 } from '@/subscriptions/constants';
 import {
@@ -94,17 +92,6 @@ interface AccountPanelProps {
   onAfterDeleteAllChats?: () => void;
 }
 
-export function resolveAccountPanelPlanCatalog(params: {
-  isApplePurchasePlatform: boolean;
-  productCatalog: readonly SubscriptionProduct[];
-}): readonly SubscriptionProduct[] {
-  const { isApplePurchasePlatform, productCatalog } = params;
-  if (isApplePurchasePlatform || productCatalog.length > 0) {
-    return productCatalog;
-  }
-  return SUBSCRIPTION_PRODUCTS;
-}
-
 const formatTierName = (tier?: string | null) => {
   const normalizedTier = String(tier ?? '').trim().toLowerCase();
   if (normalizedTier === 'basic') {
@@ -144,6 +131,7 @@ export function AccountPanel({
     status: subscriptionStatus,
     checking,
     manageSubscription,
+    catalogLoading,
     productCatalog,
     refresh,
     restorePurchases,
@@ -200,10 +188,7 @@ export function AccountPanel({
   const usageSpent = user?.usdSpentInPeriod ?? subscriptionStatus.usdSpentInPeriod ?? 0;
   const usageMax = user?.maxUsdSpent ?? subscriptionStatus.maxUsdSpent ?? 0;
   const usagePercent = calculateUsagePercentage(usageSpent, usageMax);
-  const planCatalog = resolveAccountPanelPlanCatalog({
-    isApplePurchasePlatform,
-    productCatalog,
-  });
+  const planCatalog = productCatalog;
   const providerLabel =
     provider === 'apple'
       ? 'Apple'
@@ -1026,6 +1011,10 @@ export function AccountPanel({
                     : 'Your current paid access is already active on this account.'
                   : subscriptionUnavailableInBuild
                   ? 'This build cannot start a new subscription right now.'
+                  : purchasePlatform === 'stripe' && !planCatalog.length
+                  ? catalogLoading || checking
+                    ? 'Loading monthly prices…'
+                    : 'Monthly prices unavailable. Tap Refresh to try again.'
                   : shouldShowApplePlansUnavailable
                   ? 'Pryv could not load any backend-approved App Store subscriptions for this device yet. Pull to refresh or try again later.'
                   : isApplePurchasePlatform

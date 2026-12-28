@@ -51,11 +51,6 @@ import {
   getSubscriptionPlanAction,
 } from '@/subscriptions/presentation';
 
-const STRIPE_PRICE_IDS: Partial<Record<Tier, string | undefined>> = {
-  basic: process.env.EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID,
-  pro: process.env.EXPO_PUBLIC_STRIPE_PRO_PRICE_ID,
-};
-
 const PRIVACY_POLICY_URL =
   process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL || 'https://www.pryv.ai/privacy-policy';
 const TERMS_OF_USE_URL =
@@ -102,6 +97,7 @@ export function SubscriptionScreen() {
     refresh,
     restorePurchases,
     provider,
+    catalogLoading,
     productCatalog,
   } = useSubscriptionContext();
   const latestBillingErrorRef = useRef(error);
@@ -177,10 +173,10 @@ export function SubscriptionScreen() {
     () =>
       productCatalog.map((product) => ({
         ...product,
-        stripePriceId: STRIPE_PRICE_IDS[product.tier],
+        stripePriceId: purchasePlatform === 'stripe' ? product.productId : undefined,
         popular: product.tier === 'pro',
       })),
-    [productCatalog]
+    [productCatalog, purchasePlatform]
   );
   const showAppleProductsUnavailable =
     isApplePurchasePlatform &&
@@ -707,7 +703,13 @@ export function SubscriptionScreen() {
         {/* Pricing Plans */}
         {showPricingPlans && (
         <View style={styles.plansContainer}>
-          {showAppleProductsUnavailable ? (
+          {purchasePlatform === 'stripe' && !pricingPlans.length ? (
+            <Text style={{ color: subtext }}>
+              {catalogLoading || checking
+                ? 'Loading monthly prices…'
+                : 'Monthly prices unavailable. Pull to refresh or try again later.'}
+            </Text>
+          ) : showAppleProductsUnavailable ? (
             <View style={[styles.providerNoticeCard, { borderColor: border, backgroundColor: card }]}>
               <Text style={[styles.providerNoticeTitle, { color: text }]}>
                 Apple plans unavailable

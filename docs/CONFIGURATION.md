@@ -91,7 +91,7 @@ owner has to decide how accounts are linked, or tell users what happens to their
 | `EXPO_PUBLIC_PROJECT_SITE_URL` | Project home page | `https://www.pryv.ai` |
 | `EXPO_PUBLIC_PRIVACY_POLICY_URL` | Privacy policy | `https://www.pryv.ai/privacy-policy` |
 | `EXPO_PUBLIC_TERMS_OF_USE_URL` | Terms of use | `https://www.pryv.ai/terms-of-use` |
-| `EXPO_PUBLIC_STRIPE_PORTAL_RETURN_URL` | Page after Stripe's billing portal. The backend accepts it only if its origin is in `PRYV_ALLOWED_REDIRECT_ORIGINS` | `https://pryv.xyz/manage` |
+| `EXPO_PUBLIC_STRIPE_PORTAL_RETURN_URL` | Back to the app after Stripe’s billing portal. An HTTP(S) override must be in `PRYV_ALLOWED_REDIRECT_ORIGINS` | `pryvapp://manage` |
 
 The defaults are Pryv's own pages. A redistributed app sets its own.
 
@@ -109,7 +109,6 @@ nothing.
 | `EXPO_PUBLIC_APPLE_IAP_SANDBOX_FORCE_PURCHASE_FLOW` | `true` opens the purchase sheet although a plan is active. Development builds in the sandbox only | Off |
 | `EXPO_PUBLIC_APPLE_IAP_DEBUG_PANEL` | `true` shows a panel with purchase details and keeps a log on the phone until sign-out | Off |
 | `EXPO_PUBLIC_STRIPE_CHECKOUT_ENABLED` | `false` removes Stripe checkout. Android and the browser then offer no plan | On |
-| `EXPO_PUBLIC_STRIPE_BASIC_PRICE_ID`, `EXPO_PUBLIC_STRIPE_PRO_PRICE_ID` | Stripe price of each plan | None. The app sends the plan's name and the backend picks the price |
 
 ## Verified-only builds
 
