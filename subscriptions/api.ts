@@ -10,6 +10,8 @@ import {
   APPLE_PURCHASE_SYNC_PENDING_MESSAGE,
   DEFAULT_APPLE_ENVIRONMENT,
   SUBSCRIPTION_API_BASE,
+  SUBSCRIPTION_PRODUCTS,
+  type SubscriptionProduct,
   Tier,
 } from './constants';
 
@@ -251,6 +253,43 @@ async function fetchJsonWithTimeout<TPayload>({
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+type StripePrice = {
+  id: string;
+  unit_amount_major: number;
+  currency: string;
+  display_amount: string;
+  recurring: { interval: string; interval_count: number };
+};
+
+export async function fetchStripeCatalog(): Promise<SubscriptionProduct[]> {
+  const { response, payload } = await fetchJsonWithTimeout<{
+    prices: Partial<Record<Tier, StripePrice>>;
+  }>({
+    url: buildUrl('/stripe/price-details'),
+    timeoutMessage: 'Stripe prices took too long to load.',
+  });
+  if (!response.ok) return [];
+
+  return SUBSCRIPTION_PRODUCTS.flatMap((product) => {
+    const price = payload?.prices?.[product.tier];
+    if (
+      !price ||
+      typeof price.id !== 'string' || !price.id.startsWith('price_') ||
+      typeof price.display_amount !== 'string' || !price.display_amount.trim() ||
+      typeof price.currency !== 'string' || !price.currency ||
+      !Number.isFinite(price.unit_amount_major) || price.unit_amount_major <= 0 ||
+      price.recurring?.interval !== 'month' || price.recurring.interval_count !== 1
+    ) return [];
+    return [{
+      ...product,
+      productId: price.id,
+      price: price.unit_amount_major,
+      currency: price.currency.toUpperCase(),
+      formattedPrice: `${price.display_amount} / month`,
+    }];
+  });
 }
 
 async function signSubscriptionAuthMessage(

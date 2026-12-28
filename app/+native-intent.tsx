@@ -2,6 +2,7 @@
 // link does (billing refresh, the payment-cancelled alert) and does not navigate for it.
 const PANEL_LINKS: Record<string, string> = {
 	"payment/success": "subscription",
+	close: "subscription",
 	"stripe-success": "subscription",
 	manage: "account",
 };

@@ -262,11 +262,11 @@ export async function createCheckoutSession(
  * Returns to app via deep link on completion
  * 
  * @param params - Same params as createCheckoutSession
- * @returns 'success', 'cancelled', or 'error'
+ * @returns 'pending', 'cancelled', or 'error'
  */
 export async function openStripeCheckout(
   params: CreateCheckoutParams
-): Promise<'success' | 'cancelled' | 'error'> {
+): Promise<'pending' | 'cancelled' | 'error'> {
   try {
     
     // Create checkout session
@@ -294,17 +294,8 @@ export async function openStripeCheckout(
     });
     
     
-    // Browser was closed
-    if (result.type === 'cancel') {
-      return 'cancelled';
-    }
-    
-    // Browser was dismissed (user might have completed or cancelled)
-    if (result.type === 'dismiss') {
-      return 'success';
-    }
-    
-    return 'success';
+    // Opening or dismissing a browser does not confirm payment.
+    return result.type === 'cancel' ? 'cancelled' : 'pending';
   } catch (error: any) {
     return 'error';
   }

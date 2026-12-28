@@ -6,6 +6,7 @@ describe('system links', () => {
   it.each([
     ['pryvapp://payment/success', '/chat?panel=subscription'],
     ['pryvapp://payment/success?session_id=cs_1', '/chat?panel=subscription'],
+    ['pryvapp://close', '/chat?panel=subscription'],
     ['pryvapp://stripe-success', '/chat?panel=subscription'],
     ['pryvapp://manage', '/chat?panel=account'],
     ['/manage/', '/chat?panel=account'],
