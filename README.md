@@ -6,7 +6,9 @@ subscriptions. The backend redacts each question, and the app shows the redacted
 approval before the question goes to a model.
 
 > [!TIP]
-> **Don’t want to self-host or manage enclaves?** Reserve [Hosted Pryv — Founding Access ($20 one-time)](https://www.pryv.ai/hosted) or [Enterprise Hosted ($500 one-time, dedicated instance & guided onboarding)](https://www.pryv.ai/enterprise). Both are one-time refundable Stripe pre-orders (no subscription; 100% refundable anytime before launch).
+> [Try Pryv web chat free](https://www.pryv.ai/hosted) without an account. [Individual web plans](https://www.pryv.ai/hosted#compare-plans) start at $10 a month.
+>
+> **For teams** — [Test redaction on a sample email](https://www.pryv.ai/enterprise?utm_source=github&utm_medium=referral&utm_campaign=pryv_app#try-redaction) or [review the $500 reservation](https://www.pryv.ai/enterprise?utm_source=github&utm_medium=referral&utm_campaign=pryv_app#reserve) for a dedicated Pryv instance. It’s fully refundable before launch. The reservation gives no immediate access. We haven’t set a launch date or ongoing price.
 
 The source is public, but the project has no software license yet. It is not open source:
 nothing may be reused or redistributed until the owner adds a `LICENSE` file.
